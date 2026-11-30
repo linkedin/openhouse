@@ -479,12 +479,13 @@ The default-off escape hatch is the request header
 the same suffix in Java catalog properties); any `header.<name>=<value>` catalog property becomes a
 request header. It bypasses only column-default policy checks: the `column-defaults` capability (no
 other capability), the rule that a committed `required-capability.column-defaults=true` cannot be
-changed or removed, and the checks that a commit keeps existing columns' defaults as they are, that
-its defaults fit every schema version, and that a snapshot commit comes from a client that declares
-`column-defaults`. Incorrect reads or writes may result.
+changed or removed, and the checks that a commit keeps existing columns' defaults as they are and
+that a snapshot commit comes from a client that declares `column-defaults`. Incorrect reads or
+writes may result.
 Authentication, authorization and default resolution still apply, so a write that declares a column
-default that cannot be applied still fails with HTTP **400**, and `initial-default` is still
-stripped from writes. JARs without `header.` catalog properties need an upgrade/backport to send it.
+default that cannot be applied, including one that does not fit every schema version, still fails
+with HTTP **400**, and `initial-default` is still stripped from writes. JARs without `header.`
+catalog properties need an upgrade/backport to send it.
 Removing table opt-in in a write is not a bypass.
 
 #### SET POLICY

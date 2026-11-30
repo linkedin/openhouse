@@ -23,8 +23,8 @@ import com.linkedin.openhouse.tables.config.TablesMvcConstants;
  * <p>A request with the column-default policy bypass ({@link
  * TablesMvcConstants#HTTP_HEADER_COLUMN_DEFAULT_POLICY_BYPASS}), read from its {@link
  * CatalogRequestContext}, skips both, so an operator can repair a table whose stored default cannot
- * be applied. It still cannot declare such a default ({@link
- * ReadBridgeStripProtection#declaredColumnDefaults}): every load of the table would fail.
+ * be applied. It still cannot declare such a default, or one that does not fit every schema version
+ * ({@link ReadBridgeStripProtection#rejectUnusableDefaults}): every load of the table would fail.
  */
 public class ColumnDefaultCommitPolicy implements PreCommitCheck {
 
@@ -52,13 +52,14 @@ public class ColumnDefaultCommitPolicy implements PreCommitCheck {
 
   /**
    * @throws CommitRejectedException if the commit changes or removes a committed opt-in, breaks
-   *     Type 1 or Type 2, or declares a column default that cannot be applied
+   *     Type 1 or Type 2, or declares a column default that cannot be applied or does not fit a
+   *     schema version
    * @throws TableConfigUnavailableException if a default the table declares cannot be applied
    */
   @Override
   public void check(PendingCommit commit) {
     if (requestContext.columnDefaultPolicyBypass()) {
-      columnDefaultRules.declaredColumnDefaults(commit);
+      columnDefaultRules.rejectUnusableDefaults(commit);
       return;
     }
     keepOptIn(commit);

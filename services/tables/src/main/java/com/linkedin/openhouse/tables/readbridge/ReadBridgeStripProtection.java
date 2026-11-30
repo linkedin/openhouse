@@ -56,8 +56,8 @@ import org.apache.iceberg.types.Types;
  *
  * <p>A request with the column-default policy bypass ({@link
  * TablesMvcConstants#HTTP_HEADER_COLUMN_DEFAULT_POLICY_BYPASS}) skips the rules and the lookup of
- * the table's current defaults, but a default it declares must still be usable ({@link
- * #declaredColumnDefaults}). {@code initial-default} is still dropped.
+ * the table's current defaults, but a default it declares must still be usable and fit every schema
+ * version ({@link #rejectUnusableDefaults}). {@code initial-default} is still dropped.
  *
  * <p>Schema field objects are the JSON nodes that carry {@code id} — the same walk as the client
  * overlay. On Iceberg schema JSON that is NestedField; {@code element-id} / {@code schema-id} are
@@ -128,13 +128,27 @@ public class ReadBridgeStripProtection {
   }
 
   /**
-   * The defaults {@code commit} declares, none if it does not opt the table in. {@link
-   * ColumnDefaultCommitPolicy} skips {@link #enforce} for a commit with the column-default policy
-   * bypass, but still calls this: every load of a table whose default cannot be applied fails.
+   * The checks that still apply with the column-default policy bypass, which {@link
+   * ColumnDefaultCommitPolicy} runs instead of {@link #enforce}: each default {@code commit}
+   * declares must be usable and fit every schema version, since every load of a table whose default
+   * cannot be applied fails.
+   *
+   * @throws CommitRejectedException if a default the commit declares cannot be applied or does not
+   *     fit a schema version
+   */
+  public void rejectUnusableDefaults(PendingCommit commit) {
+    rejectDefaultsThatDoNotFit(
+        commit.getTableIdentifier(),
+        declaredColumnDefaults(commit),
+        commit.getMetadata().schemas());
+  }
+
+  /**
+   * The defaults {@code commit} declares, none if it does not opt the table in.
    *
    * @throws CommitRejectedException if a default the commit declares cannot be applied
    */
-  public Map<Integer, String> declaredColumnDefaults(PendingCommit commit) {
+  private Map<Integer, String> declaredColumnDefaults(PendingCommit commit) {
     if (!resolver.isBridged(commit.getProperties())) {
       return Collections.emptyMap();
     }
