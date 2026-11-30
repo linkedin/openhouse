@@ -55,8 +55,9 @@ import org.apache.iceberg.types.Types;
  * does not fit fails every load of the table.
  *
  * <p>A request with the column-default policy bypass ({@link
- * TablesMvcConstants#HTTP_HEADER_COLUMN_DEFAULT_POLICY_BYPASS}) skips the rules and the default
- * lookups they need. {@code initial-default} is still dropped.
+ * TablesMvcConstants#HTTP_HEADER_COLUMN_DEFAULT_POLICY_BYPASS}) skips the rules and the lookup of
+ * the table's current defaults, but a default it declares must still be usable ({@link
+ * #declaredColumnDefaults}). {@code initial-default} is still dropped.
  *
  * <p>Schema field objects are the JSON nodes that carry {@code id} — the same walk as the client
  * overlay. On Iceberg schema JSON that is NestedField; {@code element-id} / {@code schema-id} are
@@ -118,11 +119,7 @@ public class ReadBridgeStripProtection {
             ? resolver.storedColumnDefaults(
                 tableDto(table, base.schema(), base.properties(), location))
             : Collections.emptyMap();
-    boolean optedInAfter = resolver.isBridged(commit.getProperties());
-    Map<Integer, String> declared =
-        optedInAfter
-            ? declaredColumnDefaults(tableDto(table, schema, commit.getProperties(), location))
-            : Collections.emptyMap();
+    Map<Integer, String> declared = declaredColumnDefaults(commit);
     if (optedInBefore) {
       rejectChangedDefaults(table, previousStamped, base.schema(), declared, schema);
     }
@@ -130,10 +127,24 @@ public class ReadBridgeStripProtection {
     rejectUnawareCommit(table, previousStamped, schema, clients, commit.isSnapshotCommit());
   }
 
-  /** The defaults {@code committed} declares; one that cannot be applied rejects the commit. */
-  private Map<Integer, String> declaredColumnDefaults(TableDto committed) {
+  /**
+   * The defaults {@code commit} declares, none if it does not opt the table in. {@link
+   * ColumnDefaultCommitPolicy} skips {@link #enforce} for a commit with the column-default policy
+   * bypass, but still calls this: every load of a table whose default cannot be applied fails.
+   *
+   * @throws CommitRejectedException if a default the commit declares cannot be applied
+   */
+  public Map<Integer, String> declaredColumnDefaults(PendingCommit commit) {
+    if (!resolver.isBridged(commit.getProperties())) {
+      return Collections.emptyMap();
+    }
     try {
-      return resolver.incomingColumnDefaults(committed);
+      return resolver.incomingColumnDefaults(
+          tableDto(
+              commit.getTableIdentifier(),
+              commit.getMetadata().schema(),
+              commit.getProperties(),
+              commit.getBase().map(TableMetadata::metadataFileLocation).orElse(null)));
     } catch (ColumnDefaultException e) {
       throw new CommitRejectedException(e.getMessage(), e);
     }
