@@ -38,8 +38,11 @@ Creation, property updates, removals, and drop require `SYSTEM_ADMIN`. Loading m
 `GET_TABLE_METADATA`. Authorization uses case-insensitive namespace identity.
 
 Invalid requests return 400 or 422. Authentication failures return 401, insufficient privileges
-return 403, and a missing namespace returns 404. Consumers implementing their own defaults lookup
-may treat 404 as an absent namespace property document.
+return 403, and looking up missing namespace metadata returns 404. Tables Service also maps a
+404 from a missing HouseTables route to the same result. During rollout or when requests may be
+misrouted, verify that the request reaches the matching Tables Service and HouseTables namespace
+routes before interpreting 404 as absent metadata or retrying a write.
+
 Concurrent update or drop conflicts return 409 with `CommitFailedException`. Tables Service reads
 the current document once, merges the sparse request, and submits one conditional replacement.
 It does not retry conflicts. Other failures return 500 and may leave a write outcome uncertain.
