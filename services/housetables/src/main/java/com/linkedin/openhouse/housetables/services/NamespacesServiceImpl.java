@@ -17,6 +17,7 @@ import java.util.Optional;
 import javax.persistence.EntityManager;
 import javax.persistence.LockModeType;
 import javax.persistence.OptimisticLockException;
+import lombok.extern.slf4j.Slf4j;
 import org.hibernate.StaleStateException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -27,6 +28,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
+@Slf4j
 public class NamespacesServiceImpl implements NamespacesService {
   private final NamespaceHtsJdbcRepository repository;
   private final ClusterProperties clusterProperties;
@@ -49,11 +51,7 @@ public class NamespacesServiceImpl implements NamespacesService {
   @Override
   public NamespaceMetadata createNamespace(String namespaceName, Map<String, String> properties)
       throws DuplicateCreationException {
-    if (SupportedDbTypes.ICEBERG
-        .name()
-        .equals(clusterProperties.getClusterHouseTablesDatabaseType())) {
-      throw new IllegalStateException("Namespace metadata requires a JDBC HouseTables backend.");
-    }
+    requireJdbcBackend();
     try {
       return transactions.execute(
           status -> {
@@ -79,11 +77,7 @@ public class NamespacesServiceImpl implements NamespacesService {
 
   @Override
   public NamespaceMetadata getNamespace(String namespaceName) throws NotFoundException {
-    if (SupportedDbTypes.ICEBERG
-        .name()
-        .equals(clusterProperties.getClusterHouseTablesDatabaseType())) {
-      throw new IllegalStateException("Namespace metadata requires a JDBC HouseTables backend.");
-    }
+    requireJdbcBackend();
     return transactions
         .execute(
             status ->
@@ -95,11 +89,7 @@ public class NamespacesServiceImpl implements NamespacesService {
 
   @Override
   public void deleteNamespace(String namespaceName) throws NotFoundException {
-    if (SupportedDbTypes.ICEBERG
-        .name()
-        .equals(clusterProperties.getClusterHouseTablesDatabaseType())) {
-      throw new IllegalStateException("Namespace metadata requires a JDBC HouseTables backend.");
-    }
+    requireJdbcBackend();
     boolean deleted;
     try {
       deleted =
@@ -125,49 +115,61 @@ public class NamespacesServiceImpl implements NamespacesService {
   @Override
   public NamespaceMetadata updateNamespace(
       String namespaceName, NamespaceMetadata namespaceMetadata) throws NotFoundException {
+    requireJdbcBackend();
+    try {
+      NamespaceMetadata updated =
+          transactions
+              .execute(
+                  status ->
+                      repository
+                          .findByNamespaceName(namespaceName)
+                          .map(
+                              namespace -> {
+                                if (!namespace
+                                        .getNamespaceUuid()
+                                        .equals(namespaceMetadata.getNamespaceUuid())
+                                    || !Long.toString(namespace.getVersion())
+                                        .equals(namespaceMetadata.getRevision())) {
+                                  throw new EntityConcurrentModificationException(
+                                      namespaceName, null);
+                                }
+                                if (!namespace
+                                        .getNamespaceName()
+                                        .equals(namespaceMetadata.getNamespaceName())
+                                    || namespaceMetadata.getProperties() == null) {
+                                  throw new InvalidNamespaceDocumentException();
+                                }
+                                long version;
+                                if (namespace
+                                    .getProperties()
+                                    .equals(namespaceMetadata.getProperties())) {
+                                  entityManager.lock(
+                                      namespace, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
+                                  version = namespace.getVersion() + 1;
+                                } else {
+                                  namespace.replaceProperties(namespaceMetadata.getProperties());
+                                  repository.flush();
+                                  version = namespace.getVersion();
+                                }
+                                return metadata(namespace, version);
+                              }))
+              .orElseThrow(() -> new NotFoundException("Namespace not found: " + namespaceName));
+      log.info(
+          "Updated namespace {} (UUID {}) to revision {}",
+          updated.getNamespaceName(),
+          updated.getNamespaceUuid(),
+          updated.getRevision());
+      return updated;
+    } catch (RuntimeException exception) {
+      throw translateConflict(namespaceName, exception);
+    }
+  }
+
+  private void requireJdbcBackend() {
     if (SupportedDbTypes.ICEBERG
         .name()
         .equals(clusterProperties.getClusterHouseTablesDatabaseType())) {
       throw new IllegalStateException("Namespace metadata requires a JDBC HouseTables backend.");
-    }
-    try {
-      return transactions
-          .execute(
-              status ->
-                  repository
-                      .findByNamespaceName(namespaceName)
-                      .map(
-                          namespace -> {
-                            if (!namespace
-                                    .getNamespaceUuid()
-                                    .equals(namespaceMetadata.getNamespaceUuid())
-                                || !Long.toString(namespace.getVersion())
-                                    .equals(namespaceMetadata.getRevision())) {
-                              throw new EntityConcurrentModificationException(namespaceName, null);
-                            }
-                            if (!namespace
-                                    .getNamespaceName()
-                                    .equals(namespaceMetadata.getNamespaceName())
-                                || namespaceMetadata.getProperties() == null) {
-                              throw new InvalidNamespaceDocumentException();
-                            }
-                            long version;
-                            if (namespace
-                                .getProperties()
-                                .equals(namespaceMetadata.getProperties())) {
-                              entityManager.lock(
-                                  namespace, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
-                              version = namespace.getVersion() + 1;
-                            } else {
-                              namespace.replaceProperties(namespaceMetadata.getProperties());
-                              repository.flush();
-                              version = namespace.getVersion();
-                            }
-                            return metadata(namespace, version);
-                          }))
-          .orElseThrow(() -> new NotFoundException("Namespace not found: " + namespaceName));
-    } catch (RuntimeException exception) {
-      throw translateConflict(namespaceName, exception);
     }
   }
 
