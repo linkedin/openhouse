@@ -68,11 +68,14 @@ public class JdbcProviderConfiguration {
   }
 
   @Bean
+  // Match Boot 2.7's SQL initialization switch; this initializer chooses the driver-specific
+  // script.
   @ConditionalOnProperty(prefix = "spring.sql.init", name = "enabled", matchIfMissing = true)
   public SqlDataSourceScriptDatabaseInitializer dataSourceScriptDatabaseInitializer(
       DataSource dataSource,
       DataSourceProperties dataSourceProperties,
       SqlInitializationProperties initializationProperties) {
+    // Boot defaults platform to "all"; use the JDBC driver ID for schema-h2.sql/schema-mysql.sql.
     if ("all".equals(initializationProperties.getPlatform())) {
       initializationProperties.setPlatform(
           DatabaseDriver.fromJdbcUrl(dataSourceProperties.getUrl()).getId());
