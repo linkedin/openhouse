@@ -1,4 +1,4 @@
-# Managing namespace defaults
+# Managing namespace metadata
 
 Tables Service exposes namespace metadata through four operations from the
 [Apache Iceberg 1.5.2 REST catalog specification](https://github.com/apache-iceberg/blob/apache-iceberg-1.5.2/open-api/rest-catalog-open-api.yaml).
@@ -17,7 +17,7 @@ submitted at creation. Creating `Finance` makes `FINANCE` refer to the same reco
 | DELETE | `/v1/{prefix}/namespaces/{namespace}` | 204 |
 | POST | `/v1/{prefix}/namespaces/{namespace}/properties` | 200 |
 
-## Create and edit defaults
+## Create and edit metadata
 
 An administrator supplies a one-element `namespace` list and an optional `properties` map.
 Loading returns the stored name and properties. A duplicate create returns 409 without changing
