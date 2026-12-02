@@ -377,7 +377,7 @@ class OptimizerDataServiceImplTest {
   // --- deleteTableData ---
 
   @Test
-  void deleteTableData_removesAllPerTableRows() {
+  void deleteTableData_removesCurrentState_keepsHistory() {
     String tableUuid = UUID.randomUUID().toString();
     statsRepository.save(
         TableStatsDto.builder()
@@ -420,9 +420,8 @@ class OptimizerDataServiceImplTest {
 
     service.deleteTableData(tableUuid);
 
+    // Current state is gone, so the dropped table is no longer analyzed or scheduled.
     assertThat(statsRepository.findById(tableUuid)).isEmpty();
-    assertThat(statsHistoryRepository.find(tableUuid, Optional.empty(), PageRequest.of(0, 10)))
-        .isEmpty();
     assertThat(
             service.listTableOperations(
                 Optional.empty(),
@@ -432,7 +431,10 @@ class OptimizerDataServiceImplTest {
                 Optional.of(tableUuid),
                 100))
         .isEmpty();
-    assertThat(operationsHistoryRepository.find(tableUuid, PageRequest.of(0, 10))).isEmpty();
+    // History is kept (it ages out by TTL and stays available for historical/offline use).
+    assertThat(statsHistoryRepository.find(tableUuid, Optional.empty(), PageRequest.of(0, 10)))
+        .hasSize(1);
+    assertThat(operationsHistoryRepository.find(tableUuid, PageRequest.of(0, 10))).hasSize(1);
   }
 
   @Test

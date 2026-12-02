@@ -208,20 +208,17 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   @Override
   @Transactional
   public void deleteTableData(String tableUuid) {
-    // Purge every table of per-table state keyed by UUID. All four deletes are idempotent (0 rows
-    // when nothing is held) and run in one transaction so a dropped table leaves no partial state.
-    // No analysis is triggered: the table is gone, so there is nothing to optimize.
+    // Purge only the table's current state: its stats row (so the analyzer stops seeing it) and its
+    // queued/active operations (so nothing is scheduled for a vanished table). Both deletes are
+    // idempotent and run in one transaction. History (stats and operations) is kept for historical
+    // and offline (CDC) use and ages out by TTL. No analysis is triggered: the table is gone.
     int stats = statsRepository.deleteByTableUuid(tableUuid);
-    int statsHistory = statsHistoryRepository.deleteByTableUuid(tableUuid);
     int operations = operationsRepository.deleteByTableUuid(tableUuid);
-    int operationsHistory = historyRepository.deleteByTableUuid(tableUuid);
     log.info(
-        "Deleted optimizer data for tableUuid {}: stats={}, statsHistory={}, operations={}, operationsHistory={}",
+        "Deleted current optimizer state for tableUuid {}: stats={}, operations={}",
         tableUuid,
         stats,
-        statsHistory,
-        operations,
-        operationsHistory);
+        operations);
   }
 
   @Override

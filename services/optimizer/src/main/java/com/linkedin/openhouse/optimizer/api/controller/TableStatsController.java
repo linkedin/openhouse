@@ -62,9 +62,10 @@ public class TableStatsController {
   }
 
   /**
-   * Delete all optimizer data (stats, stats history, operations, operations history) for {@code
-   * tableUuid}. Called by the Tables Service when a table is dropped. Idempotent — returns 204 even
-   * when no rows existed — so a retried or duplicate drop notification is safe.
+   * Delete the current optimizer state (stats row and queued/active operations) for {@code
+   * tableUuid}; history is kept and ages out by TTL. Called by the Tables Service when a table is
+   * dropped. Idempotent — returns 204 even when no rows existed — so a retried or duplicate drop
+   * notification is safe.
    */
   @ApiResponses(value = {@ApiResponse(responseCode = "204", description = "Stats DELETE: OK")})
   @DeleteMapping("/{tableUuid}")

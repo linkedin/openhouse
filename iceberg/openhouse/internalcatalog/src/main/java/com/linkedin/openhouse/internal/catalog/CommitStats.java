@@ -5,12 +5,13 @@ import lombok.Builder;
 import lombok.Value;
 
 /**
- * Neutral, transport-agnostic snapshot of the stats derived from a single successful commit.
+ * Neutral, transport-agnostic snapshot of the stats derived from a single catalog change.
  *
- * <p>Produced by {@link CommitStatsFactory} from the committed {@link
- * org.apache.iceberg.TableMetadata} and handed to a commit-stats post-commit operation. Kept free
- * of any optimizer-client types so the internal catalog does not depend on the optimizer client;
- * the concrete publisher maps this to the optimizer stats API request.
+ * <p>Built by {@link CommitStatsPublishOperation} and handed to its {@link CommitStatsPublisher}.
+ * Kept free of any optimizer-client types so the internal catalog does not depend on the optimizer
+ * client; the publisher maps this to its own request. For a {@link CommitType#DROP} only the
+ * identity ({@link #tableUuid}, {@link #databaseName}, {@link #tableName}) and {@link #commitType}
+ * are set: a drop has no committed metadata, so there are no stats to report.
  *
  * <p>The stats are split into two kinds:
  *
@@ -35,9 +36,10 @@ public class CommitStats {
   String tableUuid;
 
   /**
-   * What kind of commit produced these stats (never {@link CommitType#DROP}, which carries no
-   * stats). Lets the publisher react per kind — e.g. a {@link CommitType#CATALOG_UPDATE} (rename)
-   * carries the new identity so the stats row is re-keyed to the new name. Never null.
+   * What kind of change produced these stats. Lets the publisher react per kind — e.g. a {@link
+   * CommitType#CATALOG_UPDATE} (rename) carries the new identity so the stats row is re-keyed to
+   * the new name, and a {@link CommitType#DROP} lets it purge what it holds for the table. Never
+   * null.
    */
   CommitType commitType;
 
