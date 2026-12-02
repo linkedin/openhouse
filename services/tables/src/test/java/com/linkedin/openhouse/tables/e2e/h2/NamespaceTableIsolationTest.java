@@ -1,7 +1,7 @@
 package com.linkedin.openhouse.tables.e2e.h2;
 
 import static com.linkedin.openhouse.tables.model.TableModelConstants.GET_TABLE_RESPONSE_BODY;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -33,8 +33,8 @@ class NamespaceTableIsolationTest {
   @MockBean private HouseNamespaceRepository namespaceRepository;
 
   @Test
-  void tableAndNamespaceInterfacesResolveToTheSameService() {
-    assertSame(
+  void tableAndNamespaceInterfacesResolveToSeparateServices() {
+    assertNotSame(
         applicationContext.getBean(TablesService.class),
         applicationContext.getBean(NamespacesService.class));
   }

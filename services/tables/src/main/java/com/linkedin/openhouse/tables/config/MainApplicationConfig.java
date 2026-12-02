@@ -54,20 +54,17 @@ public class MainApplicationConfig extends BaseApplicationConfig {
   private static final int IN_MEMORY_BUFFER_SIZE = 40 * 1024 * 1024;
 
   private static final int DNS_QUERY_TIMEOUT_SECONDS = 10;
-  // Reactor Netty permits the initial send and one eligible connection-reset resend.
-  private static final int LEGACY_TOTAL_TRANSPORT_ATTEMPTS = 2;
-  private static final int NAMESPACE_TOTAL_TRANSPORT_ATTEMPTS = 1;
 
   @Autowired StorageManager storageManager;
 
   @Bean
   public UserTableApi provideApiInstance() {
-    return new UserTableApi(getHtsConfiguredApiClient(LEGACY_TOTAL_TRANSPORT_ATTEMPTS));
+    return new UserTableApi(getHtsConfiguredApiClient(false));
   }
 
   @Bean
   public NamespaceApi provideNamespaceApiInstance() {
-    return new NamespaceApi(getHtsConfiguredApiClient(NAMESPACE_TOTAL_TRANSPORT_ATTEMPTS));
+    return new NamespaceApi(getHtsConfiguredApiClient(true));
   }
 
   @Bean
@@ -81,7 +78,7 @@ public class MainApplicationConfig extends BaseApplicationConfig {
    */
   @Bean
   public ToggleStatusApi provideToggleApiInstance() {
-    return new ToggleStatusApi(getHtsConfiguredApiClient(LEGACY_TOTAL_TRANSPORT_ATTEMPTS));
+    return new ToggleStatusApi(getHtsConfiguredApiClient(false));
   }
 
   /**
@@ -90,7 +87,7 @@ public class MainApplicationConfig extends BaseApplicationConfig {
    *
    * @return API instance for HTS client.
    */
-  private ApiClient getHtsConfiguredApiClient(int totalTransportAttempts) {
+  private ApiClient getHtsConfiguredApiClient(boolean namespaceClient) {
     String htsBasePath = clusterProperties.getClusterHouseTablesBaseUri();
     // Not able to leverage HousetablesApiClientFactory due to cyclic dependency
     // The default DNS query timeout is 5 sec for NameResolverProvider. Increasing this to 10 sec to
@@ -100,8 +97,10 @@ public class MainApplicationConfig extends BaseApplicationConfig {
         HttpClient.create(
                 HttpConnectionPoolProviderConfig.getCustomConnectionProvider(
                     "tables-hts-custom-connection-pool"))
-            .resolver(spec -> spec.queryTimeout(Duration.ofSeconds(DNS_QUERY_TIMEOUT_SECONDS)))
-            .disableRetry(totalTransportAttempts == 1);
+            .resolver(spec -> spec.queryTimeout(Duration.ofSeconds(DNS_QUERY_TIMEOUT_SECONDS)));
+    if (namespaceClient) {
+      httpClient = httpClient.disableRetry(true);
+    }
     WebClient webClient =
         ApiClient.buildWebClientBuilder()
             .baseUrl(htsBasePath)

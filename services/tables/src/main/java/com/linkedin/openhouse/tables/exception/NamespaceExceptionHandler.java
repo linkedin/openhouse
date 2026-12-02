@@ -18,6 +18,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+/** Keeps Iceberg REST's nested error envelope limited to namespace endpoints. */
 @RestControllerAdvice(assignableTypes = IcebergNamespacesController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class NamespaceExceptionHandler {

@@ -1,5 +1,8 @@
 package com.linkedin.openhouse.tables.api.spec.namespace;
 
+import static com.linkedin.openhouse.common.api.validator.ValidatorConstants.ALPHA_NUM_UNDERSCORE_ERROR_MSG;
+import static com.linkedin.openhouse.common.api.validator.ValidatorConstants.ALPHA_NUM_UNDERSCORE_REGEX;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.Collections;
 import java.util.List;
@@ -20,7 +23,11 @@ public class CreateNamespaceRequest {
   @Schema(required = true, description = "Exactly one namespace name.")
   @NotNull
   @Size(min = 1, max = 1)
-  private List<@NotNull @Pattern(regexp = "[a-zA-Z0-9_]{1,128}") String> namespace;
+  private List<
+          @NotNull @Size(min = 1, max = 128)
+          @Pattern(regexp = ALPHA_NUM_UNDERSCORE_REGEX, message = ALPHA_NUM_UNDERSCORE_ERROR_MSG)
+          String>
+      namespace;
 
   @NotNull @Builder.Default
   private Map<@NotNull @Size(max = 512) @Pattern(regexp = "\\P{Cs}*") String, @NotNull String>
