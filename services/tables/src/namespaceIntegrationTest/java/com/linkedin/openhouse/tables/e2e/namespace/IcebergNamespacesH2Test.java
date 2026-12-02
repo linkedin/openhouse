@@ -17,7 +17,7 @@ import com.linkedin.openhouse.tables.authorization.Privileges;
 import com.linkedin.openhouse.tables.controller.IcebergNamespacesController;
 import com.linkedin.openhouse.tables.exception.NamespaceExceptionHandler;
 import com.linkedin.openhouse.tables.model.DatabaseDto;
-import com.linkedin.openhouse.tables.services.TablesServiceImpl;
+import com.linkedin.openhouse.tables.services.NamespacesServiceImpl;
 import com.linkedin.openhouse.tables.utils.AuthorizationUtils;
 import java.util.Map;
 import javax.sql.DataSource;
@@ -59,7 +59,6 @@ class IcebergNamespacesH2Test {
   @Autowired private DataSource dataSource;
   @SpyBean private NamespacesService namespaceStorage;
   private MockMvc mvc;
-  private TablesServiceImpl service;
   private AuthorizationHandler authorizationHandler;
 
   @BeforeEach
@@ -71,7 +70,7 @@ class IcebergNamespacesH2Test {
         .thenReturn(true);
     AuthorizationUtils authorizationUtils = new AuthorizationUtils();
     ReflectionTestUtils.setField(authorizationUtils, "authorizationHandler", authorizationHandler);
-    service = new TablesServiceImpl();
+    NamespacesServiceImpl service = new NamespacesServiceImpl();
     ReflectionTestUtils.setField(service, "authorizationUtils", authorizationUtils);
     ReflectionTestUtils.setField(
         service, "namespaceRepository", new HouseNamespaceRepositoryImpl(new NamespaceApi(client)));
