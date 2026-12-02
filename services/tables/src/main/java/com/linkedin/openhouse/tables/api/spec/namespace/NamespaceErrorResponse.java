@@ -3,6 +3,7 @@ package com.linkedin.openhouse.tables.api.spec.namespace;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
+/** Iceberg REST requires an error object nested inside the response envelope. */
 @Getter
 @AllArgsConstructor
 public class NamespaceErrorResponse {

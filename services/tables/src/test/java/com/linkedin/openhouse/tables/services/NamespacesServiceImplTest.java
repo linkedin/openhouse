@@ -21,16 +21,16 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.AuthorizationServiceException;
 import org.springframework.test.util.ReflectionTestUtils;
 
-class TablesServiceNamespaceTest {
+class NamespacesServiceImplTest {
   private final HouseNamespaceRepository repository = mock(HouseNamespaceRepository.class);
   private final AuthorizationHandler authorizationHandler = mock(AuthorizationHandler.class);
-  private TablesServiceImpl service;
+  private NamespacesServiceImpl service;
 
   @BeforeEach
   void setUp() {
     AuthorizationUtils authorizationUtils = new AuthorizationUtils();
     ReflectionTestUtils.setField(authorizationUtils, "authorizationHandler", authorizationHandler);
-    service = new TablesServiceImpl();
+    service = new NamespacesServiceImpl();
     service.namespaceRepository = repository;
     service.authorizationUtils = authorizationUtils;
     when(authorizationHandler.checkAccessDecision(anyString(), any(DatabaseDto.class), any()))
