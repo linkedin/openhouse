@@ -44,7 +44,9 @@ Recognized service rejections map to the Iceberg exceptions callers already use:
 | Other transport or service failure | `RESTException` |
 
 The client maps each operation's HTTP status to these outcomes. Other statuses remain
-`RESTException` failures.
+`RESTException` failures. A missing route can also return 404. During rollout, verify that
+requests reach the matching Tables Service and HouseTables namespace routes before treating
+`NoSuchNamespaceException` or a `false` drop result as proof of absence or retrying a write.
 
 ## Operational behavior
 
