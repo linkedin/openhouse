@@ -2,9 +2,9 @@
 
 Tables Service exposes namespace metadata through four operations from the
 [Apache Iceberg 1.5.2 REST catalog specification](https://github.com/apache-iceberg/blob/apache-iceberg-1.5.2/open-api/rest-catalog-open-api.yaml).
-Use namespace properties for shared defaults that consumers explicitly apply when resolving
-effective table properties. Explicit table values win. Creating or changing defaults does not
-rewrite tables, and table operations continue to work without namespace metadata.
+Namespace properties are stored independently of tables. This stack does not resolve effective
+table properties or apply namespace defaults to table operations. Creating or changing namespace
+properties does not rewrite tables, and table operations continue to work without namespace metadata.
 
 The `prefix` is the client catalog name. A namespace contains exactly one name using 1 to 128
 letters, digits, or underscores. Lookup is case-insensitive, while responses retain the spelling
@@ -38,7 +38,8 @@ Creation, property updates, removals, and drop require `SYSTEM_ADMIN`. Loading m
 `GET_TABLE_METADATA`. Authorization uses case-insensitive namespace identity.
 
 Invalid requests return 400 or 422. Authentication failures return 401, insufficient privileges
-return 403, and a missing namespace returns 404. Consumers may treat 404 as having no defaults.
+return 403, and a missing namespace returns 404. Consumers implementing their own defaults lookup
+may treat 404 as an absent namespace property document.
 Concurrent update or drop conflicts return 409 with `CommitFailedException`. Tables Service reads
 the current document once, merges the sparse request, and submits one conditional replacement.
 It does not retry conflicts. Other failures return 500 and may leave a write outcome uncertain.
@@ -48,7 +49,7 @@ Read current metadata before submitting another write.
 
 Dropping namespace metadata does not inspect, delete, or modify tables or views. The namespace
 metadata must exist, otherwise drop returns 404. Tables and views can remain after the metadata is
-dropped because namespace records are optional defaults, not parent records.
+dropped because namespace records are optional metadata, not parent records.
 
 Administrators must deploy the HouseTables internal namespace API and apply the
 [HouseTables namespace DDL](https://github.com/linkedin/openhouse/blob/mkuchenbecker/database-properties-hts/services/housetables/ddl/0002__add_namespace_metadata.sql)
