@@ -48,7 +48,9 @@ The client maps each operation's HTTP status to these outcomes. Other statuses r
 
 ## Operational behavior
 
-Reads have a 30-second budget. Mutations have a 60-second budget. The client does not retry.
+Namespace reads have a 30-second budget. Namespace mutations have a 60-second budget. The
+namespace HTTP client disables connection-reset retries; existing table and view clients retain
+their transport behavior.
 Interruption cancels the pending request and restores the thread's interrupted status.
 
 A failed mutation may have committed even when the response was lost. Load the current metadata
