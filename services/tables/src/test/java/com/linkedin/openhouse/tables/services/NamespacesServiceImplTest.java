@@ -30,9 +30,7 @@ class NamespacesServiceImplTest {
   void setUp() {
     AuthorizationUtils authorizationUtils = new AuthorizationUtils();
     ReflectionTestUtils.setField(authorizationUtils, "authorizationHandler", authorizationHandler);
-    service = new NamespacesServiceImpl();
-    service.namespaceRepository = repository;
-    service.authorizationUtils = authorizationUtils;
+    service = new NamespacesServiceImpl(repository, authorizationUtils);
     when(authorizationHandler.checkAccessDecision(anyString(), any(DatabaseDto.class), any()))
         .thenReturn(true);
   }

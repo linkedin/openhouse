@@ -70,10 +70,9 @@ class IcebergNamespacesH2Test {
         .thenReturn(true);
     AuthorizationUtils authorizationUtils = new AuthorizationUtils();
     ReflectionTestUtils.setField(authorizationUtils, "authorizationHandler", authorizationHandler);
-    NamespacesServiceImpl service = new NamespacesServiceImpl();
-    ReflectionTestUtils.setField(service, "authorizationUtils", authorizationUtils);
-    ReflectionTestUtils.setField(
-        service, "namespaceRepository", new HouseNamespaceRepositoryImpl(new NamespaceApi(client)));
+    NamespacesServiceImpl service =
+        new NamespacesServiceImpl(
+            new HouseNamespaceRepositoryImpl(new NamespaceApi(client)), authorizationUtils);
     mvc =
         MockMvcBuilders.standaloneSetup(new IcebergNamespacesController(service))
             .setControllerAdvice(new NamespaceExceptionHandler())
