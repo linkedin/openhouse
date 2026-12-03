@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.SchemaParser;
+import org.apache.iceberg.SnapshotRef;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableOperations;
 import org.apache.iceberg.catalog.TableIdentifier;
@@ -96,6 +97,58 @@ public class SparkMultiSchemaEvolutionTest extends OpenHouseSparkITest {
     } finally {
       if (spark != null) {
         spark.sql("DROP TABLE openhouse.multiSchemaTest.t1");
+      }
+    }
+  }
+
+  @Test
+  void testReplicaSyncKeepsSourceSchemaIds() throws Exception {
+    SparkSession spark = null;
+    try {
+      spark = getSparkSession();
+      spark.sql(
+          "CREATE TABLE openhouse.multiSchemaTest.t3 (name string, id int) TBLPROPERTIES ('openhouse.tableType' = 'REPLICA_TABLE');");
+      spark.sql("INSERT INTO openhouse.multiSchemaTest.t3 VALUES ('Alice', 1)");
+      OpenHouseCatalog ohCatalog = (OpenHouseCatalog) getOpenHouseCatalog(spark);
+      TableOperations ops = ohCatalog.newTableOps(TableIdentifier.of("multiSchemaTest", "t3"));
+      TableMetadata replica = ops.current();
+      Schema s1 =
+          new Schema(
+              Types.NestedField.optional(1, "name", Types.StringType.get()),
+              Types.NestedField.optional(2, "id", Types.IntegerType.get()),
+              Types.NestedField.optional(3, "newCol1", Types.IntegerType.get()));
+      Schema s2 =
+          new Schema(
+              Types.NestedField.optional(1, "name", Types.StringType.get()),
+              Types.NestedField.optional(2, "id", Types.IntegerType.get()),
+              Types.NestedField.optional(4, "newCol2", Types.IntegerType.get()));
+      Map<String, String> sourceProperties = new HashMap<>();
+      sourceProperties.put("openhouse.tableType", "PRIMARY_TABLE");
+      sourceProperties.put("openhouse.clusterId", "sourceCluster");
+      // The source evolved twice since the last sync; s2 drops newCol1, which a primary commit's
+      // schema evolution check would reject. The new branch sends the commit through the
+      // snapshots API, as replication commits carrying snapshots are.
+      TableMetadata source =
+          TableMetadata.buildFrom(replica)
+              .setCurrentSchema(s1, 3)
+              .setCurrentSchema(s2, 4)
+              .setProperties(sourceProperties)
+              .setRef(
+                  "replicated",
+                  SnapshotRef.branchBuilder(replica.currentSnapshot().snapshotId()).build())
+              .build();
+
+      ops.commit(replica, source);
+
+      TableMetadata result = ops.refresh();
+      Assertions.assertEquals(3, result.schemas().size());
+      Assertions.assertTrue(result.schemasById().get(1).sameSchema(s1));
+      Assertions.assertTrue(result.schemasById().get(2).sameSchema(s2));
+      Assertions.assertEquals(2, result.currentSchemaId());
+      Assertions.assertNotNull(result.ref("replicated"));
+    } finally {
+      if (spark != null) {
+        spark.sql("DROP TABLE openhouse.multiSchemaTest.t3");
       }
     }
   }

@@ -7,6 +7,11 @@ public final class CatalogConstants {
   public static final String SNAPSHOTS_JSON_KEY = "snapshotsJsonToBePut";
   public static final String SNAPSHOTS_REFS_KEY = "snapshotsRefs";
   public static final String INTERMEDIATE_SCHEMAS_KEY = "newIntermediateSchemas";
+  /** Schemas a replica commit adds, each kept at the schema-id the source assigned it. */
+  public static final String REPLICA_SCHEMAS_KEY = "replicaSchemas";
+  /** Source's current schema-id for a replica commit; already present or one of the added ones. */
+  public static final String REPLICA_CURRENT_SCHEMA_ID_KEY = "replicaCurrentSchemaId";
+
   public static final String SORT_ORDER_KEY = "sortOrder";
   public static final String IS_STAGE_CREATE_KEY = "isStageCreate";
   public static final String IS_STAGE_REPLACE_KEY = "isStageReplace";
