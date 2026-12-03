@@ -12,8 +12,25 @@ import org.apache.spark.sql.catalyst.parser.extensions.IcebergSqlExtensionsPostP
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.types.{DataType, StructType}
 
-class OpenhouseSparkSqlExtensionsParser (delegate: ParserInterface) extends ParserInterface {
+import org.apache.iceberg.spark.ExtendedParser
+import org.apache.iceberg.spark.ExtendedParser.RawOrderField
+
+class OpenhouseSparkSqlExtensionsParser (delegate: ParserInterface) extends ParserInterface
+  with ExtendedParser {
   private lazy val astBuilder = new OpenhouseSqlExtensionsAstBuilder(delegate)
+
+  // Iceberg procedures that take a sort order (e.g. rewrite_data_files with strategy => 'sort')
+  // cast the session's outermost parser to Iceberg's ExtendedParser to parse the order string.
+  // This wrapper is outermost, so it must implement ExtendedParser and delegate to the underlying
+  // Iceberg parser; otherwise those procedures fail with "parser is not an Iceberg ExtendedParser".
+  override def parseSortOrder(sqlText: String): java.util.List[RawOrderField] = {
+    delegate match {
+      case extended: ExtendedParser => extended.parseSortOrder(sqlText)
+      case _ =>
+        throw new UnsupportedOperationException(
+          "Parsing a sort order requires the Iceberg SQL extensions to be enabled")
+    }
+  }
 
   override def parsePlan(sqlText: String): LogicalPlan = {
     if (isOpenhouseCommand(sqlText)) {
@@ -72,7 +89,7 @@ class OpenhouseSparkSqlExtensionsParser (delegate: ParserInterface) extends Pars
           case MODIFY => tokens.next().getType == COLUMN
           case _ => false
         }
-      case GRANT | REVOKE => true
+      case GRANT | REVOKE | OPTIMIZE => true
       case SHOW => tokens.next().getType == GRANTS
       case _ => false
     }

@@ -33,6 +33,7 @@ statement
   | GRANT privilege ON grantableResource TO principal                                                  #grantStatement
   | REVOKE privilege ON grantableResource FROM principal                                               #revokeStatement
   | SHOW GRANTS ON grantableResource                                                                   #showGrantsStatement
+  | OPTIMIZE multipartIdentifier (FULL)? (REWRITE MANIFESTS)?                                           #optimizeTable
   ;
 
 multipartIdentifier
@@ -71,6 +72,7 @@ nonReserved
     : ALTER | TABLE | SET | POLICY | RETENTION | SHARING | REPLICATION | HISTORY
     | GRANT | REVOKE | ON | TO | SHOW | GRANTS | PATTERN | WHERE | COLUMN | WITH | TIMEZONE
     | UNLOCK | REASON
+    | OPTIMIZE | FULL | REWRITE | MANIFESTS
     ;
 
 sharingPolicy
@@ -211,6 +213,10 @@ VERSIONS: 'VERSIONS';
 MAX_AGE: 'MAX_AGE';
 UNLOCK: 'UNLOCK';
 REASON: 'REASON';
+OPTIMIZE: 'OPTIMIZE';
+FULL: 'FULL';
+REWRITE: 'REWRITE';
+MANIFESTS: 'MANIFESTS';
 
 POSITIVE_INTEGER
     : DIGIT+
