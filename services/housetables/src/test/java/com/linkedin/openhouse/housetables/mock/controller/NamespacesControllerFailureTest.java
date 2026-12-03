@@ -8,7 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.api.handler.NamespacesApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.response.NamespaceMetadataResponse;
@@ -65,7 +65,7 @@ class NamespacesControllerFailureTest {
             "NotFoundException",
             "Namespace metadata does not exist."),
         Arguments.of(
-            new DuplicateCreationException("message", cause),
+            new AlreadyExistsException("Namespace", "foo", cause),
             409,
             "AlreadyExistsException",
             "Namespace name already exists."),

@@ -6,7 +6,7 @@ import static org.mockito.Mockito.*;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.housetables.model.NamespaceMetadata;
 import com.linkedin.openhouse.housetables.model.NamespaceRow;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.NamespaceHtsJdbcRepository;
@@ -125,7 +125,7 @@ class NamespacesServiceFailureTest {
                 "constraint failed", new SQLException(), "uq_namespace_name"));
     doThrow(duplicateName).when(repository).flush();
     assertThatThrownBy(() -> namespacesService.createNamespace("foo", Map.of()))
-        .isInstanceOf(DuplicateCreationException.class)
+        .isInstanceOf(AlreadyExistsException.class)
         .hasCause(duplicateName);
     DataIntegrityViolationException otherConstraint =
         new DataIntegrityViolationException(
@@ -149,7 +149,7 @@ class NamespacesServiceFailureTest {
     doThrow(duplicateName).when(transactionManager).commit(any());
 
     assertThatThrownBy(() -> namespacesService.createNamespace("foo", Map.of()))
-        .isInstanceOf(DuplicateCreationException.class)
+        .isInstanceOf(AlreadyExistsException.class)
         .hasCause(duplicateName);
   }
 

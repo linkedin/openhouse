@@ -1,7 +1,7 @@
 package com.linkedin.openhouse.housetables.controller;
 
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.api.handler.NamespacesApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.request.CreateNamespaceRequestBody;
@@ -64,7 +64,7 @@ public class NamespacesController {
   })
   @PostMapping(consumes = "application/json")
   public ResponseEntity<NamespaceMetadataResponse> createNamespace(
-      @RequestBody CreateNamespaceRequestBody request) throws DuplicateCreationException {
+      @RequestBody CreateNamespaceRequestBody request) throws AlreadyExistsException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<NamespaceMetadataResponse> response =
         namespacesApiHandler.createNamespace(request);
     return new ResponseEntity<>(
@@ -154,7 +154,7 @@ public class NamespacesController {
   }
 
   @Hidden
-  @ExceptionHandler(DuplicateCreationException.class)
+  @ExceptionHandler(AlreadyExistsException.class)
   public ResponseEntity<NamespaceErrorResponse> handleNamespaceDuplicate() {
     return renderFailure(
         HttpStatus.CONFLICT, "AlreadyExistsException", "Namespace name already exists.");

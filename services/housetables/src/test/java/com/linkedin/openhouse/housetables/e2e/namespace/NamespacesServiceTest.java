@@ -8,7 +8,7 @@ import static org.mockito.Mockito.reset;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.housetables.e2e.HtsDatabaseTestBase;
@@ -100,7 +100,7 @@ class NamespacesServiceTest extends HtsDatabaseTestBase {
                     Long.class))
         .isZero();
     assertThatThrownBy(() -> namespacesService.createNamespace("nAmEsPaCe_fOo", Map.of()))
-        .isInstanceOf(DuplicateCreationException.class);
+        .isInstanceOf(AlreadyExistsException.class);
     assertThat(repository.count()).isEqualTo(1);
     assertThat(namespacesService.getNamespace("namespace_foo")).isEqualTo(created);
   }
@@ -212,7 +212,7 @@ class NamespacesServiceTest extends HtsDatabaseTestBase {
                             start.await(10, TimeUnit.SECONDS);
                             try {
                               return Optional.of(namespacesService.createNamespace(name, Map.of()));
-                            } catch (DuplicateCreationException exception) {
+                            } catch (AlreadyExistsException exception) {
                               return Optional.empty();
                             }
                           })

@@ -1,14 +1,14 @@
 package com.linkedin.openhouse.housetables.services;
 
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.model.NamespaceMetadata;
 import java.util.Map;
 
 public interface NamespacesService {
   NamespaceMetadata createNamespace(String namespaceName, Map<String, String> properties)
-      throws DuplicateCreationException;
+      throws AlreadyExistsException;
 
   NamespaceMetadata getNamespace(String namespaceName) throws NotFoundException;
 
