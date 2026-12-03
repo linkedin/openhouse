@@ -9,8 +9,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
 import com.linkedin.openhouse.internal.catalog.repository.HouseNamespaceRepository;
@@ -289,7 +289,7 @@ class IcebergNamespacesControllerTest {
   @Test
   void duplicateCreateRetainsConflictResponse() throws Exception {
     when(repository.create("foo", Map.of()))
-        .thenThrow(new DuplicateCreationException("Namespace already exists"));
+        .thenThrow(new AlreadyExistsException("Namespace", "foo"));
     mvc.perform(
             post("/v1/foo/namespaces/")
                 .contentType(MediaType.APPLICATION_JSON)

@@ -4,8 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.client.api.NamespaceApi;
 import com.linkedin.openhouse.housetables.client.invoker.ApiClient;
@@ -124,8 +124,8 @@ class HouseNamespaceRepositoryImplTest {
   @Test
   void conflictStatusBecomesDuplicateCreation() {
     server.enqueue(errorResponse(409));
-    DuplicateCreationException exception =
-        assertThrows(DuplicateCreationException.class, () -> repository.create("foo", Map.of()));
+    AlreadyExistsException exception =
+        assertThrows(AlreadyExistsException.class, () -> repository.create("foo", Map.of()));
     assertInstanceOf(WebClientResponseException.Conflict.class, exception.getCause());
     assertEquals(1, server.getRequestCount());
   }

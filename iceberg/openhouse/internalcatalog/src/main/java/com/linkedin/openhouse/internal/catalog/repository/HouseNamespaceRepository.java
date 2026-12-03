@@ -1,13 +1,13 @@
 package com.linkedin.openhouse.internal.catalog.repository;
 
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
 import java.util.Map;
 
 public interface HouseNamespaceRepository {
   NamespaceMetadata create(String namespaceName, Map<String, String> properties)
-      throws DuplicateCreationException;
+      throws AlreadyExistsException;
 
   NamespaceMetadata getByName(String namespaceName) throws NotFoundException;
 
