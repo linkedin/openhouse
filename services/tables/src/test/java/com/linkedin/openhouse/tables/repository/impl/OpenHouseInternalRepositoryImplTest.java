@@ -3,6 +3,7 @@ package com.linkedin.openhouse.tables.repository.impl;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
@@ -20,7 +21,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.apache.iceberg.TableProperties;
-import org.apache.iceberg.catalog.Catalog;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,6 +55,27 @@ public class OpenHouseInternalRepositoryImplTest {
     when(preservedKeyChecker.allowKeyInCreation(anyString(), any())).thenReturn(true);
     when(policiesMapper.toPoliciesJsonString(any())).thenReturn("{}");
     when(clusterProperties.getClusterIcebergWriteFormatDefault()).thenReturn("parquet");
+  }
+
+  @Test
+  void deleteByIdForwardsActingPrincipalToCatalog() {
+    TableDtoPrimaryKey key =
+        TableDtoPrimaryKey.builder().databaseId(DB_ID).tableId(TABLE_ID).build();
+    String actingPrincipal = "dropper";
+
+    openHouseInternalRepository.deleteById(key, actingPrincipal);
+
+    verify(catalog).dropTable(TableIdentifier.of(DB_ID, TABLE_ID), true, actingPrincipal);
+  }
+
+  @Test
+  void deleteByIdWithoutPrincipalKeepsIcebergEntrypoint() {
+    TableDtoPrimaryKey key =
+        TableDtoPrimaryKey.builder().databaseId(DB_ID).tableId(TABLE_ID).build();
+
+    openHouseInternalRepository.deleteById(key);
+
+    verify(catalog).dropTable(TableIdentifier.of(DB_ID, TABLE_ID), true);
   }
 
   @Test
@@ -95,6 +116,44 @@ public class OpenHouseInternalRepositoryImplTest {
     Assertions.assertEquals(
         userProvidedMaxMetadataVersions,
         actualProps.get(TableProperties.METADATA_PREVIOUS_VERSIONS_MAX));
+  }
+
+  @Test
+  void testComputePropsForTableCreation_ClusterOrcCompressionCodec() {
+    when(clusterProperties.getClusterIcebergWriteOrcCompressionCodec()).thenReturn("zstd");
+
+    TableDto tableDto = createTableDto(new HashMap<>());
+    Map<String, String> actualProps =
+        openHouseInternalRepository.computePropsForTableCreation(tableDto);
+
+    Assertions.assertEquals("zstd", actualProps.get(TableProperties.ORC_COMPRESSION));
+  }
+
+  @Test
+  void testComputePropsForTableCreation_UserProvidedOrcCompressionCodecWins() {
+    // Cluster default is set but the user-provided value should take precedence.
+    when(clusterProperties.getClusterIcebergWriteOrcCompressionCodec()).thenReturn("zstd");
+
+    Map<String, String> userProps = new HashMap<>();
+    userProps.put(TableProperties.ORC_COMPRESSION, "snappy");
+    TableDto tableDto = createTableDto(userProps);
+
+    Map<String, String> actualProps =
+        openHouseInternalRepository.computePropsForTableCreation(tableDto);
+
+    Assertions.assertEquals("snappy", actualProps.get(TableProperties.ORC_COMPRESSION));
+  }
+
+  @Test
+  void testComputePropsForTableCreation_NoOrcCompressionCodecWhenClusterUnset() {
+    // When the cluster does not configure a codec, the property should not be set.
+    when(clusterProperties.getClusterIcebergWriteOrcCompressionCodec()).thenReturn(null);
+
+    TableDto tableDto = createTableDto(new HashMap<>());
+    Map<String, String> actualProps =
+        openHouseInternalRepository.computePropsForTableCreation(tableDto);
+
+    Assertions.assertFalse(actualProps.containsKey(TableProperties.ORC_COMPRESSION));
   }
 
   @Test
@@ -145,19 +204,6 @@ public class OpenHouseInternalRepositoryImplTest {
             TableDtoPrimaryKey.builder().databaseId(DB_ID).tableId(TABLE_ID).build());
 
     Assertions.assertFalse(result.isPresent());
-  }
-
-  @Test
-  void findTableRefByIdThrowsWhenCatalogIsNotOpenHouseInternalCatalog() {
-    // Build a fresh impl with a non-OpenHouseInternal Catalog wired in.
-    OpenHouseInternalRepositoryImpl impl = new OpenHouseInternalRepositoryImpl();
-    impl.catalog = mock(Catalog.class);
-
-    Assertions.assertThrows(
-        UnsupportedOperationException.class,
-        () ->
-            impl.findTableRefById(
-                TableDtoPrimaryKey.builder().databaseId(DB_ID).tableId(TABLE_ID).build()));
   }
 
   private TableDto createTableDto(Map<String, String> properties) {

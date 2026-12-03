@@ -21,11 +21,10 @@ import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableCo
 import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableNotFoundException;
 import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableRepositoryException;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hadoop.fs.Path;
 import org.apache.iceberg.BaseMetastoreCatalog;
@@ -41,7 +40,6 @@ import org.apache.iceberg.io.SupportsPrefixOperations;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
@@ -70,6 +68,10 @@ public class OpenHouseInternalCatalog extends BaseMetastoreCatalog {
 
   @Autowired TableMetadataCache tableMetadataCache;
 
+  @Autowired PostCommitOperationRunner postCommitOperationRunner;
+
+  @Autowired PreCommitCheckRunner preCommitCheckRunner;
+
   @Override
   protected TableOperations newTableOps(TableIdentifier tableIdentifier) {
     FileIO fileIO = resolveFileIO(tableIdentifier);
@@ -82,7 +84,9 @@ public class OpenHouseInternalCatalog extends BaseMetastoreCatalog {
         tableIdentifier,
         metricsReporter,
         fileIOManager,
-        tableMetadataCache);
+        tableMetadataCache,
+        postCommitOperationRunner,
+        preCommitCheckRunner);
   }
 
   @Override
@@ -100,44 +104,19 @@ public class OpenHouseInternalCatalog extends BaseMetastoreCatalog {
     throw new UnsupportedOperationException("Location will be provided explicitly");
   }
 
-  // Page size used when internally paginating HTS "list all" queries so that a single HTS
-  // response never grows large enough to exceed the WebClient's in-memory buffer limit
-  // (previously observed as DataBufferLimitException for databases with very many tables).
-  private static final int LIST_TABLES_HTS_PAGE_SIZE = 1000;
-
   @Override
   public List<TableIdentifier> listTables(Namespace namespace) {
     NamespaceUtil.validateOperationNamespace(namespace);
     // TODO: Implement SupportsNamespace interface and listNamespaces() method to remove this
     //  branch. This is anti-pattern and only a temporary solution.
     if (namespace.isEmpty()) {
-      return fetchAllPages(houseTableRepository::findAll).stream()
+      return StreamSupport.stream(houseTableRepository.findAll().spliterator(), false)
           .map(houseTable -> TableIdentifier.of(houseTable.getDatabaseId(), "Unused"))
           .collect(Collectors.toList());
     }
-    return fetchAllPages(
-            pageable -> houseTableRepository.findAllByDatabaseId(namespace.toString(), pageable))
-        .stream()
+    return houseTableRepository.findAllByDatabaseId(namespace.toString()).stream()
         .map(houseTable -> TableIdentifier.of(houseTable.getDatabaseId(), houseTable.getTableId()))
         .collect(Collectors.toList());
-  }
-
-  /**
-   * Repeatedly issues the given paginated HTS query, accumulating every page in memory, until all
-   * results have been retrieved. Used to service the unbounded "list all" catalog APIs on top of
-   * HTS's paginated endpoints, so that no single underlying HTTP response can grow large enough to
-   * exceed the WebClient in-memory buffer limit.
-   */
-  private List<HouseTable> fetchAllPages(Function<Pageable, Page<HouseTable>> pageFetcher) {
-    List<HouseTable> results = new ArrayList<>();
-    Pageable pageable = PageRequest.of(0, LIST_TABLES_HTS_PAGE_SIZE);
-    Page<HouseTable> page;
-    do {
-      page = pageFetcher.apply(pageable);
-      results.addAll(page.getContent());
-      pageable = pageable.next();
-    } while (page.hasNext());
-    return results;
   }
 
   public Page<TableIdentifier> listTables(Namespace namespace, Pageable pageable) {
@@ -162,6 +141,22 @@ public class OpenHouseInternalCatalog extends BaseMetastoreCatalog {
   }
 
   /**
+   * Type-agnostic occupancy read — the neutral sibling of the TABLE-typed {@link #findHouseTable}.
+   * Returns whatever row holds this name (any entity type), or empty when the name is free or the
+   * identifier is not this catalog's to own. Advisory only: the House Table write is the arbiter.
+   */
+  public Optional<HouseTable> findEntityById(TableIdentifier identifier) {
+    if (!isValidIdentifier(identifier)) {
+      return Optional.empty();
+    }
+    return houseTableRepository.findEntityById(
+        HouseTablePrimaryKey.builder()
+            .databaseId(identifier.namespace().toString())
+            .tableId(identifier.name())
+            .build());
+  }
+
+  /**
    * Direct HTS lookup that returns the {@link HouseTable} row without parsing metadata.json. Use
    * this when only HTS-resident columns (e.g. tableUUID, tableLocation) are needed — for example,
    * to authorize a drop without loading the full Iceberg table, which is important when the
@@ -182,6 +177,20 @@ public class OpenHouseInternalCatalog extends BaseMetastoreCatalog {
 
   @Override
   public boolean dropTable(TableIdentifier identifier, boolean purge) {
+    return dropTable(identifier, purge, null);
+  }
+
+  /**
+   * Drops a table with the requesting principal available to subclasses that impersonate users
+   * while purging storage. The Iceberg entrypoint delegates here with a null principal.
+   *
+   * @param identifier a table identifier
+   * @param purge if true, delete all data and metadata files of the table
+   * @param actingPrincipal identity of the user executing the drop, or null when the drop did not
+   *     originate from an authenticated request
+   * @return true if the table was dropped
+   */
+  public boolean dropTable(TableIdentifier identifier, boolean purge, String actingPrincipal) {
     // Look up the HouseTable row directly instead of calling loadTable(), so drop works even when
     // the table's metadata.json is corrupted and cannot be parsed by TableMetadataParser.
     HouseTable houseTable =
@@ -195,7 +204,8 @@ public class OpenHouseInternalCatalog extends BaseMetastoreCatalog {
             .build();
     String tableLocation = getTableBaseLocation(houseTable, identifier);
     FileIO fileIO = resolveFileIO(identifier);
-    log.debug("Dropping table {}, purge:{}", tableLocation, purge);
+    log.debug(
+        "Dropping table {}, purge:{}, actingPrincipal:{}", tableLocation, purge, actingPrincipal);
     try {
       houseTableRepository.deleteById(primaryKey, purge);
     } catch (HouseTableRepositoryException houseTableRepositoryException) {
@@ -213,6 +223,21 @@ public class OpenHouseInternalCatalog extends BaseMetastoreCatalog {
             tableLocation);
         throw new UnsupportedOperationException(
             "Drop table is supported only with a fileIO instance that SupportsPrefixOperations");
+      }
+    }
+    // The drop is now durable. It is not an Iceberg commit (no metadata), but it is a catalog
+    // change, so dispatch it through the post-commit path as DROP, best-effort and async, so
+    // operations can clean up state they hold for the table. Never fails the drop; Exception
+    // (not Throwable) so an Error such as OOM still propagates.
+    if (postCommitOperationRunner != null && postCommitOperationRunner.isEnabled()) {
+      try {
+        postCommitOperationRunner.runAll(
+            new PostCommitContext(identifier, null, CommitType.DROP, houseTable.getTableUUID()));
+      } catch (Exception e) {
+        log.error(
+            "Failed to dispatch post-commit operations for dropped table {} (nonfatal)",
+            identifier,
+            e);
       }
     }
     return true;

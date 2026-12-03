@@ -40,7 +40,8 @@ public interface OptimizerDataService {
    * {@code status}, and saves it. Returns the history record, or empty if the operation does not
    * exist.
    */
-  Optional<TableOperationsHistoryDto> updateOperation(String operationId, HistoryStatusDto status);
+  Optional<TableOperationsHistoryDto> updateOperation(
+      String operationId, HistoryStatusDto status, String failureReason);
 
   /**
    * Return the operation row for {@code id} regardless of status, or empty if it does not exist.
@@ -59,6 +60,15 @@ public interface OptimizerDataService {
 
   /** Return the stats row for {@code tableUuid}, or empty if none exists. */
   Optional<TableStatsDto> getTableStats(String tableUuid);
+
+  /**
+   * Delete the current optimizer state for {@code tableUuid} — its stats row and its queued/active
+   * operations — so a dropped table is no longer analyzed or scheduled. History (stats history and
+   * operations history) is kept: it ages out by TTL and remains available for historical/offline
+   * use. Idempotent: deleting a table with no rows is a no-op. Called when a table is dropped. Does
+   * <em>not</em> trigger analysis.
+   */
+  void deleteTableData(String tableUuid);
 
   /**
    * List stats rows matching the given filters, capped at {@code limit} rows. Every filter
