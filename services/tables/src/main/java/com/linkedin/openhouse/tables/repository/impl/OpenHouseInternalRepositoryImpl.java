@@ -24,6 +24,7 @@ import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.common.schema.IcebergSchemaHelper;
 import com.linkedin.openhouse.internal.catalog.CatalogConstants;
 import com.linkedin.openhouse.internal.catalog.OpenHouseInternalCatalog;
+import com.linkedin.openhouse.internal.catalog.ReplicaSchemaHistory;
 import com.linkedin.openhouse.internal.catalog.SnapshotsUtil;
 import com.linkedin.openhouse.internal.catalog.fileio.FileIOManager;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
@@ -204,7 +205,9 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
 
       UpdateProperties updateProperties = transaction.updateProperties();
       boolean schemaUpdated =
-          doUpdateSchemaIfNeeded(writeSchema, table.schema(), tableDto, updateProperties);
+          isReplicaSyncCommit(table, tableDto)
+              ? doSyncReplicaSchemasIfNeeded(writeSchema, table, tableDto, updateProperties)
+              : doUpdateSchemaIfNeeded(writeSchema, table.schema(), tableDto, updateProperties);
       boolean propsUpdated = doUpdateUserPropsIfNeeded(updateProperties, tableDto, table);
       boolean snapshotsUpdated = doUpdateSnapshotsIfNeeded(updateProperties, tableDto);
       boolean policiesUpdated =
@@ -855,6 +858,53 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
       return true;
     }
     return false;
+  }
+
+  /**
+   * Whether {@code tableDto} syncs a replica table from its source on another cluster. Such a
+   * commit's schemas are stored at their source schema-ids; see {@link ReplicaSchemaHistory}.
+   */
+  private boolean isReplicaSyncCommit(Table existingTable, TableDto tableDto) {
+    String existingTableType =
+        existingTable.properties().get(getCanonicalFieldName(TABLE_TYPE_KEY));
+    return TableType.REPLICA_TABLE.toString().equals(existingTableType)
+        && tableDto.getTableProperties() != null
+        && skipEligibilityCheck(existingTable.properties(), tableDto.getTableProperties());
+  }
+
+  /**
+   * Stores a replica commit's schemas, the new intermediate ones then {@code writeSchema}, at their
+   * source schema-ids without schema evolution checks: the source validated them. Sets nothing when
+   * the replica already has every schema and {@code writeSchema} is current.
+   *
+   * @return whether the replica's schemas change
+   * @throws com.linkedin.openhouse.common.exception.CommitRejectedException if the schemas do not
+   *     continue the replica's schema history
+   */
+  private boolean doSyncReplicaSchemasIfNeeded(
+      Schema writeSchema, Table table, TableDto tableDto, UpdateProperties updateProperties) {
+    List<Schema> sent = new ArrayList<>();
+    if (tableDto.getNewIntermediateSchemas() != null) {
+      tableDto.getNewIntermediateSchemas().stream().map(SchemaParser::fromJson).forEach(sent::add);
+    }
+    sent.add(writeSchema);
+    String tableName = tableDto.getDatabaseId() + "." + tableDto.getTableId();
+    List<Schema> newSchemas = ReplicaSchemaHistory.newSchemas(tableName, table.schemas(), sent);
+    if (newSchemas.isEmpty() && writeSchema.schemaId() == table.schema().schemaId()) {
+      return false;
+    }
+    updateProperties.set(
+        REPLICA_SCHEMAS_KEY,
+        new GsonBuilder()
+            .create()
+            .toJson(newSchemas.stream().map(SchemaParser::toJson).collect(Collectors.toList())));
+    updateProperties.set(REPLICA_CURRENT_SCHEMA_ID_KEY, String.valueOf(writeSchema.schemaId()));
+    log.info(
+        "Adding {} schemas to replica table {}, current schema-id {}",
+        newSchemas.size(),
+        tableName,
+        writeSchema.schemaId());
+    return true;
   }
 
   /**
