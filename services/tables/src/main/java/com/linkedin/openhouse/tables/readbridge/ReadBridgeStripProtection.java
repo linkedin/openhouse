@@ -57,7 +57,7 @@ import org.apache.iceberg.types.Types;
  * <p>A request with the column-default policy bypass ({@link
  * TablesMvcConstants#HTTP_HEADER_COLUMN_DEFAULT_POLICY_BYPASS}) skips the rules and the lookup of
  * the table's current defaults, but a default it declares must still be usable and fit every schema
- * version ({@link #rejectUnusableDefaults}). {@code initial-default} is still dropped.
+ * version ({@link #declaredColumnDefaults}). {@code initial-default} is still dropped.
  *
  * <p>Schema field objects are the JSON nodes that carry {@code id} — the same walk as the client
  * overlay. On Iceberg schema JSON that is NestedField; {@code element-id} / {@code schema-id} are
@@ -97,10 +97,9 @@ public class ReadBridgeStripProtection {
 
   /**
    * Checks {@code commit} against the table's current version: the defaults the base declares, then
-   * the ones the commit declares, must be usable, the commit must pass Type 1, its defaults must
-   * fit every schema version, and it must pass Type 2. Type 1 comes first, so a changed default is
-   * refused as such even when it also does not fit. A commit that creates the table or opts it in
-   * only has its declared defaults checked.
+   * the ones the commit declares, must be usable (and fit every schema version), and the commit
+   * must pass Type 1 and Type 2. A commit that creates the table or opts it in only has its
+   * declared defaults checked.
    *
    * @param clients the gate that says whether the commit's client declares the {@code
    *     column-defaults} capability and words the rejection
@@ -123,45 +122,37 @@ public class ReadBridgeStripProtection {
     if (optedInBefore) {
       rejectChangedDefaults(table, previousStamped, base.schema(), declared, schema);
     }
-    rejectDefaultsThatDoNotFit(table, declared, commit.getMetadata().schemas());
     rejectUnawareCommit(table, previousStamped, schema, clients, commit.isSnapshotCommit());
   }
 
   /**
-   * The checks that still apply with the column-default policy bypass, which {@link
-   * ColumnDefaultCommitPolicy} runs instead of {@link #enforce}: each default {@code commit}
-   * declares must be usable and fit every schema version, since every load of a table whose default
-   * cannot be applied fails.
+   * The defaults {@code commit} declares, none if it does not opt the table in. Each default must
+   * also fit its column's type in every schema version. {@link ColumnDefaultCommitPolicy} skips
+   * {@link #enforce} for a commit with the column-default policy bypass, but still calls this:
+   * every load of a table whose default cannot be applied fails.
    *
    * @throws CommitRejectedException if a default the commit declares cannot be applied or does not
    *     fit a schema version
    */
-  public void rejectUnusableDefaults(PendingCommit commit) {
-    rejectDefaultsThatDoNotFit(
-        commit.getTableIdentifier(),
-        declaredColumnDefaults(commit),
-        commit.getMetadata().schemas());
-  }
-
-  /**
-   * The defaults {@code commit} declares, none if it does not opt the table in.
-   *
-   * @throws CommitRejectedException if a default the commit declares cannot be applied
-   */
-  private Map<Integer, String> declaredColumnDefaults(PendingCommit commit) {
+  public Map<Integer, String> declaredColumnDefaults(PendingCommit commit) {
     if (!resolver.isBridged(commit.getProperties())) {
       return Collections.emptyMap();
     }
+    Map<Integer, String> declared;
     try {
-      return resolver.incomingColumnDefaults(
-          tableDto(
-              commit.getTableIdentifier(),
-              commit.getMetadata().schema(),
-              commit.getProperties(),
-              commit.getBase().map(TableMetadata::metadataFileLocation).orElse(null)));
+      declared =
+          resolver.incomingColumnDefaults(
+              tableDto(
+                  commit.getTableIdentifier(),
+                  commit.getMetadata().schema(),
+                  commit.getProperties(),
+                  commit.getBase().map(TableMetadata::metadataFileLocation).orElse(null)));
     } catch (ColumnDefaultException e) {
       throw new CommitRejectedException(e.getMessage(), e);
     }
+    rejectDefaultsThatDoNotFit(
+        commit.getTableIdentifier(), declared, commit.getMetadata().schemas());
+    return declared;
   }
 
   /**
