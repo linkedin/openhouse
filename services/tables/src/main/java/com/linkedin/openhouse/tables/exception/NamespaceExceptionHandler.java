@@ -1,7 +1,7 @@
 package com.linkedin.openhouse.tables.exception;
 
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.tables.api.spec.namespace.NamespaceErrorResponse;
 import com.linkedin.openhouse.tables.api.spec.namespace.NamespaceErrorResponse.NamespaceError;
@@ -33,7 +33,7 @@ public class NamespaceExceptionHandler {
     return respond(HttpStatus.NOT_FOUND, "NoSuchNamespaceException", "Namespace does not exist");
   }
 
-  @ExceptionHandler(DuplicateCreationException.class)
+  @ExceptionHandler(AlreadyExistsException.class)
   public ResponseEntity<NamespaceErrorResponse> handleDuplicate() {
     return respond(HttpStatus.CONFLICT, "AlreadyExistsException", "Namespace already exists");
   }

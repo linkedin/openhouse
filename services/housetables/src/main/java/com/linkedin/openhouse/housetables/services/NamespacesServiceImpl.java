@@ -1,8 +1,8 @@
 package com.linkedin.openhouse.housetables.services;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.config.db.DatabaseConfiguration.SupportedDbTypes;
 import com.linkedin.openhouse.housetables.model.InvalidNamespaceDocumentException;
@@ -50,7 +50,7 @@ public class NamespacesServiceImpl implements NamespacesService {
 
   @Override
   public NamespaceMetadata createNamespace(String namespaceName, Map<String, String> properties)
-      throws DuplicateCreationException {
+      throws AlreadyExistsException {
     requireJdbcBackend();
     try {
       return transactions.execute(
@@ -69,7 +69,7 @@ public class NamespacesServiceImpl implements NamespacesService {
               .map(name -> name.toLowerCase(Locale.ROOT).contains("uq_namespace_name"))
               .orElse(false);
       if (duplicateName) {
-        throw new DuplicateCreationException("Namespace name already exists.", exception);
+        throw new AlreadyExistsException("Namespace", namespaceName, exception);
       }
       throw exception;
     }

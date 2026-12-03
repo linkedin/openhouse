@@ -1,7 +1,7 @@
 package com.linkedin.openhouse.internal.catalog.repository;
 
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.checked.DuplicateCreationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.client.api.NamespaceApi;
 import com.linkedin.openhouse.housetables.client.model.CreateNamespaceRequestBody;
@@ -30,7 +30,7 @@ public class HouseNamespaceRepositoryImpl implements HouseNamespaceRepository {
 
   @Override
   public NamespaceMetadata create(String namespaceName, Map<String, String> properties)
-      throws DuplicateCreationException {
+      throws AlreadyExistsException {
     NamespaceMetadataResponse result;
     try {
       result =
@@ -42,7 +42,7 @@ public class HouseNamespaceRepositoryImpl implements HouseNamespaceRepository {
                           .properties(properties)),
               WRITE_TIMEOUT);
     } catch (WebClientResponseException.Conflict exception) {
-      throw new DuplicateCreationException("Namespace already exists", exception);
+      throw new AlreadyExistsException("Namespace", namespaceName, exception);
     }
     return metadata(result);
   }
