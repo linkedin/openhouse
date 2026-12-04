@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.controller;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.handler.SoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.UserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.model.SoftDeletedUserTableKey;
@@ -430,24 +431,44 @@ public class UserHouseTablesController {
   }
 
   @Operation(
-      summary = "Purge Soft Deleted User Tables older than purgeAfterMs",
+      summary = "Purge Soft Deleted User Tables older than purgeAfterMs, or one expired version",
       description =
           "Permanently deletes existing Soft Deleted User Tables older than purgeAfterMs that match "
-              + "databaseId and tableId. If purgeAfterMs is not provided, it will delete all soft deleted tables for the given table id",
+              + "databaseId and tableId. If purgeAfterMs is not provided, it will delete all soft deleted tables for the given table id. "
+              + "If deletedAtMs is provided, it deletes only that version, and only if the version has expired. "
+              + "deletedAtMs and purgeAfterMs cannot be used together.",
       tags = {"UserTable"})
   @ApiResponses(
       value = {
         @ApiResponse(responseCode = "204", description = "User Table PUT: NO_CONTENT"),
         @ApiResponse(responseCode = "400", description = "User Table PUT: BAD_REQUEST"),
-        @ApiResponse(responseCode = "404", description = "User Table PUT: TBL_DB_NOT_FOUND")
+        @ApiResponse(responseCode = "404", description = "User Table PUT: TBL_DB_NOT_FOUND"),
+        @ApiResponse(
+            responseCode = "422",
+            description = "User Table PUT: the version of deletedAtMs has not expired")
       })
   @DeleteMapping(value = HTS_TABLES_PURGE_ENDPOINT)
   public ResponseEntity<Void> purgeSoftDeletedUserTables(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
-      @RequestParam(value = "purgeAfterMs", required = false) Long purgeAfterMs) {
+      @RequestParam(value = "purgeAfterMs", required = false) Long purgeAfterMs,
+      @RequestParam(value = "deletedAtMs", required = false) Long deletedAtMs) {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
-    apiResponse = softDeletedTablesHtsApiHandler.deleteEntities(databaseId, tableId, purgeAfterMs);
+    if (deletedAtMs == null) {
+      apiResponse =
+          softDeletedTablesHtsApiHandler.deleteEntities(databaseId, tableId, purgeAfterMs);
+    } else if (purgeAfterMs != null) {
+      throw new RequestValidationFailureException(
+          "deletedAtMs and purgeAfterMs cannot be used together");
+    } else {
+      apiResponse =
+          softDeletedTablesHtsApiHandler.deleteEntity(
+              SoftDeletedUserTableKey.builder()
+                  .databaseId(databaseId)
+                  .tableId(tableId)
+                  .deletedAtMs(deletedAtMs)
+                  .build());
+    }
     return new ResponseEntity<>(
         apiResponse.getResponseBody(), apiResponse.getHttpHeaders(), apiResponse.getHttpStatus());
   }
