@@ -5,6 +5,7 @@ import static com.linkedin.openhouse.housetables.model.TestHouseTableModelConsta
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 
@@ -509,7 +510,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     Assertions.assertNotNull(table);
     doThrow(new RuntimeException("Mocked exception for testing atomicity"))
         .when(htsRepository)
-        .deleteTableById(any());
+        .deleteTableByIdAndVersion(any(), any());
 
     Assertions.assertThrows(
         RuntimeException.class,
@@ -530,6 +531,34 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
         () ->
             userTablesService.getUserTable(
                 TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId()));
+  }
+
+  @Test
+  public void testUserTableSoftDeleteRejectsAConcurrentCommit() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    UserTableDto before = userTablesService.getUserTable(databaseId, tableId);
+    // The archive read returns a version older than the stored one, as if a writer committed after
+    // the read.
+    doAnswer(
+            invocation -> {
+              @SuppressWarnings("unchecked")
+              Optional<UserTableRow> read = (Optional<UserTableRow>) invocation.callRealMethod();
+              return read.map(row -> row.toBuilder().version(row.getVersion() - 1).build());
+            })
+        .when(htsRepository)
+        .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(any(), any());
+
+    Assertions.assertThrows(
+        EntityConcurrentModificationException.class,
+        () -> userTablesService.deleteUserTable(databaseId, tableId, true));
+
+    Mockito.reset(htsRepository);
+    Assertions.assertEquals(before, userTablesService.getUserTable(databaseId, tableId));
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    Assertions.assertEquals(
+        0,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
   }
 
   @Test
