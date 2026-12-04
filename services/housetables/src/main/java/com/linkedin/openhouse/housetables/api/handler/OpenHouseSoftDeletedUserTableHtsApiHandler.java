@@ -53,8 +53,16 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
 
   @Override
   public ApiResponse<Void> deleteEntity(SoftDeletedUserTableKey softDeletedUserTableKey) {
-    throw new UnsupportedOperationException(
-        "Delete individual soft deleted user table is unsupported");
+    userTablesHtsApiValidator.validateDeleteEntity(
+        UserTableKey.builder()
+            .databaseId(softDeletedUserTableKey.getDatabaseId())
+            .tableId(softDeletedUserTableKey.getTableId())
+            .build());
+    userTableService.purgeSoftDeletedUserTable(
+        softDeletedUserTableKey.getDatabaseId(),
+        softDeletedUserTableKey.getTableId(),
+        softDeletedUserTableKey.getDeletedAtMs());
+    return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
   }
 
   @Override
