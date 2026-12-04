@@ -15,6 +15,7 @@ import com.linkedin.openhouse.common.exception.UnsupportedClientOperationExcepti
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.internal.catalog.CatalogConstants;
 import com.linkedin.openhouse.internal.catalog.OpenHouseInternalCatalog;
+import com.linkedin.openhouse.internal.catalog.ReplicaSchemaHistory;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.HouseTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.repository.HouseTableRepository;
@@ -1756,6 +1757,97 @@ public class RepositoryTest {
         TableDtoPrimaryKey.builder().tableId(tblName).databaseId(TABLE_DTO.getDatabaseId()).build();
     openHouseInternalRepository.deleteById(primaryKey);
     Assertions.assertFalse(openHouseInternalRepository.existsById(primaryKey));
+  }
+
+  @Test
+  void testReplicaSyncKeepsSourceSchemaIds() {
+    final String tblName = "replicaSchemaHistory";
+    Schema s0 = new Schema(0, Arrays.asList(required(1, "id", Types.StringType.get())));
+    Schema s1 =
+        new Schema(
+            1,
+            Arrays.asList(
+                required(1, "id", Types.StringType.get()),
+                optional(2, "a", Types.StringType.get())));
+    Schema s2 =
+        new Schema(
+            2,
+            Arrays.asList(
+                required(1, "id", Types.StringType.get()),
+                optional(2, "a", Types.StringType.get()),
+                optional(3, "b", Types.StringType.get())));
+    Map<String, String> replicaProps = new HashMap<>();
+    replicaProps.put("openhouse.tableType", TableType.REPLICA_TABLE.toString());
+    replicaProps.put("openhouse.clusterId", "replicaCluster");
+    TableDto replica =
+        openHouseInternalRepository.save(
+            TABLE_DTO
+                .toBuilder()
+                .tableId(tblName)
+                .clusterId("replicaCluster")
+                .tableVersion(INITIAL_TABLE_VERSION)
+                .tableType(TableType.REPLICA_TABLE)
+                .tableProperties(replicaProps)
+                .schema(SchemaParser.toJson(s0, false))
+                .timePartitioning(null)
+                .clustering(null)
+                .build());
+
+    Map<String, String> sourceProps = new HashMap<>();
+    sourceProps.put("openhouse.tableType", TableType.PRIMARY_TABLE.toString());
+    sourceProps.put("openhouse.clusterId", "sourceCluster");
+    TableDto sync =
+        replica
+            .toBuilder()
+            .clusterId("sourceCluster")
+            .tableType(TableType.PRIMARY_TABLE)
+            .tableProperties(sourceProps)
+            .build();
+    // Two source evolutions since the last sync arrive in one commit and keep their schema-ids.
+    replica =
+        openHouseInternalRepository.save(
+            sync.toBuilder()
+                .tableVersion(replica.getTableLocation())
+                .schema(SchemaParser.toJson(s2, false))
+                .newIntermediateSchemas(
+                    Arrays.asList(SchemaParser.toJson(s1, false), SchemaParser.toJson(s2, false)))
+                .build());
+    TableIdentifier tableIdentifier = TableIdentifier.of(TABLE_DTO.getDatabaseId(), tblName);
+    Table table = catalog.loadTable(tableIdentifier);
+    Assertions.assertEquals(
+        Arrays.asList(0, 1, 2),
+        table.schemas().keySet().stream().sorted().collect(Collectors.toList()));
+    Assertions.assertTrue(table.schemas().get(1).sameSchema(s1));
+    Assertions.assertEquals(2, table.schema().schemaId());
+
+    // The source made schema 1 current again: no evolution check rejects the dropped column.
+    replica =
+        openHouseInternalRepository.save(
+            sync.toBuilder()
+                .tableVersion(replica.getTableLocation())
+                .schema(SchemaParser.toJson(s1, false))
+                .build());
+    table = catalog.loadTable(tableIdentifier);
+    Assertions.assertEquals(1, table.schema().schemaId());
+    Assertions.assertEquals(3, table.schemas().size());
+
+    // A schema-id that skips the replica's next one means the histories diverged.
+    Schema s4 = new Schema(4, s2.columns());
+    TableDto diverged =
+        sync.toBuilder()
+            .tableVersion(replica.getTableLocation())
+            .schema(SchemaParser.toJson(s4, false))
+            .build();
+    CommitRejectedException e =
+        Assertions.assertThrows(
+            CommitRejectedException.class, () -> openHouseInternalRepository.save(diverged));
+    Assertions.assertTrue(e.getMessage().contains(ReplicaSchemaHistory.DIVERGED));
+
+    openHouseInternalRepository.deleteById(
+        TableDtoPrimaryKey.builder()
+            .tableId(tblName)
+            .databaseId(TABLE_DTO.getDatabaseId())
+            .build());
   }
 
   @Test

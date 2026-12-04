@@ -20,6 +20,7 @@ import com.linkedin.openhouse.tables.client.model.LockState;
 import com.linkedin.openhouse.tables.client.model.Policies;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +33,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.BaseMetastoreTableOperations;
+import org.apache.iceberg.Schema;
 import org.apache.iceberg.SchemaParser;
 import org.apache.iceberg.SnapshotParser;
 import org.apache.iceberg.SnapshotRefParser;
@@ -292,14 +294,8 @@ public class OpenHouseTableOperations extends BaseMetastoreTableOperations {
       createUpdateTableRequestBody.setTableType(getTableType(base, metadata));
     }
     // TODO: consider allowing this for any table type, not just replica tables
-    if (isMultiSchemaUpdateCommit(base, metadata)
-        && getTableType(base, metadata)
-            == CreateUpdateTableRequestBody.TableTypeEnum.REPLICA_TABLE) {
-      List<String> newIntermediateSchemas = new ArrayList<>();
-      int startSchemaId = base == null ? 0 : base.currentSchemaId() + 1;
-      for (int i = startSchemaId; i < metadata.currentSchemaId(); i++) {
-        newIntermediateSchemas.add(SchemaParser.toJson(metadata.schemasById().get(i), false));
-      }
+    List<String> newIntermediateSchemas = replicaSchemasToSend(base, metadata);
+    if (!newIntermediateSchemas.isEmpty() && isReplicaTableCommit(base, metadata)) {
       createUpdateTableRequestBody.setNewIntermediateSchemas(newIntermediateSchemas);
     }
     // If base table is a replicated table, retain the property from base table
@@ -446,6 +442,44 @@ public class OpenHouseTableOperations extends BaseMetastoreTableOperations {
   protected boolean isMultiSchemaUpdateCommit(TableMetadata base, TableMetadata newMetadata) {
     return (base == null && newMetadata.currentSchemaId() > 0)
         || (base != null && newMetadata.currentSchemaId() > base.currentSchemaId() + 1);
+  }
+
+  /** Whether the commit targets a replica table; false when either side declares no table type. */
+  private boolean isReplicaTableCommit(TableMetadata base, TableMetadata metadata) {
+    if (!metadata.properties().containsKey(OPENHOUSE_TABLE_TYPE_KEY)
+        || (base != null && !base.properties().containsKey(OPENHOUSE_TABLE_TYPE_KEY))) {
+      return false;
+    }
+    return getTableType(base, metadata) == CreateUpdateTableRequestBody.TableTypeEnum.REPLICA_TABLE;
+  }
+
+  /**
+   * Schemas a replica commit sends ahead of the current one, as schema JSON carrying schema-ids.
+   *
+   * <p>A create sends the schemas before the current one. An update sends every source schema whose
+   * schema-id is above the replica's highest, in schema-id order, so the replica stores the
+   * source's schema history schema-id for schema-id even when the source evolved several times
+   * between syncs or made an older schema current again. For example, a replica with schema-ids 0-1
+   * syncing a source with schema-ids 0-3 sends schemas 2 and 3.
+   */
+  @VisibleForTesting
+  List<String> replicaSchemasToSend(TableMetadata base, TableMetadata newMetadata) {
+    List<String> schemas = new ArrayList<>();
+    if (base == null) {
+      if (isMultiSchemaUpdateCommit(null, newMetadata)) {
+        for (int i = 0; i < newMetadata.currentSchemaId(); i++) {
+          schemas.add(SchemaParser.toJson(newMetadata.schemasById().get(i), false));
+        }
+      }
+      return schemas;
+    }
+    int replicaHighestSchemaId =
+        base.schemas().stream().mapToInt(Schema::schemaId).max().orElse(-1);
+    newMetadata.schemas().stream()
+        .filter(schema -> schema.schemaId() > replicaHighestSchemaId)
+        .sorted(Comparator.comparingInt(Schema::schemaId))
+        .forEach(schema -> schemas.add(SchemaParser.toJson(schema, false)));
+    return schemas;
   }
 
   /**
