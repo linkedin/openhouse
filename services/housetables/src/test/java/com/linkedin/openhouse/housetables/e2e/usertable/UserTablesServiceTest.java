@@ -5,7 +5,6 @@ import static com.linkedin.openhouse.housetables.model.TestHouseTableModelConsta
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 
@@ -539,13 +538,14 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     String tableId = TEST_TUPLE_1_0.getTableId();
     UserTableDto before = userTablesService.getUserTable(databaseId, tableId);
     // The archive read returns a version older than the stored one, as if a writer committed after
-    // the read.
-    doAnswer(
-            invocation -> {
-              @SuppressWarnings("unchecked")
-              Optional<UserTableRow> read = (Optional<UserTableRow>) invocation.callRealMethod();
-              return read.map(row -> row.toBuilder().version(row.getVersion() - 1).build());
-            })
+    // the read. The query method is abstract, so the stale row is read up front instead of through
+    // callRealMethod.
+    UserTableRow stored =
+        htsRepository
+            .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
+            .get();
+    UserTableRow stale = stored.toBuilder().version(stored.getVersion() - 1).build();
+    doReturn(Optional.of(stale))
         .when(htsRepository)
         .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(any(), any());
 
