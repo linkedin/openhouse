@@ -7,6 +7,7 @@ import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.mapper.SoftDeletedUserTablesMapper;
@@ -261,9 +262,8 @@ public class UserTablesServiceImpl implements UserTablesService {
   @Override
   @Transactional
   public UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAt) {
-    // TODO: this occupancy check is a read-then-write, so a row created at the key between it and
-    // the save below slips past it. The DataIntegrityViolationException catch further down is the
-    // backstop rather than the guard; a conditional insert would make the check atomic.
+    // Fails fast with the occupant's type; the insert below is the guard against a row created
+    // after this read.
     Optional<UserTableDto> existingUserTable =
         htsJdbcRepository
             .findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
@@ -284,10 +284,29 @@ public class UserTablesServiceImpl implements UserTablesService {
             .orElseThrow(
                 () -> new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAt));
 
+    // An expired version may already be partly purged, so it is never brought back.
+    Long purgeAfterMs = existingSoftDeletedTable.getPurgeAfterMs();
+    if (purgeAfterMs != null && purgeAfterMs <= System.currentTimeMillis()) {
+      throw new NoSuchSoftDeletedUserTableException(
+          databaseId,
+          tableId,
+          deletedAt,
+          String.format(
+              "Soft deleted user table %s.%s with deletedAtMs %d expired at purgeAfterMs %d and"
+                  + " cannot be restored",
+              databaseId, tableId, deletedAt, purgeAfterMs),
+          null);
+    }
+
+    // Claims the version before the insert: a concurrent restore or purge of it deletes 0 rows.
+    if (softDeletedHtsJdbcRepository.deleteByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedAt)
+        == 0) {
+      throw new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAt);
+    }
     try {
-      softDeletedHtsJdbcRepository.deleteById(softDeletedTableKey);
       return userTablesMapper.toUserTableDto(
-          htsJdbcRepository.save(userTablesMapper.toUserTableRow(existingSoftDeletedTable)));
+          htsJdbcRepository.insertTable(userTablesMapper.toUserTableRow(existingSoftDeletedTable)));
     } catch (DataIntegrityViolationException e) {
       throw new AlreadyExistsException("Table", existingSoftDeletedTable.getTableId());
     }
@@ -311,6 +330,34 @@ public class UserTablesServiceImpl implements UserTablesService {
       softDeletedHtsJdbcRepository.deleteByDatabaseIdTableIdPurgeAfterMs(
           databaseId, tableId, purgeAfterMs);
     }
+  }
+
+  /**
+   * Deletes one soft deleted version only after it expires. Restore refuses an expired version, so
+   * a restore and a purge never both succeed for the same version.
+   */
+  @Override
+  public void purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs) {
+    if (softDeletedHtsJdbcRepository.deleteExpiredByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedAtMs, System.currentTimeMillis())
+        == 1) {
+      return;
+    }
+    SoftDeletedUserTableRow existingSoftDeletedTable =
+        softDeletedHtsJdbcRepository
+            .findById(
+                SoftDeletedUserTableRowPrimaryKey.builder()
+                    .databaseId(databaseId)
+                    .tableId(tableId)
+                    .deletedAtMs(deletedAtMs)
+                    .build())
+            .orElseThrow(
+                () -> new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAtMs));
+    throw new UnprocessableEntityException(
+        String.format(
+            "Soft deleted user table %s.%s with deletedAtMs %d has not expired (purgeAfterMs %d)"
+                + " and cannot be purged",
+            databaseId, tableId, deletedAtMs, existingSoftDeletedTable.getPurgeAfterMs()));
   }
 
   @Override

@@ -60,11 +60,12 @@ public interface SoftDeletedUserTableHtsJdbcRepository
 
   /**
    * Delete a soft deleted table row uniquely identified by databaseId, tableId, and deletedAt
-   * timestamp Used for tests
+   * timestamp.
    *
    * @param databaseId
    * @param tableId
    * @param deletedAt
+   * @return the number of rows deleted, 0 or 1
    */
   @Query(
       "DELETE FROM SoftDeletedUserTableRow u"
@@ -72,7 +73,29 @@ public interface SoftDeletedUserTableHtsJdbcRepository
           + " AND lower(u.tableId) = lower(:tableId)"
           + " AND u.deletedAtMs = :deletedAt")
   @Modifying
-  void deleteByDatabaseIdTableIdDeletedAt(String databaseId, String tableId, Long deletedAt);
+  int deleteByDatabaseIdTableIdDeletedAt(String databaseId, String tableId, Long deletedAt);
+
+  /**
+   * Delete one soft deleted table row, identified by databaseId, tableId, and deletedAt, only if
+   * its purgeAfterMs is at or before nowMs. A row with a null purgeAfterMs never expires and is not
+   * deleted.
+   *
+   * @param databaseId
+   * @param tableId
+   * @param deletedAt
+   * @param nowMs the current time in milliseconds
+   * @return the number of rows deleted, 0 or 1
+   */
+  @Transactional
+  @Query(
+      "DELETE FROM SoftDeletedUserTableRow u"
+          + " WHERE lower(u.databaseId) = lower(:databaseId)"
+          + " AND lower(u.tableId) = lower(:tableId)"
+          + " AND u.deletedAtMs = :deletedAt"
+          + " AND u.purgeAfterMs <= :nowMs")
+  @Modifying
+  int deleteExpiredByDatabaseIdTableIdDeletedAt(
+      String databaseId, String tableId, Long deletedAt, Long nowMs);
 
   /**
    * Delete all soft deleted table rows for a given databaseId and tableId that have a purgeAfterMs
