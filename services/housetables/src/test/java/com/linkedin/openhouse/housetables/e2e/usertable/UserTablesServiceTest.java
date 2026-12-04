@@ -11,6 +11,7 @@ import static org.mockito.Mockito.doThrow;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.CorruptEntityTypeException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
@@ -20,6 +21,7 @@ import com.linkedin.openhouse.housetables.e2e.SpringHtsTestApplication;
 import com.linkedin.openhouse.housetables.e2e.fixture.UserTableRawSeeder;
 import com.linkedin.openhouse.housetables.metrics.UserTableMetricsConstant;
 import com.linkedin.openhouse.housetables.model.EntityType;
+import com.linkedin.openhouse.housetables.model.SoftDeletedUserTableRow;
 import com.linkedin.openhouse.housetables.model.TestHouseTableModelConstants;
 import com.linkedin.openhouse.housetables.model.UserTableRow;
 import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
@@ -538,8 +540,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
         userTablesService.getUserTable(TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId());
     Assertions.assertNotNull(table);
     doThrow(new RuntimeException("Mocked exception for testing atomicity"))
-        .when(softDeletedHtsJdbcRepository)
-        .deleteById(any());
+        .when(htsRepository)
+        .insertTable(any());
 
     Assertions.assertDoesNotThrow(
         () ->
@@ -604,6 +606,68 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
                 TEST_TUPLE_1_0.getDatabaseId(),
                 TEST_TUPLE_1_0.getTableId(),
                 softDeletedTable.getDeletedAtMs()));
+  }
+
+  /**
+   * A table created after restore's occupancy read must not be overwritten. The read is stubbed to
+   * miss the occupant, as if the create committed right after it.
+   */
+  @Test
+  public void testUserTableRestoreRejectsAConcurrentCreate() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    userTablesService.deleteUserTable(databaseId, tableId, true);
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    UserTableDto softDeletedTable =
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 1, null).getContent().get(0);
+    userTablesService.putUserTable(TEST_TUPLE_1_0.get_userTable());
+    UserTableDto occupant = userTablesService.getUserTable(databaseId, tableId);
+    doReturn(Optional.empty())
+        .when(htsRepository)
+        .findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(any(), any());
+
+    Assertions.assertThrows(
+        AlreadyExistsException.class,
+        () ->
+            userTablesService.restoreUserTable(
+                databaseId, tableId, softDeletedTable.getDeletedAtMs()));
+
+    Mockito.reset(htsRepository);
+    Assertions.assertEquals(occupant, userTablesService.getUserTable(databaseId, tableId));
+    Assertions.assertEquals(
+        1,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  @Test
+  public void testUserTableRestoreRejectsAnExpiredVersion() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    userTablesService.deleteUserTable(databaseId, tableId, true);
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    UserTableDto softDeletedTable =
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 1, null).getContent().get(0);
+    SoftDeletedUserTableRow row =
+        softDeletedHtsJdbcRepository
+            .findByDatabaseIdTableIdDeletedAt(
+                databaseId, tableId, softDeletedTable.getDeletedAtMs())
+            .get();
+    softDeletedHtsJdbcRepository.save(
+        row.toBuilder().purgeAfterMs(System.currentTimeMillis() - 1).build());
+
+    NoSuchSoftDeletedUserTableException exception =
+        Assertions.assertThrows(
+            NoSuchSoftDeletedUserTableException.class,
+            () ->
+                userTablesService.restoreUserTable(
+                    databaseId, tableId, softDeletedTable.getDeletedAtMs()));
+
+    assertThat(exception.getMessage()).contains("cannot be restored");
+    Assertions.assertThrows(
+        NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
+    Assertions.assertEquals(
+        1,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
   }
 
   @Test
