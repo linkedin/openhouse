@@ -7,6 +7,7 @@ import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.mapper.SoftDeletedUserTablesMapper;
@@ -329,6 +330,34 @@ public class UserTablesServiceImpl implements UserTablesService {
       softDeletedHtsJdbcRepository.deleteByDatabaseIdTableIdPurgeAfterMs(
           databaseId, tableId, purgeAfterMs);
     }
+  }
+
+  /**
+   * Deletes one soft deleted version only after it expires. Restore refuses an expired version, so
+   * a restore and a purge never both succeed for the same version.
+   */
+  @Override
+  public void purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs) {
+    if (softDeletedHtsJdbcRepository.deleteExpiredByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedAtMs, System.currentTimeMillis())
+        == 1) {
+      return;
+    }
+    SoftDeletedUserTableRow existingSoftDeletedTable =
+        softDeletedHtsJdbcRepository
+            .findById(
+                SoftDeletedUserTableRowPrimaryKey.builder()
+                    .databaseId(databaseId)
+                    .tableId(tableId)
+                    .deletedAtMs(deletedAtMs)
+                    .build())
+            .orElseThrow(
+                () -> new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAtMs));
+    throw new UnprocessableEntityException(
+        String.format(
+            "Soft deleted user table %s.%s with deletedAtMs %d has not expired (purgeAfterMs %d)"
+                + " and cannot be purged",
+            databaseId, tableId, deletedAtMs, existingSoftDeletedTable.getPurgeAfterMs()));
   }
 
   @Override

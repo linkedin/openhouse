@@ -21,6 +21,7 @@ import com.linkedin.openhouse.housetables.e2e.SpringHtsTestApplication;
 import com.linkedin.openhouse.housetables.e2e.fixture.UserTableRawSeeder;
 import com.linkedin.openhouse.housetables.model.EntityType;
 import com.linkedin.openhouse.housetables.model.SoftDeletedUserTableRow;
+import com.linkedin.openhouse.housetables.model.SoftDeletedUserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.model.TestHouseTableModelConstants;
 import com.linkedin.openhouse.housetables.model.TestHtsApiConstants;
 import com.linkedin.openhouse.housetables.model.UserTableRow;
@@ -793,6 +794,77 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
                 .accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.pageResults.content", hasSize(0)));
+  }
+
+  @Test
+  public void testPurgeOneExpiredSoftDeletedVersion() throws Exception {
+    String tableId = "testPurgeOneVersion";
+    long now = System.currentTimeMillis();
+    SoftDeletedUserTableRow expired =
+        SoftDeletedUserTableRow.builder()
+            .tableId(tableId)
+            .databaseId(TEST_DB_ID)
+            .deletedAtMs(now - 2000)
+            .version(1L)
+            .metadataLocation("test-location")
+            .storageType("HDFS")
+            .creationTime(now)
+            .purgeAfterMs(now - 1000)
+            .build();
+    SoftDeletedUserTableRow otherExpired =
+        expired.toBuilder().deletedAtMs(now - 3000).purgeAfterMs(now - 1000).build();
+    SoftDeletedUserTableRow notExpired =
+        expired.toBuilder().deletedAtMs(now).purgeAfterMs(now + 604800000L).build();
+    softDeletedHtsJdbcRepository.save(expired);
+    softDeletedHtsJdbcRepository.save(otherExpired);
+    softDeletedHtsJdbcRepository.save(notExpired);
+
+    // Purges only the version of deletedAtMs.
+    mvc.perform(
+            MockMvcRequestBuilders.delete("/hts/tables/purge")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId)
+                .param("deletedAtMs", String.valueOf(expired.getDeletedAtMs())))
+        .andExpect(status().isNoContent());
+    assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(expired))).isEmpty();
+    assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(otherExpired))).isPresent();
+
+    // A second purge of the same version finds no row.
+    mvc.perform(
+            MockMvcRequestBuilders.delete("/hts/tables/purge")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId)
+                .param("deletedAtMs", String.valueOf(expired.getDeletedAtMs())))
+        .andExpect(status().isNotFound());
+
+    // A version that has not expired can still be restored, so it is not purged.
+    mvc.perform(
+            MockMvcRequestBuilders.delete("/hts/tables/purge")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId)
+                .param("deletedAtMs", String.valueOf(notExpired.getDeletedAtMs())))
+        .andExpect(status().isUnprocessableEntity());
+    assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(notExpired))).isPresent();
+
+    // deletedAtMs and purgeAfterMs cannot be used together.
+    mvc.perform(
+            MockMvcRequestBuilders.delete("/hts/tables/purge")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId)
+                .param("deletedAtMs", String.valueOf(otherExpired.getDeletedAtMs()))
+                .param("purgeAfterMs", String.valueOf(now)))
+        .andExpect(status().isBadRequest());
+    assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(otherExpired))).isPresent();
+
+    softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(TEST_DB_ID, tableId);
+  }
+
+  private static SoftDeletedUserTableRowPrimaryKey primaryKeyOf(SoftDeletedUserTableRow row) {
+    return SoftDeletedUserTableRowPrimaryKey.builder()
+        .databaseId(row.getDatabaseId())
+        .tableId(row.getTableId())
+        .deletedAtMs(row.getDeletedAtMs())
+        .build();
   }
 
   // ---------------------------------------------------------------------------------------------

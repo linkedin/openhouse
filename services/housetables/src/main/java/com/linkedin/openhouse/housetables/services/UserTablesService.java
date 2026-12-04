@@ -122,6 +122,20 @@ public interface UserTablesService {
   void purgeSoftDeletedUserTables(String databaseId, String tableId, Long purgeAfterMs);
 
   /**
+   * Permanently delete one expired soft deleted version of a user table. A version that has not
+   * expired is not deleted, because it can still be restored.
+   *
+   * @param databaseId
+   * @param tableId
+   * @param deletedAtMs the deletedAtMs that identifies the version
+   * @throws com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException if the
+   *     version does not exist
+   * @throws com.linkedin.openhouse.common.exception.UnprocessableEntityException if the version has
+   *     not expired
+   */
+  void purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs);
+
+  /**
    * Get all soft deleted tables by filters.
    *
    * <p>Currently the filters supported are limited to databaseId, tableId, and purgeAfterMs.
