@@ -94,12 +94,13 @@ public final class ReplicaSchemaHistory {
       lastColumnId = Math.max(lastColumnId, schema.highestFieldId());
       builder.addSchema(schema, lastColumnId);
     }
-    TableMetadata updated;
-    try {
-      updated = builder.setCurrentSchema(currentSchemaId).build();
-    } catch (IllegalArgumentException e) {
+    boolean currentKnown =
+        metadata.schemasById().containsKey(currentSchemaId)
+            || toAdd.stream().anyMatch(schema -> schema.schemaId() == currentSchemaId);
+    if (!currentKnown) {
       throw diverged(table, String.format("current schema-id %d is unknown", currentSchemaId));
     }
+    TableMetadata updated = builder.setCurrentSchema(currentSchemaId).build();
     for (Schema schema : toAdd) {
       Schema stored = updated.schemasById().get(schema.schemaId());
       if (stored == null || !stored.sameSchema(schema)) {
