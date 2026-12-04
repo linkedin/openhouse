@@ -509,7 +509,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     Assertions.assertNotNull(table);
     doThrow(new RuntimeException("Mocked exception for testing atomicity"))
         .when(htsRepository)
-        .deleteTableById(any());
+        .deleteTableByIdAndVersion(any(), any());
 
     Assertions.assertThrows(
         RuntimeException.class,
@@ -530,6 +530,35 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
         () ->
             userTablesService.getUserTable(
                 TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId()));
+  }
+
+  @Test
+  public void testUserTableSoftDeleteRejectsAConcurrentCommit() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    UserTableDto before = userTablesService.getUserTable(databaseId, tableId);
+    // The archive read returns a version older than the stored one, as if a writer committed after
+    // the read. The query method is abstract, so the stale row is read up front instead of through
+    // callRealMethod.
+    UserTableRow stored =
+        htsRepository
+            .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
+            .get();
+    UserTableRow stale = stored.toBuilder().version(stored.getVersion() - 1).build();
+    doReturn(Optional.of(stale))
+        .when(htsRepository)
+        .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(any(), any());
+
+    Assertions.assertThrows(
+        EntityConcurrentModificationException.class,
+        () -> userTablesService.deleteUserTable(databaseId, tableId, true));
+
+    Mockito.reset(htsRepository);
+    Assertions.assertEquals(before, userTablesService.getUserTable(databaseId, tableId));
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    Assertions.assertEquals(
+        0,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
   }
 
   @Test
