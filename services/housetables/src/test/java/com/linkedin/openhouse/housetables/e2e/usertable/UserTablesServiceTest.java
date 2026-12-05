@@ -114,8 +114,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   private void setArchiveEveryDelete(boolean value) {
-    ReflectionTestUtils.setField(
-        AopTestUtils.getUltimateTargetObject(userTablesService), "archiveEveryDelete", value);
+    Object target = AopTestUtils.getUltimateTargetObject(userTablesService);
+    ReflectionTestUtils.setField(target, "archiveEveryDelete", value);
   }
 
   @Test
