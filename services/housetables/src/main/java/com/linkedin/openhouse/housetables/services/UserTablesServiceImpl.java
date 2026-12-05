@@ -32,7 +32,9 @@ import org.apache.iceberg.exceptions.CommitFailedException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.util.Pair;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
@@ -358,6 +360,29 @@ public class UserTablesServiceImpl implements UserTablesService {
             "Soft deleted user table %s.%s with deletedAtMs %d has not expired (purgeAfterMs %d)"
                 + " and cannot be purged",
             databaseId, tableId, deletedAtMs, existingSoftDeletedTable.getPurgeAfterMs()));
+  }
+
+  @Override
+  public List<UserTableDto> getExpiredSoftDeletedTables(
+      long expiredAsOfMs,
+      int size,
+      Long afterPurgeAfterMs,
+      String afterDatabaseId,
+      String afterTableId,
+      Long afterDeletedAtMs) {
+    Pageable pageable =
+        PageRequest.of(0, size, Sort.by("purgeAfterMs", "databaseId", "tableId", "deletedAtMs"));
+    return softDeletedHtsJdbcRepository
+        .findExpiredAfter(
+            expiredAsOfMs,
+            afterPurgeAfterMs,
+            afterDatabaseId,
+            afterTableId,
+            afterDeletedAtMs,
+            pageable)
+        .stream()
+        .map(softDeletedUserTablesMapper::toUserTableDto)
+        .collect(Collectors.toList());
   }
 
   @Override
