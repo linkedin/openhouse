@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.controller;
 
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseSoftDeletedUserTableHtsApiHandler;
+import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.SoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.UserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.model.SoftDeletedUserTableKey;
@@ -166,7 +167,15 @@ public class UserHouseTablesController {
       tags = {"UserTable"})
   @ApiResponses(
       value = {
-        @ApiResponse(responseCode = "204", description = "User Table DELETE: NO_CONTENT"),
+        @ApiResponse(
+            responseCode = "204",
+            description = "User Table DELETE: NO_CONTENT",
+            headers =
+                @Header(
+                    name = OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER,
+                    description =
+                        "deletedAtMs of the soft-deleted copy. Absent if HTS kept no copy.",
+                    schema = @Schema(type = "integer", format = "int64"))),
         @ApiResponse(responseCode = "400", description = "User Table DELETE: BAD_REQUEST"),
         @ApiResponse(responseCode = "404", description = "User Table DELETE: TBL_DB_NOT_FOUND")
       })
@@ -191,7 +200,15 @@ public class UserHouseTablesController {
       tags = {"UserTable"})
   @ApiResponses(
       value = {
-        @ApiResponse(responseCode = "204", description = "User Table DELETE: NO_CONTENT"),
+        @ApiResponse(
+            responseCode = "204",
+            description = "User Table DELETE: NO_CONTENT",
+            headers =
+                @Header(
+                    name = OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER,
+                    description =
+                        "deletedAtMs of the soft-deleted copy. Absent if HTS kept no copy.",
+                    schema = @Schema(type = "integer", format = "int64"))),
         @ApiResponse(responseCode = "400", description = "User Table DELETE: BAD_REQUEST"),
         @ApiResponse(responseCode = "404", description = "User Table DELETE: TBL_DB_NOT_FOUND")
       })

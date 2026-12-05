@@ -14,11 +14,15 @@ import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.util.Pair;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
 public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
+
+  /** Response header of a table delete. It holds the deletedAtMs of the soft-deleted copy. */
+  public static final String DELETED_AT_MS_HEADER = "X-OpenHouse-Deleted-At-Ms";
 
   @Autowired private HouseTablesApiValidator<UserTableKey, UserTable> userTablesHtsApiValidator;
 
@@ -75,17 +79,28 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   @Override
   public ApiResponse<Void> deleteEntity(UserTableKey userTableKey) {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
-    userTableService.deleteUserTable(
-        userTableKey.getDatabaseId(), userTableKey.getTableId(), false);
-    return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
+    return deleted(
+        userTableService.deleteUserTable(
+            userTableKey.getDatabaseId(), userTableKey.getTableId(), false));
   }
 
   @Override
   public ApiResponse<Void> deleteEntity(UserTableKey userTableKey, boolean isSoftDelete) {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
-    userTableService.deleteUserTable(
-        userTableKey.getDatabaseId(), userTableKey.getTableId(), isSoftDelete);
-    return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
+    return deleted(
+        userTableService.deleteUserTable(
+            userTableKey.getDatabaseId(), userTableKey.getTableId(), isSoftDelete));
+  }
+
+  private ApiResponse<Void> deleted(Long deletedAtMs) {
+    HttpHeaders headers = new HttpHeaders();
+    if (deletedAtMs != null) {
+      headers.set(DELETED_AT_MS_HEADER, String.valueOf(deletedAtMs));
+    }
+    return ApiResponse.<Void>builder()
+        .httpStatus(HttpStatus.NO_CONTENT)
+        .httpHeaders(headers)
+        .build();
   }
 
   @Override
