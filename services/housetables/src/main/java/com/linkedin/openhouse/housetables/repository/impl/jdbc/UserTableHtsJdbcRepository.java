@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
  * its call site.
  */
 public interface UserTableHtsJdbcRepository
-    extends HtsRepository<UserTableRow, UserTableRowPrimaryKey> {
+    extends HtsRepository<UserTableRow, UserTableRowPrimaryKey>, UserTableRowInsert {
   /**
    * Look up the entity in a case-insensitive way as a framework-provided feature. Details: 1. All
    * keys required in lookup need to be explicitly added in the arguments. Composite keys doesn't
@@ -231,6 +231,23 @@ public interface UserTableHtsJdbcRepository
   int deleteTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
       @Param("databaseId") String databaseId, @Param("tableId") String tableId);
 
+  /**
+   * Deletes the table row only while it still holds {@code version}, so a commit that lands after
+   * the caller read the row turns this into a no-op instead of deleting the newer version.
+   */
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "DELETE FROM UserTableRow u WHERE "
+          + "upper(u.databaseId) = upper(:databaseId) AND "
+          + "upper(u.tableId) = upper(:tableId) AND "
+          + "u.version = :version AND "
+          + TABLE_ROW_PREDICATE)
+  int deleteTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCaseAndVersion(
+      @Param("databaseId") String databaseId,
+      @Param("tableId") String tableId,
+      @Param("version") Long version);
+
   @Transactional
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query(
@@ -296,6 +313,11 @@ public interface UserTableHtsJdbcRepository
   default int deleteTableById(UserTableRowPrimaryKey key) {
     return deleteTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
         key.getDatabaseId(), key.getTableId());
+  }
+
+  default int deleteTableByIdAndVersion(UserTableRowPrimaryKey key, Long version) {
+    return deleteTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCaseAndVersion(
+        key.getDatabaseId(), key.getTableId(), version);
   }
 
   default int deleteViewById(UserTableRowPrimaryKey key) {

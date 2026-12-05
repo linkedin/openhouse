@@ -1,5 +1,7 @@
 package com.linkedin.openhouse.housetables.controller;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
+import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.SoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.UserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.model.SoftDeletedUserTableKey;
@@ -13,6 +15,8 @@ import com.linkedin.openhouse.housetables.dto.mapper.UserTablesMapper;
 import com.linkedin.openhouse.housetables.model.EntityType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import java.util.Map;
@@ -40,6 +44,8 @@ public class UserHouseTablesController {
   private static final String HTS_TABLES_QUERY_ENDPOINT_V1 = "/v1/hts/tables/query";
   private static final String HTS_TABLES_QUERY_ENDPOINT_SOFT_DELETED =
       "/hts/tables/querySoftDeleted";
+  private static final String HTS_TABLES_QUERY_ENDPOINT_SOFT_DELETED_EXPIRED =
+      "/hts/tables/querySoftDeletedExpired";
   private static final String HTS_TABLES_RENAME_ENDPOINT = "/hts/tables/rename";
   private static final String HTS_TABLES_RESTORE_ENDPOINT = "/hts/tables/restore";
   private static final String HTS_TABLES_PURGE_ENDPOINT = "/hts/tables/purge";
@@ -160,7 +166,15 @@ public class UserHouseTablesController {
       tags = {"UserTable"})
   @ApiResponses(
       value = {
-        @ApiResponse(responseCode = "204", description = "User Table DELETE: NO_CONTENT"),
+        @ApiResponse(
+            responseCode = "204",
+            description = "User Table DELETE: NO_CONTENT",
+            headers =
+                @Header(
+                    name = OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER,
+                    description =
+                        "deletedAtMs of the soft-deleted copy. Absent if HTS kept no copy.",
+                    schema = @Schema(type = "integer", format = "int64"))),
         @ApiResponse(responseCode = "400", description = "User Table DELETE: BAD_REQUEST"),
         @ApiResponse(responseCode = "404", description = "User Table DELETE: TBL_DB_NOT_FOUND")
       })
@@ -185,7 +199,15 @@ public class UserHouseTablesController {
       tags = {"UserTable"})
   @ApiResponses(
       value = {
-        @ApiResponse(responseCode = "204", description = "User Table DELETE: NO_CONTENT"),
+        @ApiResponse(
+            responseCode = "204",
+            description = "User Table DELETE: NO_CONTENT",
+            headers =
+                @Header(
+                    name = OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER,
+                    description =
+                        "deletedAtMs of the soft-deleted copy. Absent if HTS kept no copy.",
+                    schema = @Schema(type = "integer", format = "int64"))),
         @ApiResponse(responseCode = "400", description = "User Table DELETE: BAD_REQUEST"),
         @ApiResponse(responseCode = "404", description = "User Table DELETE: TBL_DB_NOT_FOUND")
       })
@@ -400,6 +422,41 @@ public class UserHouseTablesController {
   }
 
   @Operation(
+      summary = "List expired Soft Deleted User Tables of all databases",
+      description =
+          "Returns soft deleted user tables of all databases whose purgeAfterMs is at or before "
+              + "expiredAsOfMs, in 'results'. The order is purgeAfterMs, databaseId, tableId, and "
+              + "deletedAtMs. To get the next page, send the four values of the last result as "
+              + "afterPurgeAfterMs, afterDatabaseId, afterTableId, and afterDeletedAtMs. Send all "
+              + "four or none. A page with fewer than size results is the last page.",
+      tags = {"UserTable"})
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "200", description = "User Table GET: OK"),
+        @ApiResponse(responseCode = "400", description = "User Table GET: BAD_REQUEST")
+      })
+  @GetMapping(value = HTS_TABLES_QUERY_ENDPOINT_SOFT_DELETED_EXPIRED)
+  public ResponseEntity<GetAllEntityResponseBody<UserTable>> getExpiredSoftDeletedUserTables(
+      @RequestParam long expiredAsOfMs,
+      @RequestParam(defaultValue = "100") int size,
+      @RequestParam(required = false) Long afterPurgeAfterMs,
+      @RequestParam(required = false) String afterDatabaseId,
+      @RequestParam(required = false) String afterTableId,
+      @RequestParam(required = false) Long afterDeletedAtMs) {
+    com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllEntityResponseBody<UserTable>>
+        apiResponse =
+            softDeletedTablesHtsApiHandler.getExpiredEntities(
+                expiredAsOfMs,
+                size,
+                afterPurgeAfterMs,
+                afterDatabaseId,
+                afterTableId,
+                afterDeletedAtMs);
+    return new ResponseEntity<>(
+        apiResponse.getResponseBody(), apiResponse.getHttpHeaders(), apiResponse.getHttpStatus());
+  }
+
+  @Operation(
       summary = "Restore a Soft Deleted User Table",
       description =
           "Restores an existing soft-deleted User House Table identified by databaseID, tableId, and deletedAtMs. "
@@ -430,24 +487,44 @@ public class UserHouseTablesController {
   }
 
   @Operation(
-      summary = "Purge Soft Deleted User Tables older than purgeAfterMs",
+      summary = "Purge Soft Deleted User Tables older than purgeAfterMs, or one expired version",
       description =
           "Permanently deletes existing Soft Deleted User Tables older than purgeAfterMs that match "
-              + "databaseId and tableId. If purgeAfterMs is not provided, it will delete all soft deleted tables for the given table id",
+              + "databaseId and tableId. If purgeAfterMs is not provided, it will delete all soft deleted tables for the given table id. "
+              + "If deletedAtMs is provided, it deletes only that version, and only if the version has expired. "
+              + "deletedAtMs and purgeAfterMs cannot be used together.",
       tags = {"UserTable"})
   @ApiResponses(
       value = {
         @ApiResponse(responseCode = "204", description = "User Table PUT: NO_CONTENT"),
         @ApiResponse(responseCode = "400", description = "User Table PUT: BAD_REQUEST"),
-        @ApiResponse(responseCode = "404", description = "User Table PUT: TBL_DB_NOT_FOUND")
+        @ApiResponse(responseCode = "404", description = "User Table PUT: TBL_DB_NOT_FOUND"),
+        @ApiResponse(
+            responseCode = "422",
+            description = "User Table PUT: the version of deletedAtMs has not expired")
       })
   @DeleteMapping(value = HTS_TABLES_PURGE_ENDPOINT)
   public ResponseEntity<Void> purgeSoftDeletedUserTables(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
-      @RequestParam(value = "purgeAfterMs", required = false) Long purgeAfterMs) {
+      @RequestParam(value = "purgeAfterMs", required = false) Long purgeAfterMs,
+      @RequestParam(value = "deletedAtMs", required = false) Long deletedAtMs) {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
-    apiResponse = softDeletedTablesHtsApiHandler.deleteEntities(databaseId, tableId, purgeAfterMs);
+    if (deletedAtMs == null) {
+      apiResponse =
+          softDeletedTablesHtsApiHandler.deleteEntities(databaseId, tableId, purgeAfterMs);
+    } else if (purgeAfterMs != null) {
+      throw new RequestValidationFailureException(
+          "deletedAtMs and purgeAfterMs cannot be used together");
+    } else {
+      apiResponse =
+          softDeletedTablesHtsApiHandler.deleteEntity(
+              SoftDeletedUserTableKey.builder()
+                  .databaseId(databaseId)
+                  .tableId(tableId)
+                  .deletedAtMs(deletedAtMs)
+                  .build());
+    }
     return new ResponseEntity<>(
         apiResponse.getResponseBody(), apiResponse.getHttpHeaders(), apiResponse.getHttpStatus());
   }
