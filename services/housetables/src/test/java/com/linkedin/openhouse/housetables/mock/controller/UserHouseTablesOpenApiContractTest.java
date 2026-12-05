@@ -40,6 +40,7 @@ public class UserHouseTablesOpenApiContractTest extends HtsDatabaseTestBase {
     expected.put("get /hts/tables/query", codes("200"));
     expected.put("get /v1/hts/tables/query", codes("200"));
     expected.put("get /hts/tables/querySoftDeleted", codes("200", "400", "404"));
+    expected.put("get /hts/tables/querySoftDeletedExpired", codes("200", "400"));
     expected.put("delete /hts/tables", codes("204", "400", "404"));
     expected.put("delete /v1/hts/tables", codes("204", "400", "404"));
     expected.put("put /hts/tables", codes("200", "201", "400", "404", "409"));

@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jayway.jsonpath.JsonPath;
 import com.linkedin.openhouse.common.exception.CorruptEntityTypeException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
@@ -31,6 +32,7 @@ import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTa
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -865,6 +867,131 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
         .tableId(row.getTableId())
         .deletedAtMs(row.getDeletedAtMs())
         .build();
+  }
+
+  @Test
+  public void testListExpiredSoftDeletedVersionsOfAllDatabasesWithKeysetPaging() throws Exception {
+    String dbA = "expired_list_db_a";
+    String dbB = "expired_list_db_b";
+    SoftDeletedUserTableRow base =
+        SoftDeletedUserTableRow.builder()
+            .version(1L)
+            .metadataLocation("test-location")
+            .storageType("HDFS")
+            .creationTime(1L)
+            .build();
+    // The expected order is purgeAfterMs, databaseId, tableId, deletedAtMs.
+    List<SoftDeletedUserTableRow> expected =
+        Arrays.asList(
+            base.toBuilder()
+                .databaseId(dbB)
+                .tableId("t1")
+                .deletedAtMs(1L)
+                .purgeAfterMs(1000L)
+                .build(),
+            base.toBuilder()
+                .databaseId(dbA)
+                .tableId("t1")
+                .deletedAtMs(3L)
+                .purgeAfterMs(1001L)
+                .build(),
+            base.toBuilder()
+                .databaseId(dbA)
+                .tableId("t1")
+                .deletedAtMs(4L)
+                .purgeAfterMs(1001L)
+                .build(),
+            base.toBuilder()
+                .databaseId(dbA)
+                .tableId("t2")
+                .deletedAtMs(2L)
+                .purgeAfterMs(1001L)
+                .build(),
+            base.toBuilder()
+                .databaseId(dbB)
+                .tableId("t1")
+                .deletedAtMs(5L)
+                .purgeAfterMs(1002L)
+                .build());
+    SoftDeletedUserTableRow notExpired =
+        base.toBuilder().databaseId(dbA).tableId("t3").deletedAtMs(6L).purgeAfterMs(1003L).build();
+    // Saves in a different order than the expected order.
+    for (int i = expected.size() - 1; i >= 0; i--) {
+      softDeletedHtsJdbcRepository.save(expected.get(i));
+    }
+    softDeletedHtsJdbcRepository.save(notExpired);
+
+    List<String> seen = new ArrayList<>();
+    List<String> mine = new ArrayList<>();
+    Map<String, Object> last = null;
+    int pages = 0;
+    while (true) {
+      MockHttpServletRequestBuilder request =
+          MockMvcRequestBuilders.get("/hts/tables/querySoftDeletedExpired")
+              .param("expiredAsOfMs", "1002")
+              .param("size", "2");
+      if (last != null) {
+        request
+            .param("afterPurgeAfterMs", String.valueOf(last.get("purgeAfterMs")))
+            .param("afterDatabaseId", (String) last.get("databaseId"))
+            .param("afterTableId", (String) last.get("tableId"))
+            .param("afterDeletedAtMs", String.valueOf(last.get("deletedAtMs")));
+      }
+      String body =
+          mvc.perform(request)
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      List<Map<String, Object>> results = JsonPath.read(body, "$.results");
+      pages++;
+      for (Map<String, Object> result : results) {
+        String key =
+            result.get("databaseId")
+                + "."
+                + result.get("tableId")
+                + "@"
+                + result.get("deletedAtMs");
+        assertThat(seen).doesNotContain(key);
+        seen.add(key);
+        assertThat(((Number) result.get("purgeAfterMs")).longValue()).isLessThanOrEqualTo(1002L);
+        if (dbA.equals(result.get("databaseId")) || dbB.equals(result.get("databaseId"))) {
+          mine.add(key);
+        }
+      }
+      if (results.size() < 2) {
+        break;
+      }
+      last = results.get(results.size() - 1);
+    }
+
+    assertThat(pages).isGreaterThanOrEqualTo(3);
+    assertThat(mine)
+        .containsExactlyElementsOf(
+            expected.stream()
+                .map(r -> r.getDatabaseId() + "." + r.getTableId() + "@" + r.getDeletedAtMs())
+                .collect(Collectors.toList()));
+
+    mvc.perform(
+            MockMvcRequestBuilders.get("/hts/tables/querySoftDeletedExpired")
+                .param("expiredAsOfMs", "1002")
+                .param("size", "0"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(
+            MockMvcRequestBuilders.get("/hts/tables/querySoftDeletedExpired")
+                .param("expiredAsOfMs", "1002")
+                .param("size", "1001"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(
+            MockMvcRequestBuilders.get("/hts/tables/querySoftDeletedExpired")
+                .param("expiredAsOfMs", "1002")
+                .param("afterPurgeAfterMs", "1000"))
+        .andExpect(status().isBadRequest());
+
+    softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(dbA, "t1");
+    softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(dbA, "t2");
+    softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(dbA, "t3");
+    softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(dbB, "t1");
   }
 
   // ---------------------------------------------------------------------------------------------

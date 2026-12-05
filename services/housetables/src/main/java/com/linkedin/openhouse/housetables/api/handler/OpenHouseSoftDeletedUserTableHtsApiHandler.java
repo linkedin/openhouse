@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.spec.model.SoftDeletedUserTableKey;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTableKey;
@@ -9,6 +10,11 @@ import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponse
 import com.linkedin.openhouse.housetables.api.validator.HouseTablesApiValidator;
 import com.linkedin.openhouse.housetables.dto.mapper.UserTablesMapper;
 import com.linkedin.openhouse.housetables.services.UserTablesService;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -16,6 +22,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class OpenHouseSoftDeletedUserTableHtsApiHandler
     implements SoftDeletedUserTableHtsApiHandler {
+
+  static final int MAX_EXPIRED_PAGE_SIZE = 1000;
 
   @Autowired private HouseTablesApiValidator<UserTableKey, UserTable> userTablesHtsApiValidator;
 
@@ -47,6 +55,52 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
                     userTableService
                         .getAllSoftDeletedTables(userTable, page, size, sortBy)
                         .map(userTableDto -> userTablesMapper.toUserTable(userTableDto)))
+                .build())
+        .build();
+  }
+
+  @Override
+  public ApiResponse<GetAllEntityResponseBody<UserTable>> getExpiredEntities(
+      long expiredAsOfMs,
+      int size,
+      Long afterPurgeAfterMs,
+      String afterDatabaseId,
+      String afterTableId,
+      Long afterDeletedAtMs) {
+    List<String> validationFailures = new ArrayList<>();
+    if (size <= 0 || size > MAX_EXPIRED_PAGE_SIZE) {
+      validationFailures.add(
+          String.format(
+              "size : provided %s, must be between 1 and %s", size, MAX_EXPIRED_PAGE_SIZE));
+    }
+    long cursorValues =
+        Stream.of(afterPurgeAfterMs, afterDatabaseId, afterTableId, afterDeletedAtMs)
+            .filter(Objects::nonNull)
+            .count();
+    if (cursorValues != 0 && cursorValues != 4) {
+      validationFailures.add(
+          "afterPurgeAfterMs, afterDatabaseId, afterTableId, and afterDeletedAtMs must be given"
+              + " together");
+    }
+    if (!validationFailures.isEmpty()) {
+      throw new RequestValidationFailureException(validationFailures);
+    }
+    return ApiResponse.<GetAllEntityResponseBody<UserTable>>builder()
+        .httpStatus(HttpStatus.OK)
+        .responseBody(
+            GetAllEntityResponseBody.<UserTable>builder()
+                .results(
+                    userTableService
+                        .getExpiredSoftDeletedTables(
+                            expiredAsOfMs,
+                            size,
+                            afterPurgeAfterMs,
+                            afterDatabaseId,
+                            afterTableId,
+                            afterDeletedAtMs)
+                        .stream()
+                        .map(userTablesMapper::toUserTable)
+                        .collect(Collectors.toList()))
                 .build())
         .build();
   }

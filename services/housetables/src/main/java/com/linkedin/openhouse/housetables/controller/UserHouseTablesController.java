@@ -41,6 +41,8 @@ public class UserHouseTablesController {
   private static final String HTS_TABLES_QUERY_ENDPOINT_V1 = "/v1/hts/tables/query";
   private static final String HTS_TABLES_QUERY_ENDPOINT_SOFT_DELETED =
       "/hts/tables/querySoftDeleted";
+  private static final String HTS_TABLES_QUERY_ENDPOINT_SOFT_DELETED_EXPIRED =
+      "/hts/tables/querySoftDeletedExpired";
   private static final String HTS_TABLES_RENAME_ENDPOINT = "/hts/tables/rename";
   private static final String HTS_TABLES_RESTORE_ENDPOINT = "/hts/tables/restore";
   private static final String HTS_TABLES_PURGE_ENDPOINT = "/hts/tables/purge";
@@ -396,6 +398,41 @@ public class UserHouseTablesController {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tableHtsApiHandler.deleteView(
             UserTableKey.builder().tableId(tableId).databaseId(databaseId).build());
+    return new ResponseEntity<>(
+        apiResponse.getResponseBody(), apiResponse.getHttpHeaders(), apiResponse.getHttpStatus());
+  }
+
+  @Operation(
+      summary = "List expired Soft Deleted User Tables of all databases",
+      description =
+          "Returns soft deleted user tables of all databases whose purgeAfterMs is at or before "
+              + "expiredAsOfMs, in 'results'. The order is purgeAfterMs, databaseId, tableId, and "
+              + "deletedAtMs. To get the next page, send the four values of the last result as "
+              + "afterPurgeAfterMs, afterDatabaseId, afterTableId, and afterDeletedAtMs. Send all "
+              + "four or none. A page with fewer than size results is the last page.",
+      tags = {"UserTable"})
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "200", description = "User Table GET: OK"),
+        @ApiResponse(responseCode = "400", description = "User Table GET: BAD_REQUEST")
+      })
+  @GetMapping(value = HTS_TABLES_QUERY_ENDPOINT_SOFT_DELETED_EXPIRED)
+  public ResponseEntity<GetAllEntityResponseBody<UserTable>> getExpiredSoftDeletedUserTables(
+      @RequestParam long expiredAsOfMs,
+      @RequestParam(defaultValue = "100") int size,
+      @RequestParam(required = false) Long afterPurgeAfterMs,
+      @RequestParam(required = false) String afterDatabaseId,
+      @RequestParam(required = false) String afterTableId,
+      @RequestParam(required = false) Long afterDeletedAtMs) {
+    com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllEntityResponseBody<UserTable>>
+        apiResponse =
+            softDeletedTablesHtsApiHandler.getExpiredEntities(
+                expiredAsOfMs,
+                size,
+                afterPurgeAfterMs,
+                afterDatabaseId,
+                afterTableId,
+                afterDeletedAtMs);
     return new ResponseEntity<>(
         apiResponse.getResponseBody(), apiResponse.getHttpHeaders(), apiResponse.getHttpStatus());
   }
