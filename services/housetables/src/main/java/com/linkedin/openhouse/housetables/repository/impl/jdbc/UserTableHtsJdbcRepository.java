@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
  * its call site.
  */
 public interface UserTableHtsJdbcRepository
-    extends HtsRepository<UserTableRow, UserTableRowPrimaryKey> {
+    extends HtsRepository<UserTableRow, UserTableRowPrimaryKey>, UserTableRowInsert {
   /**
    * Look up the entity in a case-insensitive way as a framework-provided feature. Details: 1. All
    * keys required in lookup need to be explicitly added in the arguments. Composite keys doesn't

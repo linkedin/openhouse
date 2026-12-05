@@ -5,6 +5,7 @@ import com.linkedin.openhouse.housetables.model.SoftDeletedUserTableRow;
 import com.linkedin.openhouse.housetables.model.SoftDeletedUserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.model.UserTableRow;
 import com.linkedin.openhouse.housetables.repository.HtsRepository;
+import java.util.List;
 import java.util.Optional;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.data.domain.Page;
@@ -59,12 +60,42 @@ public interface SoftDeletedUserTableHtsJdbcRepository
       String databaseId, String tableId, Long purgeAfterMs, Pageable pageable);
 
   /**
+   * Find soft deleted table rows of all databases whose purgeAfterMs is at or before expiredAsOfMs,
+   * after a keyset cursor. The pageable must sort by purgeAfterMs, databaseId, tableId, and
+   * deletedAtMs, in that order, so that the cursor is the key of the last row of the previous page.
+   * If afterPurgeAfterMs is null, the cursor is not used. No count query runs.
+   *
+   * @param expiredAsOfMs
+   * @param afterPurgeAfterMs
+   * @param afterDatabaseId
+   * @param afterTableId
+   * @param afterDeletedAtMs
+   * @param pageable
+   * @return
+   */
+  @Query(
+      "select u from SoftDeletedUserTableRow u where u.purgeAfterMs <= :expiredAsOfMs AND "
+          + "(:afterPurgeAfterMs IS NULL"
+          + " OR u.purgeAfterMs > :afterPurgeAfterMs"
+          + " OR (u.purgeAfterMs = :afterPurgeAfterMs AND (u.databaseId > :afterDatabaseId"
+          + " OR (u.databaseId = :afterDatabaseId AND (u.tableId > :afterTableId"
+          + " OR (u.tableId = :afterTableId AND u.deletedAtMs > :afterDeletedAtMs))))))")
+  List<SoftDeletedUserTableRow> findExpiredAfter(
+      Long expiredAsOfMs,
+      Long afterPurgeAfterMs,
+      String afterDatabaseId,
+      String afterTableId,
+      Long afterDeletedAtMs,
+      Pageable pageable);
+
+  /**
    * Delete a soft deleted table row uniquely identified by databaseId, tableId, and deletedAt
-   * timestamp Used for tests
+   * timestamp.
    *
    * @param databaseId
    * @param tableId
    * @param deletedAt
+   * @return the number of rows deleted, 0 or 1
    */
   @Query(
       "DELETE FROM SoftDeletedUserTableRow u"
@@ -72,7 +103,29 @@ public interface SoftDeletedUserTableHtsJdbcRepository
           + " AND lower(u.tableId) = lower(:tableId)"
           + " AND u.deletedAtMs = :deletedAt")
   @Modifying
-  void deleteByDatabaseIdTableIdDeletedAt(String databaseId, String tableId, Long deletedAt);
+  int deleteByDatabaseIdTableIdDeletedAt(String databaseId, String tableId, Long deletedAt);
+
+  /**
+   * Delete one soft deleted table row, identified by databaseId, tableId, and deletedAt, only if
+   * its purgeAfterMs is at or before nowMs. A row with a null purgeAfterMs never expires and is not
+   * deleted.
+   *
+   * @param databaseId
+   * @param tableId
+   * @param deletedAt
+   * @param nowMs the current time in milliseconds
+   * @return the number of rows deleted, 0 or 1
+   */
+  @Transactional
+  @Query(
+      "DELETE FROM SoftDeletedUserTableRow u"
+          + " WHERE lower(u.databaseId) = lower(:databaseId)"
+          + " AND lower(u.tableId) = lower(:tableId)"
+          + " AND u.deletedAtMs = :deletedAt"
+          + " AND u.purgeAfterMs <= :nowMs")
+  @Modifying
+  int deleteExpiredByDatabaseIdTableIdDeletedAt(
+      String databaseId, String tableId, Long deletedAt, Long nowMs);
 
   /**
    * Delete all soft deleted table rows for a given databaseId and tableId that have a purgeAfterMs
