@@ -30,6 +30,7 @@ import java.util.stream.StreamSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -228,38 +229,52 @@ public class UserTablesServiceImpl implements UserTablesService {
     }
   }
 
+  /**
+   * When true, a hard delete also copies the table row to the soft-deleted store, with purgeAfterMs
+   * equal to deletedAtMs. The copy is expired at once: restore refuses it and purge accepts it.
+   * This lets a purge job find and clean the files of every dropped table. Default false: a hard
+   * delete keeps no copy.
+   */
+  @Value("${housetables.soft-delete.archive-every-delete:false}")
+  boolean archiveEveryDelete;
+
   @Override
   @Transactional
-  public void deleteUserTable(String databaseId, String tableId, boolean isSoftDeleted) {
+  public Long deleteUserTable(String databaseId, String tableId, boolean isSoftDeleted) {
     UserTableRowPrimaryKey key =
         UserTableRowPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build();
-    if (isSoftDeleted) {
-      // Table-scoped, never the neutral read: a view copied into that store would restore as one.
-      UserTableRow existingTable =
-          htsJdbcRepository
-              .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
-              .orElseThrow(() -> new NoSuchUserTableException(databaseId, tableId));
-      softDeletedHtsJdbcRepository.save(
-          softDeletedUserTablesMapper.toSoftDeletedUserTableRow(existingTable));
-      // The read above takes no lock, so the delete is constrained to the archived version. If a
-      // writer committed (or deleted the row) in between, nothing is deleted and throwing rolls the
-      // archive back, so the soft-deleted copy can never be staler than the row it replaced.
-      if (htsJdbcRepository.deleteTableByIdAndVersion(key, existingTable.getVersion()) == 0) {
-        String detail =
-            String.format(
-                "databaseId : %s, tableId : %s, version: %s %s",
-                databaseId,
-                tableId,
-                existingTable.getVersion(),
-                "The user table was modified or deleted by another process during the soft delete.");
-        throw new EntityConcurrentModificationException(
-            databaseId + "." + tableId, detail, new IllegalStateException(detail));
+    if (!isSoftDeleted && !archiveEveryDelete) {
+      if (htsJdbcRepository.deleteTableById(key) == 0) {
+        throw new NoSuchUserTableException(databaseId, tableId);
       }
-      return;
+      return null;
     }
-    if (htsJdbcRepository.deleteTableById(key) == 0) {
-      throw new NoSuchUserTableException(databaseId, tableId);
+    // Table-scoped, never the neutral read: a view copied into that store would restore as one.
+    UserTableRow existingTable =
+        htsJdbcRepository
+            .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
+            .orElseThrow(() -> new NoSuchUserTableException(databaseId, tableId));
+    SoftDeletedUserTableRow archived =
+        softDeletedUserTablesMapper.toSoftDeletedUserTableRow(existingTable);
+    if (!isSoftDeleted) {
+      archived = archived.toBuilder().purgeAfterMs(archived.getDeletedAtMs()).build();
     }
+    softDeletedHtsJdbcRepository.save(archived);
+    // The read above takes no lock, so the delete is constrained to the archived version. If a
+    // writer committed (or deleted the row) in between, nothing is deleted and throwing rolls the
+    // archive back, so the soft-deleted copy can never be staler than the row it replaced.
+    if (htsJdbcRepository.deleteTableByIdAndVersion(key, existingTable.getVersion()) == 0) {
+      String detail =
+          String.format(
+              "databaseId : %s, tableId : %s, version: %s %s",
+              databaseId,
+              tableId,
+              existingTable.getVersion(),
+              "The user table was modified or deleted by another process during the delete.");
+      throw new EntityConcurrentModificationException(
+          databaseId + "." + tableId, detail, new IllegalStateException(detail));
+    }
+    return archived.getDeletedAtMs();
   }
 
   /**
