@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import com.linkedin.openhouse.common.exception.CorruptEntityTypeException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
+import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.request.CreateUpdateEntityRequestBody;
 import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponseBody;
@@ -316,7 +317,30 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
                 .param("databaseId", TEST_DB_ID)
                 .param("tableId", TEST_TABLE_ID))
         .andExpect(status().isNoContent())
-        .andExpect(content().string(""));
+        .andExpect(content().string(""))
+        .andExpect(header().doesNotExist(OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER));
+  }
+
+  @Test
+  public void testSoftDeleteUserTableReturnsDeletedAtMsHeader() throws Exception {
+    userTableRawSeeder.seedLegacyRow(TEST_TUPLE_1_0.get_userTableRow());
+    String deletedAtMs =
+        mvc.perform(
+                MockMvcRequestBuilders.delete("/v1/hts/tables")
+                    .param("databaseId", TEST_TUPLE_1_0.getDatabaseId())
+                    .param("tableId", TEST_TUPLE_1_0.getTableId())
+                    .param("isSoftDelete", "true"))
+            .andExpect(status().isNoContent())
+            .andReturn()
+            .getResponse()
+            .getHeader(OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER);
+
+    assertThat(
+            softDeletedHtsJdbcRepository.findByDatabaseIdTableIdDeletedAt(
+                TEST_TUPLE_1_0.getDatabaseId(),
+                TEST_TUPLE_1_0.getTableId(),
+                Long.parseLong(deletedAtMs)))
+        .isPresent();
   }
 
   @Test
