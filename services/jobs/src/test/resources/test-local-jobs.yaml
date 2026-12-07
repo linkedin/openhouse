@@ -17,6 +17,7 @@ jobs:
         coordinator-class-name: fake-class-name
         engine-uri: fake-uri
         jar-path: fake-jar-path
+        deps-jar-path: fake-deps-jar-path
         dependencies:
           - fake-dependency
     default-engine: LIVY

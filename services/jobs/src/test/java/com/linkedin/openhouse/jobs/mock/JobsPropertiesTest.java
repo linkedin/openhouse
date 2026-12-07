@@ -45,6 +45,7 @@ public class JobsPropertiesTest {
                 .coordinatorClassName("fake-class-name")
                 .dependencies(Collections.singletonList("fake-dependency"))
                 .jarPath("fake-jar-path")
+                .depsJarPath("fake-deps-jar-path")
                 .build());
     Assertions.assertEquals(expectedEngines, properties.getEngines());
 
@@ -112,6 +113,7 @@ public class JobsPropertiesTest {
                 .className("job-3-class-name")
                 .args(Collections.emptyList())
                 .jarPath("fake-jar-path")
+                .depsJarPath("fake-deps-jar-path")
                 .dependencies(Collections.singletonList("d3"))
                 .args(expectedOFDArgs)
                 .sparkProperties(expectedOFDSparkProperties)
