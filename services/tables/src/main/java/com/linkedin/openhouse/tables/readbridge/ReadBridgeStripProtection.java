@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.SchemaParser;
 import org.apache.iceberg.SingleValueParser;
@@ -63,6 +64,7 @@ import org.apache.iceberg.types.Types;
  * overlay. On Iceberg schema JSON that is NestedField; {@code element-id} / {@code schema-id} are
  * different keys.
  */
+@Slf4j
 public class ReadBridgeStripProtection {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -210,6 +212,7 @@ public class ReadBridgeStripProtection {
       String stamped = previousStamped.get(fieldId);
       String value = declared.get(fieldId);
       if (value == null) {
+        log.warn("Rejecting commit to {}: column default removed on {}", table, fieldLabel(field));
         throw new CommitRejectedException(
             String.format(
                 "COLUMN_DEFAULT_REMOVED: %s still has a column default on %s, and this commit"
@@ -217,6 +220,7 @@ public class ReadBridgeStripProtection {
                 table, fieldLabel(field), ClientCapabilityGate.remedy(COLUMN_DEFAULTS)));
       }
       if (stamped == null || !sameDefault(previous.type(), stamped, value)) {
+        log.warn("Rejecting commit to {}: column default changed on {}", table, fieldLabel(field));
         throw new CommitRejectedException(
             String.format(
                 "COLUMN_DEFAULT_CHANGED: this commit to %s changes the column default on %s. A"

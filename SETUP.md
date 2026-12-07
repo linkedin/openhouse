@@ -462,7 +462,9 @@ would read differently in rewritten and untouched files. A commit fails with HTT
 changes the default of a column the table already has, including a first default on a column
 without one, with `COLUMN_DEFAULT_CHANGED: this commit to db.tbl changes the column default on
 country (field-id 2). ...`, and if it removes one, with `COLUMN_DEFAULT_REMOVED`. The commit that
-opts a table in, or creates it opted in, may declare a default on any column the table has.
+opts a table in, or creates it opted in, may declare a default on any column the table has (if an
+existing column already had rows rewritten as `NULL` before opt-in, those rewritten files continue
+to read `NULL` while older files without the column read the default).
 
 A commit fails with HTTP **400** if a column default it declares does not fit the column's type in
 every schema version of the table: clients apply a default to every schema version, including the
