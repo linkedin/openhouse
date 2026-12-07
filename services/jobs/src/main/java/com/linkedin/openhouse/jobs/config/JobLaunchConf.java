@@ -27,7 +27,7 @@ public class JobLaunchConf implements Serializable {
   @Builder.Default private Map<String, String> executionTags = new HashMap<>();
   @Builder.Default private List<String> args = new ArrayList<>();
   private String jarPath;
-  private String depsJarPath;
+  @Builder.Default private List<String> jars = new ArrayList<>();
   @Builder.Default private List<String> dependencies = new ArrayList<>();
   @Builder.Default private Map<String, String> sparkProperties = new HashMap<>();
   private String engineType;
@@ -51,7 +51,7 @@ public class JobLaunchConf implements Serializable {
         executionTags,
         args,
         jarPath,
-        null,
+        new ArrayList<>(),
         dependencies,
         sparkProperties,
         engineType,
