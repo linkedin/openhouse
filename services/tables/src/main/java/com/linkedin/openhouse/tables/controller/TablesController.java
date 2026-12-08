@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.controller;
 
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -428,6 +429,36 @@ public class TablesController {
             databaseId, tableId, createUpdateLockRequestBody, extractAuthenticatedUserPrincipal());
     return new ResponseEntity<>(
         apiResponse.getResponseBody(), apiResponse.getHttpHeaders(), apiResponse.getHttpStatus());
+  }
+
+  @Operation(
+      summary = "Create a lock on the expected table generation",
+      description =
+          "Requires expectedTableUUID and expectedCreationTime from a table read. "
+              + "After LOCK_ADMIN authorization, rejects a changed identity or concurrent metadata "
+              + "commit without locking a replacement. Clients must not fall back to /lock.",
+      tags = {"Table"})
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "201", description = "lock POST: CREATED"),
+        @ApiResponse(responseCode = "400", description = "lock POST: BAD_REQUEST"),
+        @ApiResponse(responseCode = "401", description = "lock POST: UNAUTHORIZED"),
+        @ApiResponse(responseCode = "403", description = "lock POST: FORBIDDEN"),
+        @ApiResponse(responseCode = "404", description = "lock POST: TABLE_NOT_FOUND"),
+        @ApiResponse(responseCode = "409", description = "lock POST: CONFLICT")
+      })
+  @PostMapping(
+      value = "/v1/databases/{databaseId}/tables/{tableId}/lock/conditional",
+      produces = {"application/json"})
+  public ResponseEntity<Void> createConditionalLock(
+      @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
+      @Parameter(description = "Table ID", required = true) @PathVariable String tableId,
+      @RequestBody CreateUpdateLockRequestBody request) {
+    if (request.getExpectedTableUUID() == null || request.getExpectedCreationTime() == null) {
+      throw new RequestValidationFailureException(
+          "Conditional lock requires expectedTableUUID and expectedCreationTime");
+    }
+    return createLock(databaseId, tableId, request);
   }
 
   @Operation(

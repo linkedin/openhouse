@@ -927,17 +927,11 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
       // metadata before any metadata.json has been written).
       return;
     }
-    if (!metadata.properties().containsKey(CatalogConstants.SNAPSHOTS_JSON_KEY)) {
-      // Not a snapshot-bearing writer commit (e.g. rename, property-only update, internal
-      // metadata-field write). These paths legitimately have no COMMIT_KEY because they don't
-      // go through OpenHouseInternalRepositoryImpl.save:187, and they don't carry the
-      // stale-snapshot-list payload that the subtractive merge would silently expire.
-      return;
-    }
     String actualBase = base.metadataFileLocation();
     String writerClaimedBase = metadata.properties().get(CatalogConstants.COMMIT_KEY);
 
     if (writerClaimedBase == null) {
+      // Internal operations without a declared base retain their existing commit behavior.
       return;
     }
 

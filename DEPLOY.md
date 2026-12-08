@@ -37,6 +37,39 @@ infra/recipes/k8s
 
 ```
 
+## Conditional table locks
+
+Use `POST /v1/databases/{databaseId}/tables/{tableId}/lock/conditional` when a lock must
+target the exact table generation previously inspected. Supply both identity fields from
+the table GET response:
+
+```json
+{
+  "locked": true,
+  "reason": "SYSTEM_ONLY",
+  "message": "cleanup",
+  "expectedTableUUID": "73ea0d21-3c89-4987-a6cf-26e4f86bdcee",
+  "expectedCreationTime": 1725000000000
+}
+```
+
+`expectedCreationTime` is the table's creation time, not the lock timestamp. Existing
+`LOCK_ADMIN` authorization runs before checking the current identity. Missing or malformed
+preconditions return 400; changed identity or a concurrent metadata commit returns 409.
+Success returns 201, including an already-existing matching SYSTEM_ONLY lock.
+On conflict, re-read and re-evaluate eligibility rather than blindly targeting a new UUID.
+
+Roll out the HouseTables metadata-location compare-and-swap update **before** the tables
+service exposing this endpoint. Both services must finish rolling out before enabling
+conditional-lock callers; the tables endpoint alone cannot detect an older HouseTables
+backend. No database schema migration is required. Disable these callers before rolling
+back either service.
+
+Older tables servers reject the distinct endpoint with 404 or 405. Clients must not fall
+back to the unconditional `/lock` endpoint or rely on old servers honoring new JSON fields.
+Unconditional lock callers retain their existing API. This does not make external
+eligibility checks or table deletion atomic with LOCK.
+
 ## Deploying to MiniKube
 
 ### Build container images

@@ -77,8 +77,10 @@ import org.apache.iceberg.types.Types;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
@@ -196,6 +198,48 @@ public class OpenHouseInternalTableOperationsTest {
               openHouseInternalTableOperations.doCommit(base, base.replaceProperties(properties)));
     }
     Assertions.assertNull(judged.get());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"stale", "matching", "absent"})
+  void metadataOnlyLockCommitChecksDeclaredBase(
+      String declaredBase, @TempDir java.nio.file.Path directory) throws IOException {
+    java.nio.file.Path persisted = directory.resolve("replacement.metadata.json");
+    TableMetadata replacement =
+        TableMetadata.newTableMetadata(
+            BASE_TABLE_METADATA.schema(),
+            BASE_TABLE_METADATA.spec(),
+            directory.resolve("replacement").toString(),
+            Collections.emptyMap());
+    Files.write(persisted, TableMetadataParser.toJson(replacement).getBytes());
+    TableMetadata base =
+        TableMetadataParser.read(new HadoopFileIO(new Configuration()), persisted.toString());
+    Map<String, String> properties = new HashMap<>(base.properties());
+    properties.put(
+        getCanonicalFieldName("policies"),
+        "{\"lockState\":{\"locked\":true,\"reason\":\"SYSTEM_ONLY\"}}");
+    if (!"absent".equals(declaredBase)) {
+      properties.put(
+          CatalogConstants.COMMIT_KEY,
+          "matching".equals(declaredBase)
+              ? persisted.toString()
+              : directory.resolve("original.metadata.json").toString());
+    }
+
+    try (MockedStatic<TableMetadataParser> metadataFiles = mockStatic(TableMetadataParser.class)) {
+      if ("stale".equals(declaredBase)) {
+        Assertions.assertThrows(
+            CommitFailedException.class,
+            () ->
+                openHouseInternalTableOperations.doCommit(
+                    base, base.replaceProperties(properties)));
+        metadataFiles.verify(() -> TableMetadataParser.write(any(), any()), never());
+        verify(mockHouseTableRepository, never()).save(any());
+      } else {
+        openHouseInternalTableOperations.doCommit(base, base.replaceProperties(properties));
+        verify(mockHouseTableRepository).save(any());
+      }
+    }
   }
 
   /**

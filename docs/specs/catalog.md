@@ -731,7 +731,95 @@ Returns a list of Database resources.
 This operation does not require authentication
 </aside>
 
+## Create a lock on the expected table generation
+
+<a id="opIdcreateConditionalLockV1"></a>
+
+> Code samples
+
+`POST /v1/databases/{databaseId}/tables/{tableId}/lock/conditional`
+
+Requires expectedTableUUID and expectedCreationTime from a table read. After LOCK_ADMIN authorization, rejects a changed identity or concurrent metadata commit without locking a replacement. Clients must not fall back to /lock.
+
+> Body parameter
+
+```json
+{
+  "locked": true,
+  "message": "string",
+  "reason": "LEGACY",
+  "creationTime": 1651002318265,
+  "expirationInDays": 3,
+  "expectedTableUUID": "string",
+  "expectedCreationTime": 0
+}
+```
+
+<h3 id="create-a-lock-on-the-expected-table-generation-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|databaseId|path|string|true|Database ID|
+|tableId|path|string|true|Table ID|
+|body|body|[CreateUpdateLockRequestBody](#schemacreateupdatelockrequestbody)|true|none|
+
+<h3 id="create-a-lock-on-the-expected-table-generation-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|201|[Created](https://tools.ietf.org/html/rfc7231#section-6.3.2)|lock POST: CREATED|None|
+|400|[Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)|lock POST: BAD_REQUEST|None|
+|401|[Unauthorized](https://tools.ietf.org/html/rfc7235#section-3.1)|lock POST: UNAUTHORIZED|None|
+|403|[Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)|lock POST: FORBIDDEN|None|
+|404|[Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)|lock POST: TABLE_NOT_FOUND|None|
+|409|[Conflict](https://tools.ietf.org/html/rfc7231#section-6.5.8)|lock POST: CONFLICT|None|
+
+<aside class="success">
+This operation does not require authentication
+</aside>
+
 # Schemas
+
+<h2 id="tocS_CreateUpdateLockRequestBody">CreateUpdateLockRequestBody</h2>
+<!-- backwards compatibility -->
+<a id="schemacreateupdatelockrequestbody"></a>
+<a id="schema_CreateUpdateLockRequestBody"></a>
+<a id="tocScreateupdatelockrequestbody"></a>
+<a id="tocscreateupdatelockrequestbody"></a>
+
+```json
+{
+  "locked": true,
+  "message": "string",
+  "reason": "LEGACY",
+  "creationTime": 1651002318265,
+  "expirationInDays": 3,
+  "expectedTableUUID": "string",
+  "expectedCreationTime": 0
+}
+
+```
+
+Request containing locked state of the Table to be created/updated
+
+### Properties
+
+|Name|Type|Required|Restrictions|Description|
+|---|---|---|---|---|
+|locked|boolean|true|none|locked state to be created/updated for table.|
+|message|string|false|none|reason for creating/updating the lock on table|
+|reason|string¦null|false|none|Omitted or null reasons are interpreted as LEGACY when locked=true; otherwise they remain null. Explicit reasons are preserved.|
+|creationTime|integer(int64)|false|none|lock creation epoch time measured in UTC milliseconds for a table|
+|expirationInDays|integer(int32)|false|none|lock expiration time for a table is `n` days from creationTime|
+|expectedTableUUID|string¦null|false|none|Expected table UUID, paired with expectedCreationTime. Both are required by POST /lock/conditional and checked before changing or accepting an existing lock.|
+|expectedCreationTime|integer(int64)¦null|false|none|Expected table creation epoch time in UTC milliseconds, not the lock creationTime. Required with expectedTableUUID.|
+
+#### Enumerated Values
+
+|Property|Value|
+|---|---|
+|reason|LEGACY|
+|reason|SYSTEM_ONLY|
 
 <h2 id="tocS_ClusteringColumn">ClusteringColumn</h2>
 <!-- backwards compatibility -->

@@ -39,6 +39,22 @@ public interface UserTableHtsJdbcRepository
   Optional<UserTableRow> findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
       String databaseId, String tableId);
 
+  /** Numeric versions can repeat after recreation; the metadata pointer also binds the update. */
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "UPDATE UserTableRow u SET "
+          + "u.version = u.version + 1, "
+          + "u.metadataLocation = :#{#row.metadataLocation}, "
+          + "u.storageType = :#{#row.storageType}, "
+          + "u.creationTime = :#{#row.creationTime}, "
+          + "u.entityType = :#{#row.entityType} "
+          + "WHERE u.databaseId = :#{#row.databaseId} AND u.tableId = :#{#row.tableId} "
+          + "AND u.version = :#{#row.version} AND u.metadataLocation = :expectedMetadataLocation")
+  int updateIfUnchanged(
+      @Param("row") UserTableRow row,
+      @Param("expectedMetadataLocation") String expectedMetadataLocation);
+
   boolean existsByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(String databaseId, String tableId);
 
   String COMMON_FILTER_CLAUSES =

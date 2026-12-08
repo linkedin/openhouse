@@ -165,7 +165,15 @@ public class UserTablesServiceImpl implements UserTablesService {
     UserTableDto returnedDto;
 
     try {
-      returnedDto = userTablesMapper.toUserTableDto(htsJdbcRepository.save(targetUserTableRow));
+      if (existingUserTableRow.isPresent()) {
+        if (htsJdbcRepository.updateIfUnchanged(targetUserTableRow, userTable.getTableVersion())
+            != 1) {
+          throw new CommitFailedException("The table metadata changed before the update");
+        }
+        returnedDto = userTablesMapper.toUserTableDto(targetUserTableRow);
+      } else {
+        returnedDto = userTablesMapper.toUserTableDto(htsJdbcRepository.save(targetUserTableRow));
+      }
     } catch (CommitFailedException
         | ObjectOptimisticLockingFailureException
         | DataIntegrityViolationException e) {

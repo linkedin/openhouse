@@ -44,6 +44,20 @@ public class CreateUpdateLockRequestBody {
       example = "3")
   int expirationInDays = 0;
 
+  @Schema(
+      description =
+          "Expected table UUID, paired with expectedCreationTime. Both are required by "
+              + "POST /lock/conditional and checked before changing or accepting an existing lock.",
+      nullable = true)
+  String expectedTableUUID;
+
+  @Schema(
+      description =
+          "Expected table creation epoch time in UTC milliseconds, not the lock creationTime. "
+              + "Required with expectedTableUUID.",
+      nullable = true)
+  Long expectedCreationTime;
+
   public LockReason getReason() {
     return reason == null && locked ? LockReason.LEGACY : reason;
   }

@@ -386,6 +386,7 @@ public class TablesServiceImpl implements TablesService {
     checkReplicaTable(tableDto);
     authorizationUtils.checkLockTablePrivilege(
         tableDto, tableCreatorUpdater, Privileges.LOCK_ADMIN);
+    checkLockPreconditions(tableDto, createUpdateLockRequestBody);
     // lock state from incoming request
     LockState lockState =
         LockState.builder()
@@ -422,6 +423,28 @@ public class TablesServiceImpl implements TablesService {
               .tableVersion(tableDto.getTableLocation())
               .build();
       saveTableDto(tableDtoToSave, Optional.of(tableDto));
+    }
+  }
+
+  private static void checkLockPreconditions(TableDto table, CreateUpdateLockRequestBody request) {
+    String expectedUUID = request.getExpectedTableUUID();
+    Long expectedCreationTime = request.getExpectedCreationTime();
+    if (expectedUUID == null && expectedCreationTime == null) {
+      return;
+    }
+    if (expectedUUID == null
+        || expectedUUID.trim().isEmpty()
+        || expectedCreationTime == null
+        || expectedCreationTime <= 0) {
+      throw new RequestValidationFailureException(
+          "Lock preconditions require a non-empty expectedTableUUID and positive expectedCreationTime");
+    }
+    if (!expectedUUID.equals(table.getTableUUID())
+        || expectedCreationTime.longValue() != table.getCreationTime()) {
+      throw new EntityConcurrentModificationException(
+          table.getTableUri(),
+          new CommitFailedException(
+              "Table identity changed before lock; read fresh table evidence"));
     }
   }
 

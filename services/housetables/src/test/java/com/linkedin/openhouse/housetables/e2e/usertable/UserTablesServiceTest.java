@@ -1466,6 +1466,46 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     assertThat(after.getMetadataLocation()).isEqualTo(before.getMetadataLocation());
   }
 
+  @Test
+  public void testStaleUpdateCannotOverwriteRecreatedTableWithReusedRowVersion() {
+    String tableId = "recreated_lock_target";
+    seedTypedRow(ENTITY_TYPE_DB, tableId, EntityType.TABLE);
+    UserTableRow original = findRow(ENTITY_TYPE_DB, tableId);
+    userTablesService.deleteUserTable(ENTITY_TYPE_DB, tableId, false);
+    String replacementLocation = "/openhouse/replacement/v0_metadata.json";
+    userTablesService.putUserTable(
+        UserTable.builder()
+            .databaseId(ENTITY_TYPE_DB)
+            .tableId(tableId)
+            .tableVersion(INITIAL_TABLE_VERSION)
+            .metadataLocation(replacementLocation)
+            .build());
+    assertThat(findRow(ENTITY_TYPE_DB, tableId).getVersion()).isEqualTo(original.getVersion());
+
+    // The update read the original row before its deletion; Hibernate's numeric version repeats.
+    doReturn(Optional.of(original))
+        .when(htsRepository)
+        .findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(ENTITY_TYPE_DB, tableId);
+    Assertions.assertThrows(
+        EntityConcurrentModificationException.class,
+        () ->
+            userTablesService.putUserTable(
+                UserTable.builder()
+                    .databaseId(ENTITY_TYPE_DB)
+                    .tableId(tableId)
+                    .tableVersion(original.getMetadataLocation())
+                    .metadataLocation("/openhouse/original/locked_metadata.json")
+                    .build()));
+    assertThat(
+            new JdbcTemplate(dataSource)
+                .queryForObject(
+                    "SELECT metadata_location FROM user_table_row WHERE database_id = ? AND table_id = ?",
+                    String.class,
+                    ENTITY_TYPE_DB,
+                    tableId))
+        .isEqualTo(replacementLocation);
+  }
+
   /**
    * Regression guard: both racers legitimately read the key as free, so the shared primary key is
    * the only arbiter the application-level guard cannot replace. The race is simulated by pinning

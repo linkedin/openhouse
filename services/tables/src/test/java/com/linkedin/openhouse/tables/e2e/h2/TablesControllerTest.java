@@ -1783,6 +1783,66 @@ public class TablesControllerTest {
   }
 
   @Test
+  public void conditionalLockRequiresCurrentTableIdentity() throws Exception {
+    MvcResult created =
+        RequestAndValidateHelper.createTableAndValidateResponse(
+            GET_TABLE_RESPONSE_BODY, mvc, storageManager);
+    String tablePath =
+        CURRENT_MAJOR_VERSION_PREFIX
+            + "/databases/"
+            + GET_TABLE_RESPONSE_BODY.getDatabaseId()
+            + "/tables/"
+            + GET_TABLE_RESPONSE_BODY.getTableId();
+    String uuid = JsonPath.read(created.getResponse().getContentAsString(), "$.tableUUID");
+    Number creationTime =
+        JsonPath.read(created.getResponse().getContentAsString(), "$.creationTime");
+    String request =
+        "{\"locked\":true,\"reason\":\"SYSTEM_ONLY\",\"expectedTableUUID\":\""
+            + uuid
+            + "\",\"expectedCreationTime\":"
+            + creationTime.longValue()
+            + "}";
+    try {
+      mvc.perform(
+              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"locked\":true}"))
+          .andExpect(status().isBadRequest());
+      mvc.perform(
+              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(request.replace(uuid, "another-table")))
+          .andExpect(status().isConflict());
+      mvc.perform(MockMvcRequestBuilders.get(tablePath).header(HTTP_HEADER_ACTION_TYPE, "SYSTEM"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.policies.lockState").value(nullValue()));
+      mvc.perform(
+              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(request))
+          .andExpect(status().isCreated());
+      mvc.perform(
+              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      request.replace(
+                          creationTime.toString(), Long.toString(creationTime.longValue() + 1))))
+          .andExpect(status().isConflict());
+      mvc.perform(
+              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(request))
+          .andExpect(status().isCreated());
+      mvc.perform(MockMvcRequestBuilders.get(tablePath).header(HTTP_HEADER_ACTION_TYPE, "SYSTEM"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tableUUID").value(uuid))
+          .andExpect(jsonPath("$.policies.lockState.reason").value("SYSTEM_ONLY"));
+    } finally {
+      RequestAndValidateHelper.deleteTableAndValidateResponse(mvc, GET_TABLE_RESPONSE_BODY);
+    }
+  }
+
+  @Test
   public void systemOnlyLockRequiresSystemActionForTableReads() throws Exception {
     RequestAndValidateHelper.createTableAndValidateResponse(
         GET_TABLE_RESPONSE_BODY, mvc, storageManager);
