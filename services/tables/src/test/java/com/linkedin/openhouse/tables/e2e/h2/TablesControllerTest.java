@@ -1433,7 +1433,7 @@ public class TablesControllerTest {
       throws Exception {
     GetTableResponseBody responseBody =
         GET_TABLE_RESPONSE_BODY.toBuilder().tableType(TableType.PRIMARY_TABLE).build();
-    Map<String, String> props = responseBody.getTableProperties();
+    Map<String, String> props = new HashMap<>(responseBody.getTableProperties());
     props.put(CatalogConstants.OPENHOUSE_IS_TABLE_REPLICATED_KEY, "true");
     long twoDaysInMillis = 2 * 24 * 60 * 60 * 1000L;
     props.put(
