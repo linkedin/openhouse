@@ -9,6 +9,7 @@ import com.linkedin.openhouse.jobs.spark.state.StateManager;
 import com.linkedin.openhouse.jobs.util.AppConstants;
 import com.linkedin.openhouse.jobs.util.AppsOtelEmitter;
 import com.linkedin.openhouse.jobs.util.TableStateValidator;
+import com.linkedin.openhouse.optimizer.client.model.OperationObservation;
 import com.linkedin.openhouse.optimizer.client.model.UpdateOperationRequest;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
@@ -222,7 +223,8 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
               .databaseName(entry.getDatabaseName())
               .tableName(entry.getTableName())
               .operationType(UpdateOperationRequest.OperationTypeEnum.ORPHAN_FILES_DELETION)
-              .failureReason(result.failureReason().orElse(null));
+              .failureReason(result.failureReason().orElse(null))
+              .observations(result.observations().isEmpty() ? null : result.observations());
       if (!client.get().updateOperation(entry.getOperationId().orElse(null), body).isPresent()) {
         log.error(
             "Failed to report operation result after retries; row will stay SCHEDULED until stale-timeout: operationId={} fqtn={}",
@@ -283,7 +285,17 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
             Attributes.of(AttributeKey.stringKey(AppConstants.TABLE_NAME), fqtn));
         validate(fqtn);
         log.info("OFD success: fqtn={} orphansDetected={}", fqtn, orphanCount);
-        result = TableOperationResult.success();
+        result =
+            TableOperationResult.success(
+                Arrays.asList(
+                    new OperationObservation()
+                        .metric("overdue_time")
+                        .value(0.0)
+                        .unit(OperationObservation.UnitEnum.MS),
+                    new OperationObservation()
+                        .metric("overdue_bytes")
+                        .value(0.0)
+                        .unit(OperationObservation.UnitEnum.BYTES)));
       } catch (Throwable t) {
         log.error("OFD failed: fqtn={} operationId={}", fqtn, entry.getOperationId().orElse(""), t);
         result = TableOperationResult.failure(t);

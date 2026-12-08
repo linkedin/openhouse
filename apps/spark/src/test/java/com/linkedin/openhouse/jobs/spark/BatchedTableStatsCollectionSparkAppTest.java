@@ -6,15 +6,22 @@ import com.linkedin.openhouse.common.stats.model.CommitEventTable;
 import com.linkedin.openhouse.common.stats.model.CommitEventTablePartitionStats;
 import com.linkedin.openhouse.common.stats.model.CommitEventTablePartitions;
 import com.linkedin.openhouse.common.stats.model.IcebergTableStats;
+import com.linkedin.openhouse.jobs.spark.optimizer.OptimizerServiceClient;
 import com.linkedin.openhouse.jobs.util.AppsOtelEmitter;
+import com.linkedin.openhouse.optimizer.client.model.OperationObservation;
+import com.linkedin.openhouse.optimizer.client.model.TableOperationsHistory;
+import com.linkedin.openhouse.optimizer.client.model.UpdateOperationRequest;
 import com.linkedin.openhouse.tablestest.OpenHouseSparkITest;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 /**
  * Local integration tests for {@link BatchedTableStatsCollectionSparkApp} against a real local
@@ -107,6 +114,54 @@ public class BatchedTableStatsCollectionSparkAppTest extends OpenHouseSparkITest
       Assertions.assertTrue(
           sink.publishedPartitionStats.contains(partitioned),
           "partitioned table should publish partition stats");
+    }
+  }
+
+  @Test
+  public void testBatchedStatsCollection_reportsObservationsOnSuccessAndOmitsOnFailure()
+      throws Exception {
+    final String healthy = "db.batched_stats_obs_ok";
+    final String missing = "db.batched_stats_obs_missing";
+
+    try (Operations ops = Operations.withCatalog(getSparkSession(), otelEmitter)) {
+      prepareTable(ops, healthy);
+      populateTable(ops, healthy, 1);
+      ops.spark().sql(String.format("DROP TABLE IF EXISTS %s", missing)).show();
+
+      Map<String, UpdateOperationRequest> reported = new ConcurrentHashMap<>();
+      OptimizerServiceClient mockClient = Mockito.mock(OptimizerServiceClient.class);
+      Mockito.when(mockClient.updateOperation(Mockito.anyString(), Mockito.any()))
+          .thenAnswer(
+              inv -> {
+                reported.put(inv.getArgument(0), inv.getArgument(1));
+                return Optional.of(new TableOperationsHistory());
+              });
+
+      CapturingSink sink = new CapturingSink();
+      BatchedTableStatsCollectionSparkApp app =
+          new BatchedTableStatsCollectionSparkApp(
+              "test-job", null, otelEmitter, entries(healthy, missing), null, 2, sink) {
+            @Override
+            protected Optional<OptimizerServiceClient> newOptimizerClient() {
+              return Optional.of(mockClient);
+            }
+          };
+      app.runInner(ops);
+
+      UpdateOperationRequest okReq = reported.get("op-batched_stats_obs_ok");
+      Assertions.assertNotNull(okReq);
+      Assertions.assertEquals(UpdateOperationRequest.StatusEnum.SUCCESS, okReq.getStatus());
+      Assertions.assertNotNull(okReq.getObservations());
+      Assertions.assertEquals(1, okReq.getObservations().size());
+      OperationObservation obs = okReq.getObservations().get(0);
+      Assertions.assertEquals("overdue_time", obs.getMetric());
+      Assertions.assertEquals(0.0, obs.getValue());
+      Assertions.assertEquals(OperationObservation.UnitEnum.MS, obs.getUnit());
+
+      UpdateOperationRequest failReq = reported.get("op-batched_stats_obs_missing");
+      Assertions.assertNotNull(failReq);
+      Assertions.assertEquals(UpdateOperationRequest.StatusEnum.FAILED, failReq.getStatus());
+      Assertions.assertNull(failReq.getObservations());
     }
   }
 

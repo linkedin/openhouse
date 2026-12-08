@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.api.spec;
 
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -51,4 +52,11 @@ public class UpdateOperationRequest {
    * without pulling Spark executor logs; bounded to the column length (truncated server-side).
    */
   private String failureReason;
+
+  /**
+   * Optional generic {@code (metric, value, unit)} observations reported by the worker for this
+   * operation. Enriched with table identity and published through the optimizer's sink-agnostic
+   * {@code ObservationPublisher}.
+   */
+  private List<OperationObservation> observations;
 }
