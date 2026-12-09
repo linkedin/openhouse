@@ -152,16 +152,25 @@ public class BatchedTableStatsCollectionSparkAppTest extends OpenHouseSparkITest
       Assertions.assertNotNull(okReq);
       Assertions.assertEquals(UpdateOperationRequest.StatusEnum.SUCCESS, okReq.getStatus());
       Assertions.assertNotNull(okReq.getObservations());
-      Assertions.assertEquals(1, okReq.getObservations().size());
-      OperationObservation obs = okReq.getObservations().get(0);
-      Assertions.assertEquals("due_at", obs.getMetric());
-      Assertions.assertNull(obs.getValue());
-      Assertions.assertEquals("epoch_ms", obs.getUnit());
+      java.util.Map<String, OperationObservation> byMetric =
+          okReq.getObservations().stream()
+              .collect(java.util.stream.Collectors.toMap(OperationObservation::getMetric, o -> o));
+      Assertions.assertTrue(byMetric.containsKey("due_at"));
+      Assertions.assertNull(byMetric.get("due_at").getValue());
+      Assertions.assertEquals("epoch_ms", byMetric.get("due_at").getUnit());
+      Assertions.assertTrue(byMetric.containsKey("run.wall_time_ms"));
+      Assertions.assertTrue(byMetric.containsKey("run.est_mb_sec"));
 
       UpdateOperationRequest failReq = reported.get("op-batched_stats_obs_missing");
       Assertions.assertNotNull(failReq);
       Assertions.assertEquals(UpdateOperationRequest.StatusEnum.FAILED, failReq.getStatus());
-      Assertions.assertNull(failReq.getObservations());
+      Assertions.assertNotNull(failReq.getObservations());
+      // Failed runs omit SLO state observations (due_at) but still report run.* cost telemetry.
+      Assertions.assertTrue(
+          failReq.getObservations().stream().allMatch(o -> o.getMetric().startsWith("run.")));
+      Assertions.assertTrue(
+          failReq.getObservations().stream()
+              .anyMatch(o -> "run.wall_time_ms".equals(o.getMetric())));
     }
   }
 

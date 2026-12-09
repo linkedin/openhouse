@@ -91,16 +91,24 @@ public class BatchedOrphanFilesDeletionSparkAppTest extends OpenHouseSparkITest 
       Map<String, OperationObservation> byMetric =
           okReq.getObservations().stream()
               .collect(Collectors.toMap(OperationObservation::getMetric, o -> o));
-      Assertions.assertEquals(2, byMetric.size());
+      Assertions.assertTrue(byMetric.containsKey("due_at"));
       Assertions.assertNull(byMetric.get("due_at").getValue());
       Assertions.assertEquals("epoch_ms", byMetric.get("due_at").getUnit());
       Assertions.assertEquals(0.0, byMetric.get("due_bytes").getValue());
       Assertions.assertEquals("bytes", byMetric.get("due_bytes").getUnit());
+      Assertions.assertTrue(byMetric.containsKey("run.wall_time_ms"));
+      Assertions.assertTrue(byMetric.containsKey("run.est_mb_sec"));
 
       UpdateOperationRequest failReq = reported.get("op-ofd-missing");
       Assertions.assertNotNull(failReq);
       Assertions.assertEquals(UpdateOperationRequest.StatusEnum.FAILED, failReq.getStatus());
-      Assertions.assertNull(failReq.getObservations());
+      Assertions.assertNotNull(failReq.getObservations());
+      // Failed runs omit SLO state observations (due_at / due_bytes) but still report run.* cost.
+      Assertions.assertTrue(
+          failReq.getObservations().stream().allMatch(o -> o.getMetric().startsWith("run.")));
+      Assertions.assertTrue(
+          failReq.getObservations().stream()
+              .anyMatch(o -> "run.wall_time_ms".equals(o.getMetric())));
     }
   }
 }

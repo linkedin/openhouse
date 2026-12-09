@@ -2,6 +2,7 @@ package com.linkedin.openhouse.jobs.spark;
 
 import com.linkedin.openhouse.jobs.spark.optimizer.ObservationRecord;
 import com.linkedin.openhouse.optimizer.client.model.OperationObservation;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -26,15 +27,22 @@ public final class TableOperationResult {
   private final List<OperationObservation> observations;
 
   private TableOperationResult(
-      String failureReason, List<? extends ObservationRecord> observations) {
+      String failureReason, List<OperationObservation> apiObservations, boolean alreadyConverted) {
     this.failureReason = failureReason;
     this.observations =
+        apiObservations == null || apiObservations.isEmpty()
+            ? Collections.emptyList()
+            : Collections.unmodifiableList(apiObservations);
+  }
+
+  private TableOperationResult(
+      String failureReason, List<? extends ObservationRecord> observations) {
+    this(
+        failureReason,
         observations == null || observations.isEmpty()
             ? Collections.emptyList()
-            : Collections.unmodifiableList(
-                observations.stream()
-                    .map(ObservationRecord::toApiModel)
-                    .collect(Collectors.toList()));
+            : observations.stream().map(ObservationRecord::toApiModel).collect(Collectors.toList()),
+        true);
   }
 
   public static TableOperationResult success() {
@@ -74,5 +82,23 @@ public final class TableOperationResult {
   /** Optional generic {@code (metric, value, unit)} observations collected by the worker. */
   public List<OperationObservation> observations() {
     return observations;
+  }
+
+  /**
+   * Returns a copy of this result with {@code additional} observations appended (for example,
+   * per-table {@code run.*} compute/I/O telemetry attached to both success and failure callbacks).
+   */
+  public TableOperationResult withAdditionalObservations(
+      List<? extends ObservationRecord> additional) {
+    if (additional == null || additional.isEmpty()) {
+      return this;
+    }
+    List<OperationObservation> merged =
+        new ArrayList<>(this.observations.size() + additional.size());
+    merged.addAll(this.observations);
+    for (ObservationRecord record : additional) {
+      merged.add(record.toApiModel());
+    }
+    return new TableOperationResult(this.failureReason, merged, true);
   }
 }

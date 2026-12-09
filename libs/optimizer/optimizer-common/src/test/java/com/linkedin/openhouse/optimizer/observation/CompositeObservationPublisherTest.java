@@ -6,8 +6,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.linkedin.openhouse.optimizer.db.TableObservationsRow;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableObservationDto;
+import com.linkedin.openhouse.optimizer.repository.TableObservationsRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -87,5 +89,47 @@ class CompositeObservationPublisherTest {
 
     verify(failingSink).deleteTable("uuid-1");
     verify(healthySink).deleteTable("uuid-1");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void dbSink_skipsRunMetricsWhileAppendOnlySinkReceivesAll() {
+    TableObservationsRepository repo = mock(TableObservationsRepository.class);
+    DbObservationSink dbSink = new DbObservationSink(repo);
+    List<TableObservationDto> kafkaReceived = new ArrayList<>();
+    ObservationSink kafkaSink = kafkaReceived::addAll;
+
+    CompositeObservationPublisher publisher =
+        new CompositeObservationPublisher(List.of(dbSink, kafkaSink));
+    TableObservationDto stateObs = sampleObservation();
+    TableObservationDto runObs =
+        stateObs
+            .toBuilder()
+            .metric(ObservationMetrics.RUN_METRIC_PREFIX + "est_mb_sec")
+            .value(1234.0)
+            .unit(ObservationMetrics.UNIT_MB_SEC)
+            .build();
+
+    publisher.publish(List.of(stateObs, runObs));
+
+    verify(repo).saveAll(List.<TableObservationsRow>of(stateObs.toRow()));
+    assertThat(kafkaReceived).containsExactly(stateObs, runObs);
+  }
+
+  @Test
+  void dbSink_onlyRunMetrics_skipsRepositoryWrite() {
+    TableObservationsRepository repo = mock(TableObservationsRepository.class);
+    DbObservationSink dbSink = new DbObservationSink(repo);
+    TableObservationDto runObs =
+        sampleObservation()
+            .toBuilder()
+            .metric(ObservationMetrics.RUN_METRIC_PREFIX + "wall_time_ms")
+            .value(500.0)
+            .unit(ObservationMetrics.UNIT_MS)
+            .build();
+
+    dbSink.publish(List.of(runObs));
+
+    verifyNoInteractions(repo);
   }
 }
