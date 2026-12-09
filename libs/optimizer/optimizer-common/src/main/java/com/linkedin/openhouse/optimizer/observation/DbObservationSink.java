@@ -23,8 +23,13 @@ public class DbObservationSink implements ObservationSink {
   @Transactional
   public void publish(List<TableObservationDto> observations) {
     List<TableObservationsRow> rows =
-        observations.stream().map(TableObservationDto::toRow).collect(Collectors.toList());
-    observationsRepository.saveAll(rows);
+        observations.stream()
+            .filter(o -> !ObservationMetrics.isRunMetric(o.getMetric()))
+            .map(TableObservationDto::toRow)
+            .collect(Collectors.toList());
+    if (!rows.isEmpty()) {
+      observationsRepository.saveAll(rows);
+    }
   }
 
   @Override

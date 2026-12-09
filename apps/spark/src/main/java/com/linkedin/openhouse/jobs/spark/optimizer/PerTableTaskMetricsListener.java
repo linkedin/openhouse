@@ -4,6 +4,9 @@ import com.linkedin.openhouse.common.metrics.OtelEmitter;
 import com.linkedin.openhouse.jobs.util.AppConstants;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -287,5 +290,41 @@ public class PerTableTaskMetricsListener extends SparkListener {
     long peakExecutionMemoryBytes;
     long estMbSec;
     double estGbHr;
+
+    /**
+     * Converts this per-table run snapshot into append-only {@code run.*} {@link ObservationRecord}
+     * entries for the optimizer callback (published to Kafka for per-table cost/TCO aggregation,
+     * skipped by state-table upserts).
+     */
+    public List<ObservationRecord> toObservations() {
+      List<ObservationRecord> obs = new ArrayList<>(12);
+      obs.add(GenericObservation.of("run.wall_time_ms", (double) wallTimeMs, "ms"));
+      obs.add(GenericObservation.of("run.tasks_total", (double) tasksTotal, "count"));
+      obs.add(GenericObservation.of("run.tasks_failed", (double) tasksFailed, "count"));
+      obs.add(GenericObservation.of("run.executor_run_time_ms", (double) executorRunTimeMs, "ms"));
+      obs.add(GenericObservation.of("run.executor_cpu_time_ms", (double) executorCpuTimeMs, "ms"));
+      obs.add(GenericObservation.of("run.jvm_gc_time_ms", (double) jvmGcTimeMs, "ms"));
+      obs.add(GenericObservation.of("run.est_mb_sec", (double) estMbSec, "mb_sec"));
+      if (bytesRead > 0) {
+        obs.add(GenericObservation.of("run.bytes_read", (double) bytesRead, "bytes"));
+      }
+      if (bytesWritten > 0) {
+        obs.add(GenericObservation.of("run.bytes_written", (double) bytesWritten, "bytes"));
+      }
+      if (shuffleReadBytes > 0) {
+        obs.add(
+            GenericObservation.of("run.shuffle_read_bytes", (double) shuffleReadBytes, "bytes"));
+      }
+      if (shuffleWriteBytes > 0) {
+        obs.add(
+            GenericObservation.of("run.shuffle_write_bytes", (double) shuffleWriteBytes, "bytes"));
+      }
+      if (peakExecutionMemoryBytes > 0) {
+        obs.add(
+            GenericObservation.of(
+                "run.peak_exec_mem_bytes", (double) peakExecutionMemoryBytes, "bytes"));
+      }
+      return Collections.unmodifiableList(obs);
+    }
   }
 }
