@@ -3,16 +3,21 @@ package com.linkedin.openhouse.optimizer.service;
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzeRequest;
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzerRunner;
 import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
+import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.OperationObservationDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
+import com.linkedin.openhouse.optimizer.model.TableObservationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsHistoryDto;
+import com.linkedin.openhouse.optimizer.observation.ObservationProperties;
+import com.linkedin.openhouse.optimizer.observation.ObservationPublisher;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
@@ -27,6 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -47,6 +53,9 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   private final TableStatsRepository statsRepository;
   private final TableStatsHistoryRepository statsHistoryRepository;
   private final AnalyzerRunner analyzerRunner;
+  private final ObservationProperties observationProperties;
+  private final TransactionTemplate transactionTemplate;
+  private final ObservationPublisher observationPublisher;
 
   // --- TableOperations ---
 
@@ -74,42 +83,97 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   }
 
   @Override
-  @Transactional
   public Optional<TableOperationsHistoryDto> updateOperation(
-      String operationId, HistoryStatusDto status, String failureReason) {
-    return operationsRepository
-        .findById(operationId)
-        .map(
-            row -> {
-              boolean succeeded = status == HistoryStatusDto.SUCCESS;
-              TableOperationsHistoryDto saved =
-                  TableOperationsHistoryDto.fromRow(
-                      historyRepository.save(
-                          TableOperationsHistoryDto.builder()
-                              .id(row.getId())
-                              .tableUuid(row.getTableUuid())
-                              .databaseName(row.getDatabaseName())
-                              .tableName(row.getTableName())
-                              .operationType(OperationTypeDto.fromDb(row.getOperationType()))
-                              .completedAt(Instant.now())
-                              .status(status)
-                              .failureReason(succeeded ? null : boundFailureReason(failureReason))
-                              .build()
-                              .toRow()));
-              // Write the next retry time on the operation row from this outcome, so a reported
-              // failure retries after its backoff instead of waiting out the stale-timeout.
-              analyzerRunner
-                  .nextEligibleAt(
-                      OperationTypeDto.fromDb(row.getOperationType()),
-                      Instant.now(),
-                      succeeded,
-                      row.getAttempts())
-                  .ifPresent(
-                      nextEligibleAt ->
-                          operationsRepository.save(
-                              row.toBuilder().nextEligibleAt(nextEligibleAt).build()));
-              return saved;
-            });
+      String operationId,
+      HistoryStatusDto status,
+      String failureReason,
+      List<OperationObservationDto> observations) {
+    // Commit the history entry and retry-timing update first so sink I/O (e.g. Kafka) never holds
+    // a database connection open and a rolled-back DB transaction never emits phantom observations.
+    Optional<CompletedOperation> completed =
+        transactionTemplate.execute(
+            tx ->
+                operationsRepository
+                    .findById(operationId)
+                    .map(
+                        row -> {
+                          boolean succeeded = status == HistoryStatusDto.SUCCESS;
+                          Instant completedAt = Instant.now();
+                          OperationTypeDto operationType =
+                              OperationTypeDto.fromDb(row.getOperationType());
+                          TableOperationsHistoryDto saved =
+                              TableOperationsHistoryDto.fromRow(
+                                  historyRepository.save(
+                                      TableOperationsHistoryDto.builder()
+                                          .id(row.getId())
+                                          .tableUuid(row.getTableUuid())
+                                          .databaseName(row.getDatabaseName())
+                                          .tableName(row.getTableName())
+                                          .operationType(operationType)
+                                          .completedAt(completedAt)
+                                          .status(status)
+                                          .failureReason(
+                                              succeeded ? null : boundFailureReason(failureReason))
+                                          .build()
+                                          .toRow()));
+                          // Write the next retry time on the operation row from this outcome, so a
+                          // reported failure retries after its backoff instead of waiting out the
+                          // stale-timeout.
+                          analyzerRunner
+                              .nextEligibleAt(
+                                  operationType, completedAt, succeeded, row.getAttempts())
+                              .ifPresent(
+                                  nextEligibleAt ->
+                                      operationsRepository.save(
+                                          row.toBuilder().nextEligibleAt(nextEligibleAt).build()));
+                          return new CompletedOperation(row, operationType, completedAt, saved);
+                        }));
+    if (completed == null || completed.isEmpty()) {
+      return Optional.empty();
+    }
+    CompletedOperation result = completed.get();
+    if (observations != null && !observations.isEmpty()) {
+      List<TableObservationDto> enriched =
+          observations.stream()
+              .map(
+                  obs ->
+                      TableObservationDto.builder()
+                          .cluster(observationProperties.getClusterId())
+                          .tableUuid(result.row.getTableUuid())
+                          .databaseName(result.row.getDatabaseName())
+                          .tableName(result.row.getTableName())
+                          .scope(result.operationType.name())
+                          .observedAt(
+                              obs.getObservedAt() != null
+                                  ? obs.getObservedAt()
+                                  : result.completedAt)
+                          .metric(obs.getMetric())
+                          .value(obs.getValue())
+                          .unit(obs.getUnit())
+                          .jobId(result.row.getJobId())
+                          .build())
+              .collect(Collectors.toList());
+      observationPublisher.publish(enriched);
+    }
+    return Optional.of(result.saved);
+  }
+
+  private static final class CompletedOperation {
+    final TableOperationsRow row;
+    final OperationTypeDto operationType;
+    final Instant completedAt;
+    final TableOperationsHistoryDto saved;
+
+    CompletedOperation(
+        TableOperationsRow row,
+        OperationTypeDto operationType,
+        Instant completedAt,
+        TableOperationsHistoryDto saved) {
+      this.row = row;
+      this.operationType = operationType;
+      this.completedAt = completedAt;
+      this.saved = saved;
+    }
   }
 
   /**
@@ -206,19 +270,22 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   }
 
   @Override
-  @Transactional
   public void deleteTableData(String tableUuid) {
     // Purge only the table's current state: its stats row (so the analyzer stops seeing it) and its
     // queued/active operations (so nothing is scheduled for a vanished table). Both deletes are
     // idempotent and run in one transaction. History (stats and operations) is kept for historical
     // and offline (CDC) use and ages out by TTL. No analysis is triggered: the table is gone.
-    int stats = statsRepository.deleteByTableUuid(tableUuid);
-    int operations = operationsRepository.deleteByTableUuid(tableUuid);
-    log.info(
-        "Deleted current optimizer state for tableUuid {}: stats={}, operations={}",
-        tableUuid,
-        stats,
-        operations);
+    transactionTemplate.executeWithoutResult(
+        tx -> {
+          int stats = statsRepository.deleteByTableUuid(tableUuid);
+          int operations = operationsRepository.deleteByTableUuid(tableUuid);
+          log.info(
+              "Deleted current optimizer state for tableUuid {}: stats={}, operations={}",
+              tableUuid,
+              stats,
+              operations);
+        });
+    observationPublisher.deleteTable(tableUuid);
   }
 
   @Override

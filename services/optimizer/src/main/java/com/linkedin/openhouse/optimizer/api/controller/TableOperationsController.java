@@ -1,13 +1,16 @@
 package com.linkedin.openhouse.optimizer.api.controller;
 
+import com.linkedin.openhouse.optimizer.api.spec.OperationObservation;
 import com.linkedin.openhouse.optimizer.api.spec.OperationStatus;
 import com.linkedin.openhouse.optimizer.api.spec.OperationType;
 import com.linkedin.openhouse.optimizer.api.spec.TableOperations;
 import com.linkedin.openhouse.optimizer.api.spec.TableOperationsHistory;
 import com.linkedin.openhouse.optimizer.api.spec.UpdateOperationRequest;
+import com.linkedin.openhouse.optimizer.model.OperationObservationDto;
 import com.linkedin.openhouse.optimizer.service.OptimizerDataService;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -61,8 +64,11 @@ public class TableOperationsController {
     if (request.getStatus() == null) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "status is required");
     }
+    List<OperationObservationDto> observations =
+        validateAndConvertObservations(request.getObservations());
     return service
-        .updateOperation(id, request.getStatus().toModel(), request.getFailureReason())
+        .updateOperation(
+            id, request.getStatus().toModel(), request.getFailureReason(), observations)
         .map(
             history ->
                 ResponseEntity.status(HttpStatus.CREATED)
@@ -71,6 +77,28 @@ public class TableOperationsController {
             () ->
                 new ResponseStatusException(
                     HttpStatus.NOT_FOUND, String.format("no operation with id %s", id)));
+  }
+
+  private static List<OperationObservationDto> validateAndConvertObservations(
+      List<OperationObservation> observations) {
+    if (observations == null || observations.isEmpty()) {
+      return Collections.emptyList();
+    }
+    for (OperationObservation obs : observations) {
+      if (obs == null) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "observations entries must not be null");
+      }
+      if (!StringUtils.hasText(obs.getMetric())) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "observation metric is required");
+      }
+      if (!StringUtils.hasText(obs.getUnit())) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            String.format("observation unit is required for metric %s", obs.getMetric()));
+      }
+    }
+    return observations.stream().map(OperationObservation::toModel).collect(Collectors.toList());
   }
 
   /** Fetch a single operation row by its ID, regardless of status. Returns 404 if not found. */

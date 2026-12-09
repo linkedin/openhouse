@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.service;
 
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.OperationObservationDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
@@ -8,6 +9,7 @@ import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsHistoryDto;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -40,8 +42,20 @@ public interface OptimizerDataService {
    * {@code status}, and saves it. Returns the history record, or empty if the operation does not
    * exist.
    */
+  default Optional<TableOperationsHistoryDto> updateOperation(
+      String operationId, HistoryStatusDto status, String failureReason) {
+    return updateOperation(operationId, status, failureReason, Collections.emptyList());
+  }
+
+  /**
+   * Update an operation by writing a history entry and publishing any worker-reported observations
+   * through the sink-agnostic observation publisher.
+   */
   Optional<TableOperationsHistoryDto> updateOperation(
-      String operationId, HistoryStatusDto status, String failureReason);
+      String operationId,
+      HistoryStatusDto status,
+      String failureReason,
+      List<OperationObservationDto> observations);
 
   /**
    * Return the operation row for {@code id} regardless of status, or empty if it does not exist.

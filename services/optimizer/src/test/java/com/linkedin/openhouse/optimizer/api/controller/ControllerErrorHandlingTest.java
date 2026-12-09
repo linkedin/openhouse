@@ -121,4 +121,65 @@ class ControllerErrorHandlingTest {
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.status").value("SUCCESS"));
   }
+
+  @Test
+  void updateOperation_withValidObservations_returns201() throws Exception {
+    String id = UUID.randomUUID().toString();
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(id)
+            .tableUuid(UUID.randomUUID().toString())
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(OperationType.TABLE_STATS_COLLECTION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("job-obs")
+            .build());
+    String body =
+        String.format(
+            "{\"operationId\":\"%s\",\"status\":\"SUCCESS\","
+                + "\"observations\":[{\"metric\":\"overdue_time\",\"value\":0.0,\"unit\":\"ms\"}]}",
+            id);
+    mockMvc
+        .perform(
+            post("/v1/optimizer/operations/" + id + "/update")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("SUCCESS"));
+  }
+
+  @Test
+  void updateOperation_observationMissingMetric_returns400() throws Exception {
+    String id = UUID.randomUUID().toString();
+    String body =
+        String.format(
+            "{\"operationId\":\"%s\",\"status\":\"SUCCESS\","
+                + "\"observations\":[{\"metric\":\" \",\"value\":0.0,\"unit\":\"ms\"}]}",
+            id);
+    mockMvc
+        .perform(
+            post("/v1/optimizer/operations/" + id + "/update")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void updateOperation_observationMissingUnit_returns400() throws Exception {
+    String id = UUID.randomUUID().toString();
+    String body =
+        String.format(
+            "{\"operationId\":\"%s\",\"status\":\"SUCCESS\","
+                + "\"observations\":[{\"metric\":\"overdue_time\",\"value\":0.0}]}",
+            id);
+    mockMvc
+        .perform(
+            post("/v1/optimizer/operations/" + id + "/update")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isBadRequest());
+  }
 }
