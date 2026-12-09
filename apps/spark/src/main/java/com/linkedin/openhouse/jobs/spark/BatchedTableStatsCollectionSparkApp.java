@@ -8,6 +8,7 @@ import com.linkedin.openhouse.common.stats.model.CommitEventTablePartitions;
 import com.linkedin.openhouse.common.stats.model.IcebergTableStats;
 import com.linkedin.openhouse.jobs.spark.optimizer.DueAtObservation;
 import com.linkedin.openhouse.jobs.spark.optimizer.OptimizerServiceClient;
+import com.linkedin.openhouse.jobs.spark.optimizer.PerTableTaskMetricsListener;
 import com.linkedin.openhouse.jobs.spark.state.StateManager;
 import com.linkedin.openhouse.jobs.util.AppConstants;
 import com.linkedin.openhouse.jobs.util.AppsOtelEmitter;
@@ -32,6 +33,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Option;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.spark.SparkContext;
 
 /**
  * Batched table-stats-collection Spark app. One Spark job processes a list of {@code (table,
@@ -109,6 +111,12 @@ public class BatchedTableStatsCollectionSparkApp extends BaseSparkApp {
   }
 
   private int runBatch(Operations ops, Optional<OptimizerServiceClient> client) {
+    SparkContext sc = ops.spark() != null ? ops.spark().sparkContext() : null;
+    PerTableTaskMetricsListener metricsListener =
+        sc != null ? new PerTableTaskMetricsListener(sc.getConf()) : null;
+    if (metricsListener != null) {
+      sc.addSparkListener(metricsListener);
+    }
     ExecutorService pool = Executors.newFixedThreadPool(driverParallelism);
     try {
       // Two-phase pipeline: submit every worker first (so they run concurrently), then await each.
@@ -118,13 +126,16 @@ public class BatchedTableStatsCollectionSparkApp extends BaseSparkApp {
               .map(
                   entry ->
                       new AbstractMap.SimpleImmutableEntry<>(
-                          entry, pool.submit(new TableWorker(ops, entry, client))))
+                          entry, pool.submit(new TableWorker(ops, entry, client, metricsListener))))
               .collect(Collectors.toList());
       return submissions.stream()
           .mapToInt(submission -> awaitOne(submission.getKey(), submission.getValue(), client))
           .sum();
     } finally {
       shutdownPool(pool);
+      if (metricsListener != null) {
+        sc.removeSparkListener(metricsListener);
+      }
     }
   }
 
@@ -230,16 +241,31 @@ public class BatchedTableStatsCollectionSparkApp extends BaseSparkApp {
     private final Operations ops;
     private final BatchEntry entry;
     private final Optional<OptimizerServiceClient> client;
+    private final PerTableTaskMetricsListener metricsListener;
 
-    TableWorker(Operations ops, BatchEntry entry, Optional<OptimizerServiceClient> client) {
+    TableWorker(
+        Operations ops,
+        BatchEntry entry,
+        Optional<OptimizerServiceClient> client,
+        PerTableTaskMetricsListener metricsListener) {
       this.ops = ops;
       this.entry = entry;
       this.client = client;
+      this.metricsListener = metricsListener;
     }
 
     @Override
     public Boolean call() {
       String fqtn = entry.getFqtn();
+      String groupId = entry.getOperationId().orElse(fqtn);
+      SparkContext sc = ops.spark() != null ? ops.spark().sparkContext() : null;
+      long startMs = System.currentTimeMillis();
+      if (metricsListener != null) {
+        metricsListener.startGroup(groupId);
+      }
+      if (sc != null) {
+        sc.setJobGroup(groupId, "TABLE_STATS_COLLECTION:" + fqtn, false);
+      }
       TableOperationResult result;
       try {
         log.info(
@@ -256,6 +282,22 @@ public class BatchedTableStatsCollectionSparkApp extends BaseSparkApp {
             entry.getOperationId().orElse(""),
             t);
         result = TableOperationResult.failure(t);
+      } finally {
+        if (sc != null) {
+          sc.clearJobGroup();
+        }
+      }
+      if (metricsListener != null) {
+        long wallMs = System.currentTimeMillis() - startMs;
+        PerTableTaskMetricsListener.emit(
+            otelEmitter,
+            METRICS_SCOPE,
+            UpdateOperationRequest.OperationTypeEnum.TABLE_STATS_COLLECTION.getValue(),
+            result.isSuccess() ? AppConstants.SUCCESS : AppConstants.FAIL,
+            fqtn,
+            entry.getOperationId().orElse(null),
+            entry.getTableUuid().orElse(null),
+            metricsListener.finishGroup(groupId, wallMs));
       }
       reportResult(entry, result, client);
       return result.isSuccess();

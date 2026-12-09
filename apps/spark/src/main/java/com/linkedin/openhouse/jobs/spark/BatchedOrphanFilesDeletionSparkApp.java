@@ -7,6 +7,7 @@ import com.linkedin.openhouse.jobs.exception.TableValidationException;
 import com.linkedin.openhouse.jobs.spark.optimizer.DueAtObservation;
 import com.linkedin.openhouse.jobs.spark.optimizer.DueBytesObservation;
 import com.linkedin.openhouse.jobs.spark.optimizer.OptimizerServiceClient;
+import com.linkedin.openhouse.jobs.spark.optimizer.PerTableTaskMetricsListener;
 import com.linkedin.openhouse.jobs.spark.state.StateManager;
 import com.linkedin.openhouse.jobs.util.AppConstants;
 import com.linkedin.openhouse.jobs.util.AppsOtelEmitter;
@@ -36,6 +37,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.actions.DeleteOrphanFiles;
+import org.apache.spark.SparkContext;
 
 /**
  * Batched orphan-files-deletion Spark app. One Spark job processes a list of {@code (table,
@@ -126,6 +128,12 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
   }
 
   private int runBatch(Operations ops, Optional<OptimizerServiceClient> client) {
+    SparkContext sc = ops.spark() != null ? ops.spark().sparkContext() : null;
+    PerTableTaskMetricsListener metricsListener =
+        sc != null ? new PerTableTaskMetricsListener(sc.getConf()) : null;
+    if (metricsListener != null) {
+      sc.addSparkListener(metricsListener);
+    }
     ExecutorService pool = Executors.newFixedThreadPool(driverParallelism);
     try {
       // Two-phase pipeline: submit every worker first (so they run concurrently), then await each.
@@ -135,13 +143,16 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
               .map(
                   entry ->
                       new AbstractMap.SimpleImmutableEntry<>(
-                          entry, pool.submit(new TableWorker(ops, entry, client))))
+                          entry, pool.submit(new TableWorker(ops, entry, client, metricsListener))))
               .collect(Collectors.toList());
       return submissions.stream()
           .mapToInt(submission -> awaitOne(submission.getKey(), submission.getValue(), client))
           .sum();
     } finally {
       shutdownPool(pool);
+      if (metricsListener != null) {
+        sc.removeSparkListener(metricsListener);
+      }
     }
   }
 
@@ -251,16 +262,31 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
     private final Operations ops;
     private final BatchEntry entry;
     private final Optional<OptimizerServiceClient> client;
+    private final PerTableTaskMetricsListener metricsListener;
 
-    TableWorker(Operations ops, BatchEntry entry, Optional<OptimizerServiceClient> client) {
+    TableWorker(
+        Operations ops,
+        BatchEntry entry,
+        Optional<OptimizerServiceClient> client,
+        PerTableTaskMetricsListener metricsListener) {
       this.ops = ops;
       this.entry = entry;
       this.client = client;
+      this.metricsListener = metricsListener;
     }
 
     @Override
     public Boolean call() {
       String fqtn = entry.getFqtn();
+      String groupId = entry.getOperationId().orElse(fqtn);
+      SparkContext sc = ops.spark() != null ? ops.spark().sparkContext() : null;
+      long startMs = System.currentTimeMillis();
+      if (metricsListener != null) {
+        metricsListener.startGroup(groupId);
+      }
+      if (sc != null) {
+        sc.setJobGroup(groupId, "ORPHAN_FILES_DELETION:" + fqtn, false);
+      }
       TableOperationResult result;
       try {
         log.info("OFD start: fqtn={} operationId={}", fqtn, entry.getOperationId().orElse(""));
@@ -291,6 +317,22 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
       } catch (Throwable t) {
         log.error("OFD failed: fqtn={} operationId={}", fqtn, entry.getOperationId().orElse(""), t);
         result = TableOperationResult.failure(t);
+      } finally {
+        if (sc != null) {
+          sc.clearJobGroup();
+        }
+      }
+      if (metricsListener != null) {
+        long wallMs = System.currentTimeMillis() - startMs;
+        PerTableTaskMetricsListener.emit(
+            otelEmitter,
+            METRICS_SCOPE,
+            UpdateOperationRequest.OperationTypeEnum.ORPHAN_FILES_DELETION.getValue(),
+            result.isSuccess() ? AppConstants.SUCCESS : AppConstants.FAIL,
+            fqtn,
+            entry.getOperationId().orElse(null),
+            entry.getTableUuid().orElse(null),
+            metricsListener.finishGroup(groupId, wallMs));
       }
       reportResult(entry, result, client);
       return result.isSuccess();
