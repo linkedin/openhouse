@@ -2,8 +2,8 @@ package com.linkedin.openhouse.tables.controller;
 
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
-import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
+import com.linkedin.openhouse.tables.api.spec.v0.request.ConditionalLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
@@ -434,8 +434,8 @@ public class TablesController {
   @Operation(
       summary = "Create a lock on the expected table generation",
       description =
-          "Requires the observed UUID and table creation time; stale metadata returns 409. "
-              + "Never fall back to /lock.",
+          "A UUID or creation-time mismatch returns 409; snapshots may have advanced. "
+              + "Replicated primaries cannot be conditionally locked. Never fall back to /lock.",
       tags = {"Table"})
   @ApiResponses(
       value = {
@@ -452,11 +452,7 @@ public class TablesController {
   public ResponseEntity<Void> createConditionalLock(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId,
-      @RequestBody CreateUpdateLockRequestBody request) {
-    if (request.getExpectedTableUUID() == null || request.getExpectedCreationTime() == null) {
-      throw new RequestValidationFailureException(
-          "Conditional lock requires expectedTableUUID and expectedCreationTime");
-    }
+      @RequestBody ConditionalLockRequestBody request) {
     return createLock(databaseId, tableId, request);
   }
 

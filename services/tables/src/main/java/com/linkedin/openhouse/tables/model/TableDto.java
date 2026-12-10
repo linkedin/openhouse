@@ -83,6 +83,8 @@ public class TableDto {
 
   private boolean replaceCommit;
 
+  private transient boolean conditionalLock;
+
   /**
    * Bundling eligible string type field into a map as {@link org.mapstruct.Mapper} doesn't provide
    * easy interface to achieve so.

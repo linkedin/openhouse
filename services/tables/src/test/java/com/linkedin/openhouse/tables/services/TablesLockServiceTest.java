@@ -8,6 +8,7 @@ import com.linkedin.openhouse.common.exception.EntityConcurrentModificationExcep
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
+import com.linkedin.openhouse.tables.api.spec.v0.request.ConditionalLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockState;
@@ -82,6 +83,7 @@ class TablesLockServiceTest {
     TableDto saved = savedTable();
     assertEquals(LockReason.SYSTEM_ONLY, saved.getPolicies().getLockState().getReason());
     assertEquals("metadata-v1", saved.getTableVersion());
+    assertFalse(saved.isConditionalLock());
     verify(service.authorizationUtils).checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
     verifyNoMoreInteractions(service.authorizationUtils);
   }
@@ -92,6 +94,7 @@ class TablesLockServiceTest {
     TableDto saved = savedTable();
     assertEquals("metadata-v1", saved.getTableVersion());
     assertEquals("original-uuid", saved.getTableUUID());
+    assertTrue(saved.isConditionalLock());
     assertEquals(LockReason.SYSTEM_ONLY, saved.getPolicies().getLockState().getReason());
     verify(service.authorizationUtils).checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
   }
@@ -106,20 +109,21 @@ class TablesLockServiceTest {
     verify(service.openHouseInternalRepository, never()).save(any());
   }
 
-  @Test
-  void conditionalLockChecksAuthorizationBeforeIdentity() {
+  @ParameterizedTest
+  @CsvSource({"replacement,124", ","})
+  void conditionalLockChecksAuthorizationBeforeIdentity(String uuid, Long created) {
     withLock(systemOnlyLock());
     doThrow(new AccessDeniedException("denied"))
         .when(service.authorizationUtils)
         .checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
     assertThrows(
         AccessDeniedException.class,
-        () -> service.createLock("db", "table", conditionalRequest("replacement", 124L), OWNER));
+        () -> service.createLock("db", "table", conditionalRequest(uuid, created), OWNER));
     verify(service.openHouseInternalRepository, never()).save(any());
   }
 
   @ParameterizedTest
-  @CsvSource({",123", "' ',123", "original-uuid,", "original-uuid,0"})
+  @CsvSource({",", ",123", "' ',123", "original-uuid,", "original-uuid,0"})
   void incompleteLockPreconditionsCannotBecomeAnUnconditionalLock(String uuid, Long created) {
     assertThrows(
         RequestValidationFailureException.class,
@@ -265,8 +269,8 @@ class TablesLockServiceTest {
         .build();
   }
 
-  private CreateUpdateLockRequestBody conditionalRequest(String uuid, Long creationTime) {
-    return CreateUpdateLockRequestBody.builder()
+  private ConditionalLockRequestBody conditionalRequest(String uuid, Long creationTime) {
+    return ConditionalLockRequestBody.builder()
         .locked(true)
         .reason(LockReason.SYSTEM_ONLY)
         .expectedTableUUID(uuid)

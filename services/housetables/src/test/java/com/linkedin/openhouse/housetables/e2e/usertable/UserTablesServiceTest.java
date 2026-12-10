@@ -1466,13 +1466,15 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     assertThat(after.getMetadataLocation()).isEqualTo(before.getMetadataLocation());
   }
 
-  @Test
-  public void testStaleUpdateCannotOverwriteRecreatedTableWithReusedRowVersion() {
+  @ParameterizedTest
+  @ValueSource(strings = {"v0_Metadata.json", "v0_métadata.json"})
+  public void testStaleUpdateCannotOverwriteRecreatedTableWithReusedRowVersion(String filename) {
     String tableId = "recreated_lock_target";
     seedTypedRow(ENTITY_TYPE_DB, tableId, EntityType.TABLE);
     UserTableRow original = findRow(ENTITY_TYPE_DB, tableId);
     userTablesService.deleteUserTable(ENTITY_TYPE_DB, tableId, false);
-    String replacementLocation = "/openhouse/replacement/v0_metadata.json";
+    String replacementLocation =
+        original.getMetadataLocation().replace("v0_metadata.json", filename);
     userTablesService.putUserTable(
         UserTable.builder()
             .databaseId(ENTITY_TYPE_DB)

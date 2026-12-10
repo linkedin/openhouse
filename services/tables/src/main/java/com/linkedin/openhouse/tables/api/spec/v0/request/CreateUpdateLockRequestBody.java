@@ -11,8 +11,9 @@ import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
-@Builder
+@SuperBuilder
 @EqualsAndHashCode
 @Getter
 @AllArgsConstructor(access = AccessLevel.PROTECTED)
@@ -43,18 +44,6 @@ public class CreateUpdateLockRequestBody {
       description = "lock expiration time for a table is `n` days from creationTime",
       example = "3")
   int expirationInDays = 0;
-
-  @Schema(
-      description =
-          "Expected table UUID; required with expectedCreationTime for /lock/conditional.",
-      nullable = true)
-  String expectedTableUUID;
-
-  @Schema(
-      description =
-          "Expected table creation time (UTC ms), not lock time; required for /lock/conditional.",
-      nullable = true)
-  Long expectedCreationTime;
 
   public LockReason getReason() {
     return reason == null && locked ? LockReason.LEGACY : reason;

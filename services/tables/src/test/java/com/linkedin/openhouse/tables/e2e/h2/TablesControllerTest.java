@@ -26,6 +26,7 @@ import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.HouseTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.repository.HouseTableRepository;
+import com.linkedin.openhouse.tables.api.spec.v0.request.ConditionalLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.ClusteringColumn;
@@ -41,11 +42,14 @@ import com.linkedin.openhouse.tables.api.spec.v0.request.components.TimePartitio
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetAllTablesResponseBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetTableResponseBody;
 import com.linkedin.openhouse.tables.audit.model.TableAuditEvent;
+import com.linkedin.openhouse.tables.authorization.AuthorizationHandler;
+import com.linkedin.openhouse.tables.authorization.Privileges;
 import com.linkedin.openhouse.tables.common.TableType;
 import com.linkedin.openhouse.tables.config.TblPropsToggleRegistryBaseImpl;
 import com.linkedin.openhouse.tables.mock.properties.AuthorizationPropertiesInitializer;
 import com.linkedin.openhouse.tables.model.ServiceAuditModelConstants;
 import com.linkedin.openhouse.tables.model.TableAuditModelConstants;
+import com.linkedin.openhouse.tables.model.TableDto;
 import com.linkedin.openhouse.tables.model.TableModelConstants;
 import com.linkedin.openhouse.tables.repository.OpenHouseInternalRepository;
 import com.linkedin.openhouse.tables.toggle.model.TableToggleStatus;
@@ -80,6 +84,7 @@ import org.mockito.internal.matchers.apachecommons.ReflectionEquals;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -106,6 +111,8 @@ public class TablesControllerTest {
   @Autowired Catalog catalog;
 
   @Autowired MockMvc mvc;
+
+  @SpyBean AuthorizationHandler authorizationHandler;
 
   @Autowired StorageManager storageManager;
 
@@ -1468,6 +1475,27 @@ public class TablesControllerTest {
     Assertions.assertEquals(
         propertiesFromResult.get("openhouse.tableUUID"), responseBody.getTableUUID());
     Assertions.assertEquals(propertiesFromResult.get("openhouse.isTableReplicated"), "true");
+    Number creationTime =
+        JsonPath.read(mvcResult.getResponse().getContentAsString(), "$.creationTime");
+    String lockPath = mvcResult.getRequest().getRequestURI() + "/lock";
+    mvc.perform(
+            MockMvcRequestBuilders.post(lockPath + "/conditional")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    ConditionalLockRequestBody.builder()
+                        .locked(true)
+                        .expectedTableUUID(responseBody.getTableUUID())
+                        .expectedCreationTime(creationTime.longValue())
+                        .build()
+                        .toJson()))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.message", containsString("replication")));
+    mvc.perform(
+            MockMvcRequestBuilders.post(lockPath)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"locked\":true}"))
+        .andExpect(status().isCreated());
+    RequestAndValidateHelper.deleteLockOnTableAndValidate(mvc, GET_TABLE_RESPONSE_BODY);
     RequestAndValidateHelper.deleteTableAndValidateResponse(mvc, GET_TABLE_RESPONSE_BODY);
   }
 
@@ -1803,6 +1831,16 @@ public class TablesControllerTest {
             + creationTime.longValue()
             + "}";
     try {
+      Mockito.doReturn(false)
+          .doCallRealMethod()
+          .when(authorizationHandler)
+          .checkAccessDecision(
+              Mockito.any(), Mockito.any(TableDto.class), Mockito.eq(Privileges.LOCK_ADMIN));
+      mvc.perform(
+              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"locked\":true}"))
+          .andExpect(status().isForbidden());
       mvc.perform(
               MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
                   .contentType(MediaType.APPLICATION_JSON)
@@ -1837,6 +1875,12 @@ public class TablesControllerTest {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.tableUUID").value(uuid))
           .andExpect(jsonPath("$.policies.lockState.reason").value("SYSTEM_ONLY"));
+      mvc.perform(
+              MockMvcRequestBuilders.post(tablePath + "/lock")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      "{\"locked\":true,\"reason\":\"SYSTEM_ONLY\",\"expectedCreationTime\":\"ignored\"}"))
+          .andExpect(status().isCreated());
     } finally {
       RequestAndValidateHelper.deleteTableAndValidateResponse(mvc, GET_TABLE_RESPONSE_BODY);
     }

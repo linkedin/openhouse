@@ -451,7 +451,8 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
       properties.put(getCanonicalFieldName("tableLocation"), newMetadataLocation);
 
       String currentTsString = String.valueOf(Instant.now(Clock.systemUTC()).toEpochMilli());
-      if (isReplicatedTableCreate(properties)) {
+      boolean replicatedCreate = isReplicatedTableCreate(properties);
+      if (replicatedCreate) {
         currentTsString =
             metadata.properties().getOrDefault(CatalogConstants.LAST_UPDATED_MS, currentTsString);
       }
@@ -484,6 +485,7 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
         metadataToCommit = metadataToCommit.replaceSortOrder(sortOrder);
       }
 
+      TableMetadata.Builder builder = TableMetadata.buildFrom(metadataToCommit);
       if (serializedSnapshotsToPut != null) {
         List<Snapshot> snapshotsToPut =
             SnapshotsUtil.parseSnapshots(fileIO, serializedSnapshotsToPut);
@@ -491,8 +493,6 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
             serializedSnapshotRefs == null
                 ? new HashMap<>()
                 : SnapshotsUtil.parseSnapshotRefs(serializedSnapshotRefs);
-
-        TableMetadata.Builder builder = TableMetadata.buildFrom(metadataToCommit);
 
         // 1. Identify which snapshots are new vs existing
         Set<Long> existingSnapshotIds =
@@ -522,11 +522,11 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
             .forEach(builder::removeRef);
 
         snapshotRefs.forEach(builder::setRef);
-
-        metadataToCommit = builder.build();
       }
 
-      final TableMetadata updatedMtDataRef = metadataToCommit;
+      // Set the file identity on the same builder: rebuilding after the write resets the timestamp.
+      final TableMetadata updatedMtDataRef =
+          builder.withMetadataLocation(newMetadataLocation).discardChanges().build();
       Tracer tracer = GlobalOpenTelemetry.getTracer("openhouse-tables");
       Span writeSpan = tracer.spanBuilder("IcebergTableOps.writeMetadata").startSpan();
       long metadataUpdateStartTime = System.currentTimeMillis();
@@ -537,13 +537,12 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
                     updatedMtDataRef, io().newOutputFile(newMetadataLocation)),
             InternalCatalogMetricsConstant.METADATA_UPDATE_LATENCY,
             getCatalogMetricTags());
-        // Persisted metadata must retain its file location for stale-base checks.
-        tableMetadataCache.seed(
-            newMetadataLocation,
-            TableMetadata.buildFrom(updatedMtDataRef)
-                .withMetadataLocation(newMetadataLocation)
-                .discardChanges()
-                .build());
+        // Finish a replica's timestamp rewrite before publishing or refreshing its file location.
+        boolean rewritten =
+            replicatedCreate && updateMetadataFieldForTable(metadata, newMetadataLocation);
+        if (!rewritten) {
+          tableMetadataCache.seed(newMetadataLocation, updatedMtDataRef);
+        }
         log.info(
             "updateMetadata to location {} succeeded, took {} ms",
             newMetadataLocation,
@@ -597,9 +596,6 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
          */
         refreshMetadata(newMetadataLocation);
       }
-      if (isReplicatedTableCreate(properties)) {
-        updateMetadataFieldForTable(metadata, newMetadataLocation);
-      }
       // The committed metadata now carries any snapshots the client pushed. A plain update that
       // produced a new snapshot is a data commit; leave a rename/create as classified above.
       if (commitType == CommitType.METADATA_UPDATE && producedNewSnapshot(base, updatedMtDataRef)) {
@@ -608,18 +604,7 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
       committedMetadata = Optional.of(updatedMtDataRef);
       commitStatus = CommitStatus.SUCCESS;
     } catch (IOException ioe) {
-      commitStatus = checkCommitStatus(newMetadataLocation, metadata);
-      // clean up the HTS entry
-      try {
-        houseTableRepository.delete(houseTable);
-      } catch (HouseTableCallerException
-          | HouseTableNotFoundException
-          | HouseTableConcurrentUpdateException e) {
-        log.warn(
-            "Failed to delete house table during IOException cleanup for table: {}",
-            tableIdentifier,
-            e);
-      }
+      // The replica rewrite failed before the metadata location was published.
       throw new CommitFailedException(ioe);
     } catch (InvalidIcebergSnapshotException | IllegalArgumentException e) {
       throw new BadRequestException(e, e.getMessage());
@@ -691,6 +676,7 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
     try {
       abortIfWriterBaseDivergedFromCatalog(base, metadata);
       Map<String, String> properties = new HashMap<>(metadata.properties());
+      properties.remove(CatalogConstants.CONDITIONAL_LOCK_KEY);
       restoreOverriddenProperties(properties);
       enforcePropertyRules(base, properties);
       if (preCommitCheckRunner != null) {
@@ -912,12 +898,16 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   }
 
   /**
-   * Rejects stale declared bases, including silent transaction rebases. Commits without a declared
-   * base are unchanged. Run before failIfRetryUpdate removes {@code COMMIT_KEY}.
+   * Rejects silent rebases for snapshot writes and conditional locks before failIfRetryUpdate
+   * removes {@code COMMIT_KEY}.
    */
   private void abortIfWriterBaseDivergedFromCatalog(TableMetadata base, TableMetadata metadata) {
     if (base == null || base.metadataFileLocation() == null) {
       // Initial creation has no persisted base.
+      return;
+    }
+    if (!metadata.properties().containsKey(CatalogConstants.SNAPSHOTS_JSON_KEY)
+        && !metadata.properties().containsKey(CatalogConstants.CONDITIONAL_LOCK_KEY)) {
       return;
     }
     String actualBase = base.metadataFileLocation();
@@ -1102,12 +1092,9 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   }
 
   /**
-   * Updates metadata field for staged tables by extracting updateTimeStamp from metadata.properties
-   * and updating the metadata file. Should be used only for replicated table.
-   *
-   * @param metadata The table metadata containing properties
+   * Restores the source timestamp for a replicated create. Returns true if the file was rewritten.
    */
-  private void updateMetadataFieldForTable(TableMetadata metadata, String tableLocation)
+  private boolean updateMetadataFieldForTable(TableMetadata metadata, String tableLocation)
       throws IOException {
     String updateTimeStamp = metadata.properties().get(CatalogConstants.LAST_UPDATED_MS);
     if (updateTimeStamp != null) {
@@ -1121,9 +1108,11 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
         if (tableLocation != null) {
           MetadataUpdateUtils.updateMetadataField(
               fs, tableLocation, CatalogConstants.LAST_UPDATED_MS, Long.valueOf(updateTimeStamp));
+          return true;
         }
       }
     }
+    return false;
   }
 
   /**

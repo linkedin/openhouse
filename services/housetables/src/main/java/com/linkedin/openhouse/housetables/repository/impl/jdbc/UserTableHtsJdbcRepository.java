@@ -39,7 +39,10 @@ public interface UserTableHtsJdbcRepository
   Optional<UserTableRow> findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
       String databaseId, String tableId);
 
-  /** Numeric versions can repeat after recreation; the metadata pointer also binds the update. */
+  /**
+   * Versions can repeat after recreation. REPLACE matches literally on MySQL and H2; equal lengths
+   * ensure it consumes the entire pointer.
+   */
   @Transactional
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query(
@@ -50,7 +53,9 @@ public interface UserTableHtsJdbcRepository
           + "u.creationTime = :#{#row.creationTime}, "
           + "u.entityType = :#{#row.entityType} "
           + "WHERE u.databaseId = :#{#row.databaseId} AND u.tableId = :#{#row.tableId} "
-          + "AND u.version = :#{#row.version} AND u.metadataLocation = :expectedMetadataLocation")
+          + "AND u.version = :#{#row.version} "
+          + "AND length(u.metadataLocation) = length(:expectedMetadataLocation) "
+          + "AND length(replace(u.metadataLocation, :expectedMetadataLocation, '')) = 0")
   int updateIfUnchanged(
       @Param("row") UserTableRow row,
       @Param("expectedMetadataLocation") String expectedMetadataLocation);

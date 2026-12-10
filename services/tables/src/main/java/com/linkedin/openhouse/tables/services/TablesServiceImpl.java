@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.services;
 
 import static com.linkedin.openhouse.common.utils.PageableUtil.createPageable;
+import static com.linkedin.openhouse.internal.catalog.CatalogConstants.OPENHOUSE_IS_TABLE_REPLICATED_KEY;
 
 import com.linkedin.openhouse.common.api.spec.TableUri;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
@@ -12,6 +13,7 @@ import com.linkedin.openhouse.common.exception.RequestValidationFailureException
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
+import com.linkedin.openhouse.tables.api.spec.v0.request.ConditionalLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
@@ -386,7 +388,10 @@ public class TablesServiceImpl implements TablesService {
     checkReplicaTable(tableDto);
     authorizationUtils.checkLockTablePrivilege(
         tableDto, tableCreatorUpdater, Privileges.LOCK_ADMIN);
-    checkLockPreconditions(tableDto, createUpdateLockRequestBody);
+    boolean conditional = createUpdateLockRequestBody instanceof ConditionalLockRequestBody;
+    if (conditional) {
+      checkLockPreconditions(tableDto, (ConditionalLockRequestBody) createUpdateLockRequestBody);
+    }
     // lock state from incoming request
     LockState lockState =
         LockState.builder()
@@ -420,24 +425,28 @@ public class TablesServiceImpl implements TablesService {
           tableDto
               .toBuilder()
               .policies(policiesToSave)
+              .conditionalLock(conditional)
               .tableVersion(tableDto.getTableLocation())
               .build();
       saveTableDto(tableDtoToSave, Optional.of(tableDto));
     }
   }
 
-  private static void checkLockPreconditions(TableDto table, CreateUpdateLockRequestBody request) {
+  private static void checkLockPreconditions(TableDto table, ConditionalLockRequestBody request) {
     String expectedUUID = request.getExpectedTableUUID();
     Long expectedCreationTime = request.getExpectedCreationTime();
-    if (expectedUUID == null && expectedCreationTime == null) {
-      return;
-    }
     if (expectedUUID == null
         || expectedUUID.trim().isEmpty()
         || expectedCreationTime == null
         || expectedCreationTime <= 0) {
       throw new RequestValidationFailureException(
           "Lock preconditions require a non-empty expectedTableUUID and positive expectedCreationTime");
+    }
+    if (table.getTableProperties() != null
+        && Boolean.parseBoolean(
+            table.getTableProperties().get(OPENHOUSE_IS_TABLE_REPLICATED_KEY))) {
+      throw lockConflict(
+          table, "was created by replication and may reuse a previous table's identity.");
     }
     if (!expectedUUID.equals(table.getTableUUID())
         || expectedCreationTime.longValue() != table.getCreationTime()) {

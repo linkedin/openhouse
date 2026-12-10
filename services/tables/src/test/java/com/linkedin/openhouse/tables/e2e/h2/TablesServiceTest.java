@@ -18,6 +18,7 @@ import com.linkedin.openhouse.internal.catalog.CatalogConstants;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
+import com.linkedin.openhouse.tables.api.spec.v0.request.ConditionalLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
@@ -44,6 +45,8 @@ import org.apache.iceberg.types.Types;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -836,8 +839,9 @@ public class TablesServiceTest {
                 tableDtoCopy.getDatabaseId(), TABLE_DTO.getTableId(), TEST_USER));
   }
 
-  @Test
-  public void conditionalLockCannotMutateReplacementAfterIdentityCheck() {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void conditionalLockConflictsIfCheckedTableIsDropped(boolean recreate) {
     TableDto original = verifyPutTableRequest(TABLE_DTO, null, true);
     OpenHouseInternalRepository repository =
         AopTestUtils.getUltimateTargetObject(openHouseInternalRepository);
@@ -847,7 +851,9 @@ public class TablesServiceTest {
               if (replaceBeforeSave.getAndSet(false)) {
                 tablesService.deleteTable(
                     original.getDatabaseId(), original.getTableId(), TEST_USER);
-                verifyPutTableRequest(TABLE_DTO, null, true);
+                if (recreate) {
+                  verifyPutTableRequest(TABLE_DTO, null, true);
+                }
               }
               return invocation.callRealMethod();
             })
@@ -860,21 +866,28 @@ public class TablesServiceTest {
               tablesService.createLock(
                   original.getDatabaseId(),
                   original.getTableId(),
-                  CreateUpdateLockRequestBody.builder()
+                  ConditionalLockRequestBody.builder()
                       .locked(true)
                       .reason(LockReason.SYSTEM_ONLY)
                       .expectedTableUUID(original.getTableUUID())
                       .expectedCreationTime(original.getCreationTime())
                       .build(),
                   TEST_USER));
-      TableDto replacement =
-          tablesService.getTable(original.getDatabaseId(), original.getTableId(), TEST_USER);
       Assertions.assertFalse(replaceBeforeSave.get());
-      Assertions.assertNotEquals(original.getTableUUID(), replacement.getTableUUID());
-      Assertions.assertNull(replacement.getPolicies().getLockState());
+      if (recreate) {
+        TableDto replacement =
+            tablesService.getTable(original.getDatabaseId(), original.getTableId(), TEST_USER);
+        Assertions.assertNotEquals(original.getTableUUID(), replacement.getTableUUID());
+        Assertions.assertNull(replacement.getPolicies().getLockState());
+      } else {
+        Assertions.assertFalse(
+            tablesService.tableExists(original.getDatabaseId(), original.getTableId()));
+      }
     } finally {
       Mockito.doCallRealMethod().when(repository).save(Mockito.any(TableDto.class));
-      tablesService.deleteTable(original.getDatabaseId(), original.getTableId(), TEST_USER);
+      if (tablesService.tableExists(original.getDatabaseId(), original.getTableId())) {
+        tablesService.deleteTable(original.getDatabaseId(), original.getTableId(), TEST_USER);
+      }
     }
   }
 
