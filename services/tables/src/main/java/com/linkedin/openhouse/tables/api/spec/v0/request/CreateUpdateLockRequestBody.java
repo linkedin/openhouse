@@ -46,7 +46,11 @@ public class CreateUpdateLockRequestBody {
       example = "3")
   int expirationInDays = 0;
 
-  @Schema(description = "If supplied, the table must have this UUID.", nullable = true)
+  @Schema(
+      description =
+          "If supplied, the table must have this UUID. A recreated table can reuse a UUID; "
+              + "send expectedCreationTime as well to check both.",
+      nullable = true)
   private String expectedTableUUID;
 
   @Schema(

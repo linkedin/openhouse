@@ -402,7 +402,8 @@ public class TablesController {
       summary = "Create lock on Table",
       description =
           "Looks up the table by name. When expectedTableUUID or expectedCreationTime is supplied, "
-              + "every supplied value must match. Replicated primaries cannot be conditionally locked.",
+              + "every supplied value must match. Replicated primaries cannot be conditionally locked. "
+              + "Older servers ignore these fields; upgrade all serving instances before relying on them.",
       tags = {"Table"})
   @ApiResponses(
       value = {

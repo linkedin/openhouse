@@ -96,6 +96,10 @@ public class UserTablesServiceImpl implements UserTablesService {
 
   @Override
   public Pair<UserTableDto, Boolean> putUserView(UserTable userView) {
+    if (userView.getExpectedMetadataLocation() != null) {
+      throw new RequestValidationFailureException(
+          "expectedMetadataLocation is only supported for table updates");
+    }
     return persistTypedEntity(userView, EntityType.VIEW);
   }
 
