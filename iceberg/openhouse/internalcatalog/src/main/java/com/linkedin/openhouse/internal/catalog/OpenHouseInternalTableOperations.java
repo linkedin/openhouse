@@ -467,6 +467,8 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
       if (properties.containsKey(CatalogConstants.INTERMEDIATE_SCHEMAS_KEY)) {
         properties.remove(CatalogConstants.INTERMEDIATE_SCHEMAS_KEY);
       }
+      properties.remove(CatalogConstants.REPLICA_SCHEMAS_KEY);
+      properties.remove(CatalogConstants.REPLICA_CURRENT_SCHEMA_ID_KEY);
 
       String serializedSnapshotsToPut = properties.remove(CatalogConstants.SNAPSHOTS_JSON_KEY);
       String serializedSnapshotRefs = properties.remove(CatalogConstants.SNAPSHOTS_REFS_KEY);
@@ -997,13 +999,27 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   /**
    * Process all schema-related operations including client schema (for new tables), evolved schema
    * (for updates), and intermediate schemas (for replication scenarios). This consolidates all
-   * schema handling logic into a single method.
+   * schema handling logic into a single method. A replica commit's schemas are added at their
+   * source schema-ids instead; see {@link ReplicaSchemaHistory}.
    *
    * @param base The base table metadata (null for new tables)
    * @param metadata The current table metadata
    * @return Updated table metadata with all schema changes applied
    */
   private TableMetadata processSchemas(TableMetadata base, TableMetadata metadata) {
+    String replicaCurrentSchemaId =
+        metadata.properties().get(CatalogConstants.REPLICA_CURRENT_SCHEMA_ID_KEY);
+    if (base != null && replicaCurrentSchemaId != null) {
+      List<Schema> replicaSchemas =
+          getSchemaListFromProps(metadata, CatalogConstants.REPLICA_SCHEMAS_KEY).stream()
+              .map(SchemaParser::fromJson)
+              .collect(Collectors.toList());
+      return ReplicaSchemaHistory.apply(
+          tableIdentifier.toString(),
+          metadata,
+          replicaSchemas,
+          Integer.parseInt(replicaCurrentSchemaId));
+    }
     boolean isNewTable = (base == null);
     String finalSchemaUpdate =
         isNewTable && metadata.properties().get(CatalogConstants.CLIENT_TABLE_SCHEMA) != null
@@ -1156,14 +1172,17 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   }
 
   private List<String> getIntermediateSchemasFromProps(TableMetadata metadata) {
-    String serializedNewIntermediateSchemas =
-        metadata.properties().get(CatalogConstants.INTERMEDIATE_SCHEMAS_KEY);
-    if (serializedNewIntermediateSchemas == null) {
+    return getSchemaListFromProps(metadata, CatalogConstants.INTERMEDIATE_SCHEMAS_KEY);
+  }
+
+  private static List<String> getSchemaListFromProps(TableMetadata metadata, String key) {
+    String serializedSchemas = metadata.properties().get(key);
+    if (serializedSchemas == null) {
       return new ArrayList<>();
     }
     return new GsonBuilder()
         .create()
-        .fromJson(serializedNewIntermediateSchemas, new TypeToken<List<String>>() {}.getType());
+        .fromJson(serializedSchemas, new TypeToken<List<String>>() {}.getType());
   }
 
   private TableMetadata loadTableMetadataWithCache(String metadataLocation) {
