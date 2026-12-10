@@ -46,6 +46,12 @@ public class UserTable {
   private String tableVersion;
 
   @Schema(
+      description =
+          "For a conditional update, send the observed metadata location instead of tableVersion.")
+  @JsonProperty(value = "expectedMetadataLocation", access = JsonProperty.Access.WRITE_ONLY)
+  private String expectedMetadataLocation;
+
+  @Schema(
       description = "Full URI for the file manifesting the newest version of a user table.",
       example = "")
   @JsonProperty(value = "metadataLocation")

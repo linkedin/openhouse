@@ -8,7 +8,6 @@ import com.linkedin.openhouse.common.exception.EntityConcurrentModificationExcep
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
-import com.linkedin.openhouse.tables.api.spec.v0.request.ConditionalLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockState;
@@ -88,9 +87,10 @@ class TablesLockServiceTest {
     verifyNoMoreInteractions(service.authorizationUtils);
   }
 
-  @Test
-  void conditionalLockUsesTheCheckedMetadataVersion() {
-    service.createLock("db", "table", conditionalRequest("original-uuid", 123L), OWNER);
+  @ParameterizedTest
+  @CsvSource({"original-uuid,", ",123", "original-uuid,123"})
+  void conditionalLockUsesTheCheckedMetadataVersion(String uuid, Long created) {
+    service.createLock("db", "table", conditionalRequest(uuid, created), OWNER);
     TableDto saved = savedTable();
     assertEquals("metadata-v1", saved.getTableVersion());
     assertEquals("original-uuid", saved.getTableUUID());
@@ -100,8 +100,8 @@ class TablesLockServiceTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"replacement-uuid,123", "original-uuid,124"})
-  void conditionalLockRejectsChangedIdentityBeforeIdempotentSuccess(String uuid, long created) {
+  @CsvSource({"replacement-uuid,123", "original-uuid,124", "replacement-uuid,", ",124"})
+  void conditionalLockRejectsChangedIdentityBeforeIdempotentSuccess(String uuid, Long created) {
     withLock(systemOnlyLock());
     assertThrows(
         EntityConcurrentModificationException.class,
@@ -110,7 +110,7 @@ class TablesLockServiceTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"replacement,124", ","})
+  @CsvSource({"replacement,124", "' ',0"})
   void conditionalLockChecksAuthorizationBeforeIdentity(String uuid, Long created) {
     withLock(systemOnlyLock());
     doThrow(new AccessDeniedException("denied"))
@@ -123,8 +123,8 @@ class TablesLockServiceTest {
   }
 
   @ParameterizedTest
-  @CsvSource({",", ",123", "' ',123", "original-uuid,", "original-uuid,0"})
-  void incompleteLockPreconditionsCannotBecomeAnUnconditionalLock(String uuid, Long created) {
+  @CsvSource({"' ',", ",0", "original-uuid,-1"})
+  void invalidLockPreconditionsCannotBecomeAnUnconditionalLock(String uuid, Long created) {
     assertThrows(
         RequestValidationFailureException.class,
         () -> service.createLock("db", "table", conditionalRequest(uuid, created), OWNER));
@@ -269,8 +269,8 @@ class TablesLockServiceTest {
         .build();
   }
 
-  private ConditionalLockRequestBody conditionalRequest(String uuid, Long creationTime) {
-    return ConditionalLockRequestBody.builder()
+  private CreateUpdateLockRequestBody conditionalRequest(String uuid, Long creationTime) {
+    return CreateUpdateLockRequestBody.builder()
         .locked(true)
         .reason(LockReason.SYSTEM_ONLY)
         .expectedTableUUID(uuid)

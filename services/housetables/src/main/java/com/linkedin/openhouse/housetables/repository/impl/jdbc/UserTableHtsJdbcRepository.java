@@ -39,27 +39,6 @@ public interface UserTableHtsJdbcRepository
   Optional<UserTableRow> findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
       String databaseId, String tableId);
 
-  /**
-   * Versions can repeat after recreation. REPLACE matches literally on MySQL and H2; equal lengths
-   * ensure it consumes the entire pointer.
-   */
-  @Transactional
-  @Modifying(flushAutomatically = true, clearAutomatically = true)
-  @Query(
-      "UPDATE UserTableRow u SET "
-          + "u.version = u.version + 1, "
-          + "u.metadataLocation = :#{#row.metadataLocation}, "
-          + "u.storageType = :#{#row.storageType}, "
-          + "u.creationTime = :#{#row.creationTime}, "
-          + "u.entityType = :#{#row.entityType} "
-          + "WHERE u.databaseId = :#{#row.databaseId} AND u.tableId = :#{#row.tableId} "
-          + "AND u.version = :#{#row.version} "
-          + "AND length(u.metadataLocation) = length(:expectedMetadataLocation) "
-          + "AND length(replace(u.metadataLocation, :expectedMetadataLocation, '')) = 0")
-  int updateIfUnchanged(
-      @Param("row") UserTableRow row,
-      @Param("expectedMetadataLocation") String expectedMetadataLocation);
-
   boolean existsByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(String databaseId, String tableId);
 
   String COMMON_FILTER_CLAUSES =
@@ -85,6 +64,22 @@ public interface UserTableHtsJdbcRepository
    * database write; the API writes only canonical enum names, so neither is a reachable state.
    */
   String TABLE_ROW_PREDICATE = "(u.entityType IS NULL OR upper(u.entityType) = '" + TABLE + "')";
+
+  /**
+   * Versions can repeat after recreation. REPLACE compares the entire path literally on MySQL and
+   * H2.
+   */
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "UPDATE UserTableRow u SET u.version = u.version + 1, u.metadataLocation = :#{#row.metadataLocation} "
+          + "WHERE u.databaseId = :#{#row.databaseId} AND u.tableId = :#{#row.tableId} AND "
+          + TABLE_ROW_PREDICATE
+          + " AND u.version = :#{#row.version} AND length(u.metadataLocation) = length(:expectedMetadataLocation) "
+          + "AND length(replace(u.metadataLocation, :expectedMetadataLocation, '')) = 0")
+  int updateMetadataIfCurrent(
+      @Param("row") UserTableRow row,
+      @Param("expectedMetadataLocation") String expectedMetadataLocation);
 
   String VIEW_ROW_PREDICATE = "upper(u.entityType) = '" + VIEW + "'";
 

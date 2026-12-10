@@ -26,7 +26,6 @@ import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.HouseTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.repository.HouseTableRepository;
-import com.linkedin.openhouse.tables.api.spec.v0.request.ConditionalLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.ClusteringColumn;
@@ -1479,10 +1478,10 @@ public class TablesControllerTest {
         JsonPath.read(mvcResult.getResponse().getContentAsString(), "$.creationTime");
     String lockPath = mvcResult.getRequest().getRequestURI() + "/lock";
     mvc.perform(
-            MockMvcRequestBuilders.post(lockPath + "/conditional")
+            MockMvcRequestBuilders.post(lockPath)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    ConditionalLockRequestBody.builder()
+                    CreateUpdateLockRequestBody.builder()
                         .locked(true)
                         .expectedTableUUID(responseBody.getTableUUID())
                         .expectedCreationTime(creationTime.longValue())
@@ -1824,66 +1823,45 @@ public class TablesControllerTest {
     String uuid = JsonPath.read(created.getResponse().getContentAsString(), "$.tableUUID");
     Number creationTime =
         JsonPath.read(created.getResponse().getContentAsString(), "$.creationTime");
-    String request =
-        "{\"locked\":true,\"reason\":\"SYSTEM_ONLY\",\"expectedTableUUID\":\""
-            + uuid
-            + "\",\"expectedCreationTime\":"
-            + creationTime.longValue()
-            + "}";
+    JSONObject request = new JSONObject().put("locked", true).put("reason", "SYSTEM_ONLY");
     try {
       Mockito.doReturn(false)
           .doCallRealMethod()
           .when(authorizationHandler)
           .checkAccessDecision(
               Mockito.any(), Mockito.any(TableDto.class), Mockito.eq(Privileges.LOCK_ADMIN));
-      mvc.perform(
-              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content("{\"locked\":true}"))
+      postLock(tablePath, request.put("expectedTableUUID", "another-table"))
           .andExpect(status().isForbidden());
-      mvc.perform(
-              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content("{\"locked\":true}"))
+      postLock(tablePath, request).andExpect(status().isConflict());
+      request.remove("expectedTableUUID");
+      postLock(tablePath, request.put("expectedCreationTime", ""))
           .andExpect(status().isBadRequest());
-      mvc.perform(
-              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(request.replace(uuid, "another-table")))
+      postLock(tablePath, request.put("expectedCreationTime", creationTime.doubleValue() + 0.5))
+          .andExpect(status().isBadRequest());
+      postLock(tablePath, request.put("expectedCreationTime", creationTime.longValue() + 1))
           .andExpect(status().isConflict());
       mvc.perform(MockMvcRequestBuilders.get(tablePath).header(HTTP_HEADER_ACTION_TYPE, "SYSTEM"))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.policies.lockState").value(nullValue()));
-      mvc.perform(
-              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(request))
+      postLock(tablePath, request.put("expectedCreationTime", creationTime))
           .andExpect(status().isCreated());
-      mvc.perform(
-              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      request.replace(
-                          creationTime.toString(), Long.toString(creationTime.longValue() + 1))))
+      postLock(tablePath, request.put("expectedTableUUID", "another-table"))
           .andExpect(status().isConflict());
-      mvc.perform(
-              MockMvcRequestBuilders.post(tablePath + "/lock/conditional")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(request))
-          .andExpect(status().isCreated());
+      postLock(tablePath, request.put("expectedTableUUID", uuid)).andExpect(status().isCreated());
       mvc.perform(MockMvcRequestBuilders.get(tablePath).header(HTTP_HEADER_ACTION_TYPE, "SYSTEM"))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.tableUUID").value(uuid))
           .andExpect(jsonPath("$.policies.lockState.reason").value("SYSTEM_ONLY"));
-      mvc.perform(
-              MockMvcRequestBuilders.post(tablePath + "/lock")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      "{\"locked\":true,\"reason\":\"SYSTEM_ONLY\",\"expectedCreationTime\":\"ignored\"}"))
-          .andExpect(status().isCreated());
     } finally {
       RequestAndValidateHelper.deleteTableAndValidateResponse(mvc, GET_TABLE_RESPONSE_BODY);
     }
+  }
+
+  private ResultActions postLock(String tablePath, JSONObject request) throws Exception {
+    return mvc.perform(
+        MockMvcRequestBuilders.post(tablePath + "/lock")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(request.toString()));
   }
 
   @Test

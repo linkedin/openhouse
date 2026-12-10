@@ -13,7 +13,6 @@ import com.linkedin.openhouse.common.exception.RequestValidationFailureException
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
-import com.linkedin.openhouse.tables.api.spec.v0.request.ConditionalLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
@@ -388,9 +387,11 @@ public class TablesServiceImpl implements TablesService {
     checkReplicaTable(tableDto);
     authorizationUtils.checkLockTablePrivilege(
         tableDto, tableCreatorUpdater, Privileges.LOCK_ADMIN);
-    boolean conditional = createUpdateLockRequestBody instanceof ConditionalLockRequestBody;
+    boolean conditional =
+        createUpdateLockRequestBody.getExpectedTableUUID() != null
+            || createUpdateLockRequestBody.getExpectedCreationTime() != null;
     if (conditional) {
-      checkLockPreconditions(tableDto, (ConditionalLockRequestBody) createUpdateLockRequestBody);
+      checkLockPreconditions(tableDto, createUpdateLockRequestBody);
     }
     // lock state from incoming request
     LockState lockState =
@@ -432,15 +433,16 @@ public class TablesServiceImpl implements TablesService {
     }
   }
 
-  private static void checkLockPreconditions(TableDto table, ConditionalLockRequestBody request) {
+  private static void checkLockPreconditions(TableDto table, CreateUpdateLockRequestBody request) {
     String expectedUUID = request.getExpectedTableUUID();
     Long expectedCreationTime = request.getExpectedCreationTime();
-    if (expectedUUID == null
-        || expectedUUID.trim().isEmpty()
-        || expectedCreationTime == null
-        || expectedCreationTime <= 0) {
+    if (expectedCreationTime != null && expectedCreationTime <= 0) {
       throw new RequestValidationFailureException(
-          "Lock preconditions require a non-empty expectedTableUUID and positive expectedCreationTime");
+          "expectedCreationTime must be positive when supplied");
+    }
+    if (expectedUUID != null && expectedUUID.trim().isEmpty()) {
+      throw new RequestValidationFailureException(
+          "expectedTableUUID must not be blank when supplied");
     }
     if (table.getTableProperties() != null
         && Boolean.parseBoolean(
@@ -448,8 +450,9 @@ public class TablesServiceImpl implements TablesService {
       throw lockConflict(
           table, "was created by replication and may reuse a previous table's identity.");
     }
-    if (!expectedUUID.equals(table.getTableUUID())
-        || expectedCreationTime.longValue() != table.getCreationTime()) {
+    if ((expectedUUID != null && !expectedUUID.equals(table.getTableUUID()))
+        || (expectedCreationTime != null
+            && expectedCreationTime.longValue() != table.getCreationTime())) {
       throw new EntityConcurrentModificationException(
           table.getTableUri(),
           new CommitFailedException(

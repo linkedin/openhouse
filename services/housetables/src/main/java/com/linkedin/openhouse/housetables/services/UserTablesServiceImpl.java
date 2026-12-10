@@ -7,6 +7,7 @@ import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.mapper.SoftDeletedUserTablesMapper;
@@ -135,6 +136,28 @@ public class UserTablesServiceImpl implements UserTablesService {
 
   @Override
   public Pair<UserTableDto, Boolean> putUserTable(UserTable userTable) {
+    if (userTable.getExpectedMetadataLocation() != null) {
+      if (userTable.getTableVersion() != null) {
+        throw new RequestValidationFailureException(
+            "Supply expectedMetadataLocation or tableVersion, not both");
+      }
+      Optional<UserTableRow> current =
+          htsJdbcRepository.findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
+              userTable.getDatabaseId(), userTable.getTableId());
+      if (current.isPresent()) {
+        UserTableRow update =
+            current.get().toBuilder().metadataLocation(userTable.getMetadataLocation()).build();
+        if (htsJdbcRepository.updateMetadataIfCurrent(
+                update, userTable.getExpectedMetadataLocation())
+            == 1) {
+          return Pair.of(userTablesMapper.toUserTableDto(update), true);
+        }
+      }
+      throw new EntityConcurrentModificationException(
+          userTablesMapper.fromUserTableToRowKey(userTable).toString(),
+          new CommitFailedException(
+              "The table metadata changed before the conditional lock was saved"));
+    }
     return persistTypedEntity(userTable, EntityType.TABLE);
   }
 
@@ -165,15 +188,7 @@ public class UserTablesServiceImpl implements UserTablesService {
     UserTableDto returnedDto;
 
     try {
-      if (existingUserTableRow.isPresent()) {
-        if (htsJdbcRepository.updateIfUnchanged(targetUserTableRow, userTable.getTableVersion())
-            != 1) {
-          throw new CommitFailedException("The table metadata changed before the update");
-        }
-        returnedDto = userTablesMapper.toUserTableDto(targetUserTableRow);
-      } else {
-        returnedDto = userTablesMapper.toUserTableDto(htsJdbcRepository.save(targetUserTableRow));
-      }
+      returnedDto = userTablesMapper.toUserTableDto(htsJdbcRepository.save(targetUserTableRow));
     } catch (CommitFailedException
         | ObjectOptimisticLockingFailureException
         | DataIntegrityViolationException e) {

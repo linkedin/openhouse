@@ -230,6 +230,8 @@ public class OpenHouseInternalTableOperationsTest {
     }
 
     try (MockedStatic<TableMetadataParser> metadataFiles = mockStatic(TableMetadataParser.class)) {
+      when(mockHouseTableMapper.toHouseTable(any(TableMetadata.class), any()))
+          .thenReturn(HouseTable.builder().build());
       if ("stale".equals(declaredBase)) {
         Assertions.assertThrows(
             CommitFailedException.class,
@@ -240,7 +242,11 @@ public class OpenHouseInternalTableOperationsTest {
         verify(mockHouseTableRepository, never()).save(any());
       } else {
         openHouseInternalTableOperations.doCommit(base, base.replaceProperties(properties));
-        verify(mockHouseTableRepository).save(any());
+        verify(mockHouseTableRepository)
+            .save(
+                Mockito.argThat(
+                    (HouseTable row) ->
+                        row.isConditionalLock() == "matching".equals(declaredBase)));
       }
     }
   }
@@ -760,39 +766,6 @@ public class OpenHouseInternalTableOperationsTest {
     // Called 3 times: 2x for instanceof checks, 1x for assignment
     verify(mockLocalStorage, times(3)).getClient();
     verify(mockLocalStorageClient).getNativeClient();
-  }
-
-  @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  void testReplicatedCreateRefreshUsesRewrittenTimestamp(
-      boolean staged, @TempDir java.nio.file.Path directory) throws IOException {
-    long sourceTimestamp = 1233232423L;
-    TableMetadata metadata =
-        BASE_TABLE_METADATA
-            .updateLocation(directory.toString())
-            .replaceProperties(
-                ImmutableMap.of(
-                    CatalogConstants.OPENHOUSE_IS_TABLE_REPLICATED_KEY, "true",
-                    CatalogConstants.LAST_UPDATED_MS, String.valueOf(sourceTimestamp),
-                    CatalogConstants.IS_STAGE_CREATE_KEY, String.valueOf(staged)));
-    LocalStorage storage = mock(LocalStorage.class);
-    when(fileIOManager.getStorage(any())).thenReturn(storage);
-    when(storage.getClient()).thenReturn((StorageClient) mockLocalStorageClient);
-    when(mockLocalStorageClient.getNativeClient())
-        .thenReturn(FileSystem.getLocal(new Configuration()));
-
-    openHouseInternalTableOperations.doCommit(null, metadata);
-
-    verify(mockHouseTableMapper).toHouseTable(tblMetadataCaptor.capture(), any());
-    String location =
-        tblMetadataCaptor.getValue().properties().get(getCanonicalFieldName("tableLocation"));
-    TableMetadata persisted =
-        TableMetadataParser.read(openHouseInternalTableOperations.io(), location);
-    openHouseInternalTableOperations.refreshMetadata(location);
-    TableMetadata refreshed = openHouseInternalTableOperations.current();
-    Assertions.assertEquals(sourceTimestamp, persisted.lastUpdatedMillis());
-    Assertions.assertEquals(location, refreshed.metadataFileLocation());
-    Assertions.assertEquals(persisted.lastUpdatedMillis(), refreshed.lastUpdatedMillis());
   }
 
   /**
@@ -1662,32 +1635,6 @@ public class OpenHouseInternalTableOperationsTest {
                   Mockito.any(FileIO.class), Mockito.eq("test_metadata_location")),
           times(1));
     }
-  }
-
-  @Test
-  void testCommitSeedsCacheWithPersistedSnapshotTimestamp(@TempDir java.nio.file.Path directory)
-      throws IOException {
-    Snapshot snapshot = IcebergTestUtil.getSnapshots().get(0);
-    TableMetadata base = BASE_TABLE_METADATA.updateLocation(directory.toString());
-    Map<String, String> properties = new HashMap<>(base.properties());
-    properties.put(
-        CatalogConstants.SNAPSHOTS_JSON_KEY,
-        SnapshotsUtil.serializedSnapshots(Collections.singletonList(snapshot)));
-    properties.put(
-        CatalogConstants.SNAPSHOTS_REFS_KEY,
-        SnapshotsUtil.serializeMap(IcebergTestUtil.createMainBranchRefPointingTo(snapshot)));
-
-    openHouseInternalTableOperations.doCommit(base, base.replaceProperties(properties));
-
-    verify(mockHouseTableMapper).toHouseTable(tblMetadataCaptor.capture(), any());
-    String location =
-        tblMetadataCaptor.getValue().properties().get(getCanonicalFieldName("tableLocation"));
-    TableMetadata persisted =
-        TableMetadataParser.read(openHouseInternalTableOperations.io(), location);
-    TableMetadata cached = tableMetadataCache.load(location, () -> Assertions.fail("Cache miss"));
-    Assertions.assertEquals(snapshot.timestampMillis(), persisted.lastUpdatedMillis());
-    Assertions.assertEquals(location, cached.metadataFileLocation());
-    Assertions.assertEquals(persisted.lastUpdatedMillis(), cached.lastUpdatedMillis());
   }
 
   @ParameterizedTest

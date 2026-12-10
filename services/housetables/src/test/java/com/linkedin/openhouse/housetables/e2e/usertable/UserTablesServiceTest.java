@@ -383,6 +383,18 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     assertThat(result.getSecond()).isTrue();
     assertThat(result.getFirst().getMetadataLocation()).isEqualTo(modifiedLocation);
     assertThat(result.getFirst().getTableVersion()).isEqualTo(modifiedLocation);
+    Mockito.verify(htsRepository, Mockito.never()).updateMetadataIfCurrent(any(), anyString());
+
+    String lockedLocation = modifiedLocation + "/locked";
+    userTablesService.putUserTable(
+        updated_1_0
+            .toBuilder()
+            .metadataLocation(lockedLocation)
+            .tableVersion(null)
+            .expectedMetadataLocation(modifiedLocation)
+            .build());
+    assertThat(findRow(updated_1_0.getDatabaseId(), updated_1_0.getTableId()).getMetadataLocation())
+        .isEqualTo(lockedLocation);
   }
 
   @Test
@@ -1487,7 +1499,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     // The update read the original row before its deletion; Hibernate's numeric version repeats.
     doReturn(Optional.of(original))
         .when(htsRepository)
-        .findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(ENTITY_TYPE_DB, tableId);
+        .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(ENTITY_TYPE_DB, tableId);
     Assertions.assertThrows(
         EntityConcurrentModificationException.class,
         () ->
@@ -1495,7 +1507,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
                 UserTable.builder()
                     .databaseId(ENTITY_TYPE_DB)
                     .tableId(tableId)
-                    .tableVersion(original.getMetadataLocation())
+                    .expectedMetadataLocation(original.getMetadataLocation())
                     .metadataLocation("/openhouse/original/locked_metadata.json")
                     .build()));
     assertThat(

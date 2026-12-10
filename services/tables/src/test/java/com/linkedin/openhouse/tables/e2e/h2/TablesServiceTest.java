@@ -18,7 +18,6 @@ import com.linkedin.openhouse.internal.catalog.CatalogConstants;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
-import com.linkedin.openhouse.tables.api.spec.v0.request.ConditionalLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
@@ -866,7 +865,7 @@ public class TablesServiceTest {
               tablesService.createLock(
                   original.getDatabaseId(),
                   original.getTableId(),
-                  ConditionalLockRequestBody.builder()
+                  CreateUpdateLockRequestBody.builder()
                       .locked(true)
                       .reason(LockReason.SYSTEM_ONLY)
                       .expectedTableUUID(original.getTableUUID())
