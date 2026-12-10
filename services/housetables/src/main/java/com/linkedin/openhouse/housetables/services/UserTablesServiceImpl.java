@@ -232,19 +232,28 @@ public class UserTablesServiceImpl implements UserTablesService {
         UserTableRowPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build();
     if (isSoftDeleted) {
       // Table-scoped, never the neutral read: a view copied into that store would restore as one.
-      // TODO: version-guard this archive-then-delete. The read below takes no lock and the delete
-      // below carries no version predicate, so a writer committing between them makes us archive
-      // the stale version and delete the newer one, losing that commit and making restore lossy.
-      // The conditional delete closes the type and existence window only. Fix by locking the source
-      // row, or by constraining the delete to the captured version and requiring one affected row.
       UserTableRow existingTable =
           htsJdbcRepository
               .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
               .orElseThrow(() -> new NoSuchUserTableException(databaseId, tableId));
       softDeletedHtsJdbcRepository.save(
           softDeletedUserTablesMapper.toSoftDeletedUserTableRow(existingTable));
+      // The read above takes no lock, so the delete is constrained to the archived version. If a
+      // writer committed (or deleted the row) in between, nothing is deleted and throwing rolls the
+      // archive back, so the soft-deleted copy can never be staler than the row it replaced.
+      if (htsJdbcRepository.deleteTableByIdAndVersion(key, existingTable.getVersion()) == 0) {
+        String detail =
+            String.format(
+                "databaseId : %s, tableId : %s, version: %s %s",
+                databaseId,
+                tableId,
+                existingTable.getVersion(),
+                "The user table was modified or deleted by another process during the soft delete.");
+        throw new EntityConcurrentModificationException(
+            databaseId + "." + tableId, detail, new IllegalStateException(detail));
+      }
+      return;
     }
-    // Throwing inside the transaction rolls the copy above back.
     if (htsJdbcRepository.deleteTableById(key) == 0) {
       throw new NoSuchUserTableException(databaseId, tableId);
     }
