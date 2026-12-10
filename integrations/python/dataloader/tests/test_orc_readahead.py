@@ -1,6 +1,8 @@
 import io
+import os
 import pickle
 import random
+import threading
 from unittest.mock import patch
 
 import pyarrow as pa
@@ -206,6 +208,123 @@ def test_random_reads_match_source_bytes():
         assert f.read(size) == data[off : off + size]
 
 
+class _ReadAtRaw(_CountingRaw):
+    """Storage stream exposing ``read_at`` (like Arrow's NativeFile) instead of seek+read."""
+
+    def read_at(self, nbytes: int, offset: int) -> bytes:
+        self.reads.append((offset, nbytes))
+        return self._data[offset : offset + nbytes]
+
+
+class _ShortReadRaw(_CountingRaw):
+    """Storage stream that returns at most ``limit`` bytes per request."""
+
+    def __init__(self, data: bytes, limit: int) -> None:
+        super().__init__(data)
+        self._limit = limit
+
+    def read(self, size: int = -1) -> bytes:
+        return super().read(min(size, self._limit) if size >= 0 else self._limit)
+
+
+def _check_invariants(f: _ReadAheadFile, data: bytes) -> None:
+    assert f._cached == sum(len(w.buf) for w in f._windows.values())
+    assert f._cached <= f._budget
+    for start, w in f._windows.items():
+        assert w.buf == data[start : start + len(w.buf)]
+
+
+_FUZZ_SIZE = 300 * KB + 7
+
+
+@pytest.mark.parametrize("raw_cls", [_CountingRaw, _ReadAtRaw], ids=["seek_read", "read_at"])
+@pytest.mark.parametrize("budget_windows", [1, 3, 32])
+@pytest.mark.parametrize(
+    "window",
+    [1, 7, 4 * KB, 128 * KB - 1, 128 * KB, 1024 * KB, _FUZZ_SIZE - 1, _FUZZ_SIZE, _FUZZ_SIZE + 1, 4 * _FUZZ_SIZE],
+)
+def test_interleaved_random_reads_match_source_bytes(window, budget_windows, raw_cls):
+    """Every read returns exactly the source bytes, whatever the window, budget or access pattern.
+
+    Covers windows smaller than, equal to and larger than the file, sequential streams that
+    interleave and overlap each other's cached windows, random seeks with every whence, and
+    reads that are empty, unbounded or run past EOF.
+    """
+    data = os.urandom(_FUZZ_SIZE)
+    raw = raw_cls(data)
+    f = _ReadAheadFile(raw, len(data), window, budget_windows)
+    rng = random.Random(window * 31 + budget_windows)
+    cursors = [rng.randrange(len(data)) for _ in range(8)]
+    for _ in range(600):
+        op = rng.random()
+        if op < 0.6:
+            i = rng.randrange(len(cursors))
+            f.seek(cursors[i])
+            n = rng.choice([1, rng.randrange(1, 2 * KB), rng.randrange(1, 64 * KB)])
+        elif op < 0.9:
+            whence = rng.choice([os.SEEK_SET, os.SEEK_CUR, os.SEEK_END])
+            target = rng.randrange(len(data) + 1)
+            f.seek(
+                {os.SEEK_SET: target, os.SEEK_CUR: target - f.tell(), os.SEEK_END: target - len(data)}[whence], whence
+            )
+            i = None
+            n = rng.choice([0, 1, rng.randrange(1, 300 * KB), len(data) + 1])
+        else:
+            f.seek(rng.randrange(len(data) + 1))
+            i = None
+            n = rng.choice([None, -1])
+        pos = f.tell()
+        expected = data[pos:] if n is None or n < 0 else data[pos : pos + n]
+        assert bytes(f.read(n)) == expected
+        assert f.tell() == pos + len(expected)
+        if i is not None:
+            cursors[i] = f.tell() if f.tell() < len(data) else rng.randrange(len(data))
+        _check_invariants(f, data)
+    assert all(off >= 0 and n > 0 and off + n <= len(data) for off, n in raw.reads)
+
+
+@pytest.mark.parametrize("window", [4 * KB, 64 * KB, 1024 * KB])
+def test_short_reads_from_storage_return_a_correct_prefix(window):
+    """If storage returns fewer bytes than asked, the caller gets a correct prefix, never wrong bytes."""
+    data = os.urandom(200 * KB)
+    f = _ReadAheadFile(_ShortReadRaw(data, limit=3 * KB), len(data), window, 4)
+    rng = random.Random(window)
+    for _ in range(500):
+        off = rng.randrange(len(data))
+        f.seek(off)
+        got = bytes(f.read(rng.randrange(1, 32 * KB)))
+        assert got == data[off : off + len(got)]
+        assert f.tell() == off + len(got)
+        _check_invariants(f, data)
+
+
+@pytest.mark.parametrize("window", [4 * KB, 64 * KB, 1024 * KB])
+def test_concurrent_read_at_matches_source_bytes(window):
+    """Arrow may call ``ReadAt`` on one file from several threads; the shared cache must stay consistent."""
+    data = os.urandom(1024 * KB)
+    pf = pa.PythonFile(_ReadAheadFile(_ReadAtRaw(data), len(data), window, 4), mode="r")
+    errors: list[tuple[int, int]] = []
+
+    def reader(seed: int) -> None:
+        rng = random.Random(seed)
+        pos = rng.randrange(len(data))
+        for _ in range(400):
+            n = rng.randrange(1, 32 * KB)
+            if rng.random() < 0.3:
+                pos = rng.randrange(len(data))
+            if bytes(pf.read_at(n, pos)) != data[pos : pos + n]:
+                errors.append((pos, n))
+            pos = (pos + n) % len(data)
+
+    threads = [threading.Thread(target=reader, args=(i,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert pf.size() == len(data)
+
+
 # --- OrcReadAheadFileIO ----------------------------------------------------------------
 
 
@@ -220,6 +339,58 @@ def test_file_io_wraps_only_orc_files(tmp_path):
     assert isinstance(file_io.new_input(str(orc_path)).open(), pa.PythonFile)
     assert file_io.new_input(str(parquet_path)).open().read() == b"not orc"
     assert file_io.properties == delegate.properties
+
+
+def _wide_nested_table(n: int) -> pa.Table:
+    rng = random.Random(0)
+    cols = {
+        f"i{c}": pa.array(
+            [None if rng.random() < 0.1 else rng.randrange(-(10**9), 10**9) for _ in range(n)], type=pa.int64()
+        )
+        for c in range(8)
+    }
+    cols["f"] = pa.array([rng.random() for _ in range(n)])
+    cols["s"] = pa.array([None if i % 17 == 0 else "x" * (i % 40) + str(i) for i in range(n)])
+    cols["b"] = pa.array([rng.random() < 0.5 for _ in range(n)])
+    cols["bin"] = pa.array([bytes([i % 256]) * (i % 30) for i in range(n)], type=pa.binary())
+    cols["ts"] = pa.array([rng.randrange(2**40) for _ in range(n)], type=pa.timestamp("ms"))
+    cols["lst"] = pa.array([list(range(i % 7)) for i in range(n)], type=pa.list_(pa.int64()))
+    cols["mp"] = pa.array(
+        [[(str(k), float(k)) for k in range(i % 4)] for i in range(n)], type=pa.map_(pa.string(), pa.float64())
+    )
+    cols["st"] = pa.array(
+        [{"a": i, "b": str(i)} for i in range(n)], type=pa.struct([("a", pa.int64()), ("b", pa.string())])
+    )
+    return pa.table(cols)
+
+
+@pytest.fixture(scope="module")
+def _wide_orc_files(tmp_path_factory):
+    table = _wide_nested_table(20_000)
+    out = {}
+    for compression in ("uncompressed", "zlib", "snappy", "zstd", "lz4"):
+        path = str(tmp_path_factory.mktemp("orc") / f"{compression}.orc")
+        orc.write_table(table, path, compression=compression, stripe_size=64 * KB)
+        out[compression] = path
+    return out
+
+
+@pytest.mark.parametrize("compression", ["uncompressed", "zlib", "snappy", "zstd", "lz4"])
+@pytest.mark.parametrize("window", [1, 4 * KB, 128 * KB + 1, 1024 * KB, 8 * 1024 * KB])
+@pytest.mark.parametrize("budget_windows", [1, 32])
+def test_orc_reads_identical_with_readahead(_wide_orc_files, compression, window, budget_windows):
+    """Full reads, column projections and single stripes decode identically with and without read-ahead."""
+    path = _wide_orc_files[compression]
+    stock = orc.ORCFile(path)
+    delegate = load_file_io(properties={}, location=path)
+    with OrcReadAheadFileIO(delegate, window=window, budget_windows=budget_windows).new_input(path).open() as f:
+        wrapped = orc.ORCFile(f)
+        assert wrapped.nstripes == stock.nstripes > 1
+        assert wrapped.read().equals(stock.read())
+        columns = ["i3", "s", "lst", "mp", "st", "f"]
+        assert wrapped.read(columns=columns).equals(stock.read(columns=columns))
+        for stripe in (0, stock.nstripes // 2, stock.nstripes - 1):
+            assert wrapped.read_stripe(stripe).equals(stock.read_stripe(stripe))
 
 
 # --- DataLoaderSplit integration --------------------------------------------------------
@@ -259,10 +430,14 @@ def test_split_output_identical_with_readahead(tmp_path, file_format, window):
     table = _table()
     baseline = pa.Table.from_batches(list(_create_test_split(tmp_path, table, file_format, _SCHEMA)))
     split = _with_readahead(_create_test_split(tmp_path, table, file_format, _SCHEMA), window)
-    result = pa.Table.from_batches(list(split))
+    original = _ReadAheadFile._read_range
+    with patch.object(_ReadAheadFile, "_read_range", autospec=True, side_effect=original) as read_range:
+        result = pa.Table.from_batches(list(split))
 
     assert result.equals(baseline)
     assert result.num_rows == table.num_rows
+    # ORC must actually go through the read-ahead file; other formats must not.
+    assert read_range.called == (file_format == FileFormat.ORC)
 
 
 def test_split_default_passes_original_io_to_arrow_scan(tmp_path):
