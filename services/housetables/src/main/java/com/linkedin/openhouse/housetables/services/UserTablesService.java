@@ -57,8 +57,12 @@ public interface UserTablesService {
 
   Page<UserTableDto> getAllUserViews(UserViewQuery query, int page, int size, String sortBy);
 
-  /** Given a databaseId and tableId, delete the user table entry from the House Table. */
-  void deleteUserTable(String databaseId, String tableId, boolean isSoftDelete);
+  /**
+   * Given a databaseId and tableId, delete the user table entry from the House Table.
+   *
+   * @return the deletedAtMs of the soft-deleted copy, or null if no copy was kept
+   */
+  Long deleteUserTable(String databaseId, String tableId, boolean isSoftDelete);
 
   /**
    * Views cannot be soft-deleted by design.
@@ -120,6 +124,42 @@ public interface UserTablesService {
    * @param purgeAfterMs
    */
   void purgeSoftDeletedUserTables(String databaseId, String tableId, Long purgeAfterMs);
+
+  /**
+   * Permanently delete one expired soft deleted version of a user table. A version that has not
+   * expired is not deleted, because it can still be restored.
+   *
+   * @param databaseId
+   * @param tableId
+   * @param deletedAtMs the deletedAtMs that identifies the version
+   * @throws com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException if the
+   *     version does not exist
+   * @throws com.linkedin.openhouse.common.exception.UnprocessableEntityException if the version has
+   *     not expired
+   */
+  void purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs);
+
+  /**
+   * List soft deleted versions of all databases that are expired at expiredAsOfMs, that is, with a
+   * purgeAfterMs at or before it. The order is purgeAfterMs, databaseId, tableId, and deletedAtMs.
+   * To get the next page, give the four values of the last result as the cursor. A null
+   * afterPurgeAfterMs starts at the first version.
+   *
+   * @param expiredAsOfMs
+   * @param size the maximum number of results
+   * @param afterPurgeAfterMs
+   * @param afterDatabaseId
+   * @param afterTableId
+   * @param afterDeletedAtMs
+   * @return
+   */
+  List<UserTableDto> getExpiredSoftDeletedTables(
+      long expiredAsOfMs,
+      int size,
+      Long afterPurgeAfterMs,
+      String afterDatabaseId,
+      String afterTableId,
+      Long afterDeletedAtMs);
 
   /**
    * Get all soft deleted tables by filters.
