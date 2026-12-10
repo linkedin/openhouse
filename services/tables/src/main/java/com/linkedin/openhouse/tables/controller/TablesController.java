@@ -434,9 +434,8 @@ public class TablesController {
   @Operation(
       summary = "Create a lock on the expected table generation",
       description =
-          "Requires expectedTableUUID and expectedCreationTime from a table read. "
-              + "After LOCK_ADMIN authorization, rejects a changed identity or concurrent metadata "
-              + "commit without locking a replacement. Clients must not fall back to /lock.",
+          "Requires the observed UUID and table creation time; stale metadata returns 409. "
+              + "Never fall back to /lock.",
       tags = {"Table"})
   @ApiResponses(
       value = {

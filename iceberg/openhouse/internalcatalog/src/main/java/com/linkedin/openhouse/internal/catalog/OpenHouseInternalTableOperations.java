@@ -537,7 +537,13 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
                     updatedMtDataRef, io().newOutputFile(newMetadataLocation)),
             InternalCatalogMetricsConstant.METADATA_UPDATE_LATENCY,
             getCatalogMetricTags());
-        tableMetadataCache.seed(newMetadataLocation, updatedMtDataRef);
+        // Persisted metadata must retain its file location for stale-base checks.
+        tableMetadataCache.seed(
+            newMetadataLocation,
+            TableMetadata.buildFrom(updatedMtDataRef)
+                .withMetadataLocation(newMetadataLocation)
+                .discardChanges()
+                .build());
         log.info(
             "updateMetadata to location {} succeeded, took {} ms",
             newMetadataLocation,
@@ -906,32 +912,18 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   }
 
   /**
-   * Catalog-level CAS. Aborts the commit if the writer's declared base ({@code COMMIT_KEY}) does
-   * not match the catalog's current persisted base. Closes the BaseTransaction.applyUpdates
-   * silent-rebase variant of the stale-base bug class, where {@code applyUpdates} re-stamps the
-   * writer's original (non-null) {@code COMMIT_KEY} on top of a concurrently-advanced base.
-   *
-   * <p>Commits that leave {@code COMMIT_KEY} unset (wholesale replace / create — replaceTable,
-   * stage-create, stage-replace) are authoritative over the snapshot set and are intentionally not
-   * defended: there is no stale base to compare against.
-   *
-   * <p>Must run before failIfRetryUpdate, which strips COMMIT_KEY from the doCommit-local
-   * properties copy.
-   *
-   * @throws CommitFailedException when writer and catalog disagree on the base — retriable by
-   *     Iceberg's commit loop after the writer refreshes
+   * Rejects stale declared bases, including silent transaction rebases. Commits without a declared
+   * base are unchanged. Run before failIfRetryUpdate removes {@code COMMIT_KEY}.
    */
   private void abortIfWriterBaseDivergedFromCatalog(TableMetadata base, TableMetadata metadata) {
     if (base == null || base.metadataFileLocation() == null) {
-      // No persisted catalog state to defend (initial CREATE, or mid-CREATE constructed
-      // metadata before any metadata.json has been written).
+      // Initial creation has no persisted base.
       return;
     }
     String actualBase = base.metadataFileLocation();
     String writerClaimedBase = metadata.properties().get(CatalogConstants.COMMIT_KEY);
 
     if (writerClaimedBase == null) {
-      // Internal operations without a declared base retain their existing commit behavior.
       return;
     }
 

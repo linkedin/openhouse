@@ -46,15 +46,13 @@ public class CreateUpdateLockRequestBody {
 
   @Schema(
       description =
-          "Expected table UUID, paired with expectedCreationTime. Both are required by "
-              + "POST /lock/conditional and checked before changing or accepting an existing lock.",
+          "Expected table UUID; required with expectedCreationTime for /lock/conditional.",
       nullable = true)
   String expectedTableUUID;
 
   @Schema(
       description =
-          "Expected table creation epoch time in UTC milliseconds, not the lock creationTime. "
-              + "Required with expectedTableUUID.",
+          "Expected table creation time (UTC ms), not lock time; required for /lock/conditional.",
       nullable = true)
   Long expectedCreationTime;
 

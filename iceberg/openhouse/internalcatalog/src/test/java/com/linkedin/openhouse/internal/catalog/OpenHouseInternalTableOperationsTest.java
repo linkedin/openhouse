@@ -1628,8 +1628,9 @@ public class OpenHouseInternalTableOperationsTest {
     }
   }
 
-  @Test
-  void testCommitSeedsCacheForSubsequentRefresh() {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void testCommitSeedsCacheForGuardedSubsequentCommit(boolean stale) {
     AtomicReference<HouseTable> savedHouseTable = new AtomicReference<>();
     HouseTablePrimaryKey primaryKey =
         HouseTablePrimaryKey.builder()
@@ -1683,6 +1684,7 @@ public class OpenHouseInternalTableOperationsTest {
                       Mockito.any(TableMetadata.class),
                       Mockito.any(org.apache.iceberg.io.OutputFile.class)))
           .thenAnswer(invocation -> null);
+      parserMock.clearInvocations();
 
       openHouseInternalTableOperations.doCommit(BASE_TABLE_METADATA, metadata);
       refreshedOperations.refresh();
@@ -1692,6 +1694,25 @@ public class OpenHouseInternalTableOperationsTest {
       parserMock.verify(
           () -> TableMetadataParser.read(Mockito.any(FileIO.class), Mockito.eq(committedLocation)),
           never());
+
+      TableMetadata cachedBase = refreshedOperations.current();
+      Map<String, String> lockProperties = new HashMap<>(cachedBase.properties());
+      lockProperties.put(
+          CatalogConstants.COMMIT_KEY,
+          stale ? UUID.randomUUID() + "/older.metadata.json" : committedLocation);
+      lockProperties.put(
+          getCanonicalFieldName("policies"),
+          "{\"lockState\":{\"locked\":true,\"reason\":\"SYSTEM_ONLY\"}}");
+      TableMetadata lockMetadata = cachedBase.replaceProperties(lockProperties);
+      if (stale) {
+        Assertions.assertThrows(
+            CommitFailedException.class,
+            () -> refreshedOperations.doCommit(cachedBase, lockMetadata));
+      } else {
+        refreshedOperations.doCommit(cachedBase, lockMetadata);
+      }
+      verify(mockHouseTableRepository, times(stale ? 1 : 2)).save(any());
+      parserMock.verify(() -> TableMetadataParser.write(any(), any()), times(stale ? 1 : 2));
     }
   }
 
