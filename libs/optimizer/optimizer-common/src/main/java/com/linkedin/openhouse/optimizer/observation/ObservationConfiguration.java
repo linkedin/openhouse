@@ -39,6 +39,12 @@ public class ObservationConfiguration {
   }
 
   @Bean
+  @ConditionalOnMissingBean(OperationEventPublisher.class)
+  public OperationEventPublisher operationEventPublisher(ObjectProvider<OperationEventSink> sinks) {
+    return new CompositeOperationEventPublisher(sinks.orderedStream().collect(Collectors.toList()));
+  }
+
+  @Bean
   public ObservationMetricSpec statsDueAtSpec() {
     long dayMs = Duration.ofHours(24).toMillis();
     return ObservationMetricSpec.ageBuckets(

@@ -236,6 +236,7 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
               .tableName(entry.getTableName())
               .operationType(UpdateOperationRequest.OperationTypeEnum.ORPHAN_FILES_DELETION)
               .failureReason(result.failureReason().orElse(null))
+              .failureStackTrace(result.failureStackTrace().orElse(null))
               .observations(result.observations().isEmpty() ? null : result.observations());
       if (!client.get().updateOperation(entry.getOperationId().orElse(null), body).isPresent()) {
         log.error(

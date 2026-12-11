@@ -54,6 +54,13 @@ public class UpdateOperationRequest {
   private String failureReason;
 
   /**
+   * Optional truncated stack trace from the worker when {@code status == FAILED} (bounded to 4096
+   * chars server-side; ignored on {@code SUCCESS}). Published to {@code OperationEventPublisher}
+   * for unified InLogs debugging without storing multi-KB blobs in MySQL.
+   */
+  private String failureStackTrace;
+
+  /**
    * Optional generic {@code (metric, value, unit)} observations reported by the worker for this
    * operation. Enriched with table identity and published through the optimizer's sink-agnostic
    * {@code ObservationPublisher}.

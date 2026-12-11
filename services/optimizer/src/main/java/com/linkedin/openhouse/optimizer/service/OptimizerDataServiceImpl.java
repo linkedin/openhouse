@@ -7,6 +7,7 @@ import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
 import com.linkedin.openhouse.optimizer.model.OperationObservationDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
@@ -18,6 +19,7 @@ import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsHistoryDto;
 import com.linkedin.openhouse.optimizer.observation.ObservationProperties;
 import com.linkedin.openhouse.optimizer.observation.ObservationPublisher;
+import com.linkedin.openhouse.optimizer.observation.OperationEventPublisher;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
@@ -56,6 +58,9 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   private final ObservationProperties observationProperties;
   private final TransactionTemplate transactionTemplate;
   private final ObservationPublisher observationPublisher;
+  private final OperationEventPublisher operationEventPublisher;
+
+  static final int MAX_FAILURE_STACK_TRACE_LENGTH = 4096;
 
   // --- TableOperations ---
 
@@ -87,6 +92,7 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
       String operationId,
       HistoryStatusDto status,
       String failureReason,
+      String failureStackTrace,
       List<OperationObservationDto> observations) {
     // Commit the history entry and retry-timing update first so sink I/O (e.g. Kafka) never holds
     // a database connection open and a rolled-back DB transaction never emits phantom observations.
@@ -155,6 +161,25 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
               .collect(Collectors.toList());
       observationPublisher.publish(enriched);
     }
+    boolean succeeded = status == HistoryStatusDto.SUCCESS;
+    operationEventPublisher.publish(
+        OperationEventDto.builder()
+            .cluster(observationProperties.getClusterId())
+            .operationId(result.row.getId())
+            .tableUuid(result.row.getTableUuid())
+            .databaseName(result.row.getDatabaseName())
+            .tableName(result.row.getTableName())
+            .scope(result.operationType.name())
+            .eventType(
+                succeeded
+                    ? OperationEventDto.EventType.SUCCEEDED
+                    : OperationEventDto.EventType.FAILED)
+            .eventTime(result.completedAt)
+            .jobId(result.row.getJobId())
+            .attempts(result.row.getAttempts())
+            .failureReason(result.saved.getFailureReason())
+            .failureStackTrace(succeeded ? null : boundStackTrace(failureStackTrace))
+            .build());
     return Optional.of(result.saved);
   }
 
@@ -327,5 +352,12 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
     return historyRepository.find(tableUuid, PageRequest.of(0, limit)).stream()
         .map(TableOperationsHistoryDto::fromRow)
         .collect(Collectors.toList());
+  }
+
+  private static String boundStackTrace(String stackTrace) {
+    if (stackTrace == null || stackTrace.length() <= MAX_FAILURE_STACK_TRACE_LENGTH) {
+      return stackTrace;
+    }
+    return stackTrace.substring(0, MAX_FAILURE_STACK_TRACE_LENGTH);
   }
 }

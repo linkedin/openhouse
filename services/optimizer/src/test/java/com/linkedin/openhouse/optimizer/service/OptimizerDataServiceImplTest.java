@@ -13,11 +13,13 @@ import com.linkedin.openhouse.optimizer.db.TableObservationsRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
 import com.linkedin.openhouse.optimizer.model.OperationObservationDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
+import com.linkedin.openhouse.optimizer.observation.OperationEventPublisher;
 import com.linkedin.openhouse.optimizer.repository.TableObservationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
@@ -51,6 +53,7 @@ class OptimizerDataServiceImplTest {
 
   // Replace the real analyzer so the trigger is observable and no analysis runs during these tests.
   @MockBean AnalyzerRunner analyzerRunner;
+  @MockBean OperationEventPublisher operationEventPublisher;
 
   // --- updateOperation ---
 
@@ -546,5 +549,43 @@ class OptimizerDataServiceImplTest {
     // Dropping the table deletes current observations too.
     service.deleteTableData(tableUuid);
     assertThat(observationsRepository.findByTableUuid(tableUuid)).isEmpty();
+  }
+
+  @Test
+  void updateOperation_publishesFailureEventWithTruncatedStackTrace() {
+    String opId = UUID.randomUUID().toString();
+    String tableUuid = UUID.randomUUID().toString();
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(opId)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("spark-job-fail")
+            .attempts(2)
+            .build());
+
+    String longTrace = "at com.example.Foo.bar(Foo.java:1)\n".repeat(300);
+    service.updateOperation(
+        opId, HistoryStatusDto.FAILED, "java.lang.RuntimeException: boom", longTrace, List.of());
+
+    verify(operationEventPublisher)
+        .publish(
+            argThat(
+                (OperationEventDto e) ->
+                    e != null
+                        && opId.equals(e.getOperationId())
+                        && tableUuid.equals(e.getTableUuid())
+                        && e.getEventType() == OperationEventDto.EventType.FAILED
+                        && "spark-job-fail".equals(e.getJobId())
+                        && e.getAttempts() == 2
+                        && "java.lang.RuntimeException: boom".equals(e.getFailureReason())
+                        && e.getFailureStackTrace() != null
+                        && e.getFailureStackTrace().length()
+                            == OptimizerDataServiceImpl.MAX_FAILURE_STACK_TRACE_LENGTH));
   }
 }
