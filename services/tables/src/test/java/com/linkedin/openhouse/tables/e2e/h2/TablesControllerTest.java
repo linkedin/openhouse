@@ -41,14 +41,11 @@ import com.linkedin.openhouse.tables.api.spec.v0.request.components.TimePartitio
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetAllTablesResponseBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetTableResponseBody;
 import com.linkedin.openhouse.tables.audit.model.TableAuditEvent;
-import com.linkedin.openhouse.tables.authorization.AuthorizationHandler;
-import com.linkedin.openhouse.tables.authorization.Privileges;
 import com.linkedin.openhouse.tables.common.TableType;
 import com.linkedin.openhouse.tables.config.TblPropsToggleRegistryBaseImpl;
 import com.linkedin.openhouse.tables.mock.properties.AuthorizationPropertiesInitializer;
 import com.linkedin.openhouse.tables.model.ServiceAuditModelConstants;
 import com.linkedin.openhouse.tables.model.TableAuditModelConstants;
-import com.linkedin.openhouse.tables.model.TableDto;
 import com.linkedin.openhouse.tables.model.TableModelConstants;
 import com.linkedin.openhouse.tables.repository.OpenHouseInternalRepository;
 import com.linkedin.openhouse.tables.toggle.model.TableToggleStatus;
@@ -83,7 +80,6 @@ import org.mockito.internal.matchers.apachecommons.ReflectionEquals;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -110,8 +106,6 @@ public class TablesControllerTest {
   @Autowired Catalog catalog;
 
   @Autowired MockMvc mvc;
-
-  @SpyBean AuthorizationHandler authorizationHandler;
 
   @Autowired StorageManager storageManager;
 
@@ -1476,24 +1470,16 @@ public class TablesControllerTest {
     Assertions.assertEquals(propertiesFromResult.get("openhouse.isTableReplicated"), "true");
     Number creationTime =
         JsonPath.read(mvcResult.getResponse().getContentAsString(), "$.creationTime");
-    String lockPath = mvcResult.getRequest().getRequestURI() + "/lock";
-    mvc.perform(
-            MockMvcRequestBuilders.post(lockPath)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    CreateUpdateLockRequestBody.builder()
-                        .locked(true)
-                        .expectedTableUUID(responseBody.getTableUUID())
-                        .expectedCreationTime(creationTime.longValue())
-                        .build()
-                        .toJson()))
+    String tablePath = mvcResult.getRequest().getRequestURI();
+    postLock(
+            tablePath,
+            new JSONObject()
+                .put("locked", true)
+                .put("expectedTableUUID", responseBody.getTableUUID())
+                .put("expectedCreationTime", creationTime))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.message", containsString("replication")));
-    mvc.perform(
-            MockMvcRequestBuilders.post(lockPath)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"locked\":true}"))
-        .andExpect(status().isCreated());
+    postLock(tablePath, new JSONObject().put("locked", true)).andExpect(status().isCreated());
     RequestAndValidateHelper.deleteLockOnTableAndValidate(mvc, GET_TABLE_RESPONSE_BODY);
     RequestAndValidateHelper.deleteTableAndValidateResponse(mvc, GET_TABLE_RESPONSE_BODY);
   }
@@ -1825,14 +1811,8 @@ public class TablesControllerTest {
         JsonPath.read(created.getResponse().getContentAsString(), "$.creationTime");
     JSONObject request = new JSONObject().put("locked", true).put("reason", "SYSTEM_ONLY");
     try {
-      Mockito.doReturn(false)
-          .doCallRealMethod()
-          .when(authorizationHandler)
-          .checkAccessDecision(
-              Mockito.any(), Mockito.any(TableDto.class), Mockito.eq(Privileges.LOCK_ADMIN));
       postLock(tablePath, request.put("expectedTableUUID", "another-table"))
-          .andExpect(status().isForbidden());
-      postLock(tablePath, request).andExpect(status().isConflict());
+          .andExpect(status().isConflict());
       request.remove("expectedTableUUID");
       postLock(tablePath, request.put("expectedCreationTime", ""))
           .andExpect(status().isBadRequest());

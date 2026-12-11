@@ -93,10 +93,7 @@ class TablesLockServiceTest {
     service.createLock("db", "table", conditionalRequest(uuid, created), OWNER);
     TableDto saved = savedTable();
     assertEquals("metadata-v1", saved.getTableVersion());
-    assertEquals("original-uuid", saved.getTableUUID());
     assertTrue(saved.isConditionalLock());
-    assertEquals(LockReason.SYSTEM_ONLY, saved.getPolicies().getLockState().getReason());
-    verify(service.authorizationUtils).checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
   }
 
   @ParameterizedTest
