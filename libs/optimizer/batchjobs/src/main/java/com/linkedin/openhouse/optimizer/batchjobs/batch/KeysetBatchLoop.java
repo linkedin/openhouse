@@ -10,8 +10,8 @@ import lombok.extern.slf4j.Slf4j;
  * Walks a table in primary key order, one batch at a time, and stops at the per-run limits of
  * {@link BatchJobProperties}. Each iteration selects the next {@code batchSize} keys after the last
  * key seen, lets the job process them (unless in dry run), and sleeps to limit MySQL load and
- * replication lag. The run stops after {@code maxRowsPerRun} rows, after {@code maxRuntimeMinutes},
- * or when no rows are left.
+ * replication lag. The run stops after {@code maxRowsPerRun} rows, after {@code maxRuntime}, or
+ * when no rows are left.
  *
  * <p>Keyset paging instead of {@code OFFSET} keeps every SELECT on the primary key index, and the
  * job does not need to remember a cursor between runs: rows already processed no longer match.
@@ -51,13 +51,10 @@ public class KeysetBatchLoop {
   /**
    * Runs the loop from {@code firstCursor}, a key lower than every real key (e.g. the empty
    * string).
-   *
-   * @throws IllegalArgumentException if a setting is out of range
    */
   public <K> BatchResult run(String name, K firstCursor, Step<K> step) throws InterruptedException {
-    properties.validate();
     Instant start = clock.instant();
-    Duration maxRuntime = Duration.ofMinutes(properties.getMaxRuntimeMinutes());
+    Duration maxRuntime = properties.getMaxRuntime();
     Instant deadline = start.plus(maxRuntime);
 
     K cursor = firstCursor;
@@ -104,9 +101,9 @@ public class KeysetBatchLoop {
       }
       // No sleep once the row limit is reached, and never past the deadline: the next iteration
       // stops the run.
-      if (matched < properties.getMaxRowsPerRun() && properties.getSleepBetweenBatchesMs() > 0) {
+      if (matched < properties.getMaxRowsPerRun()) {
         long untilDeadlineMs = Duration.between(clock.instant(), deadline).toMillis();
-        long sleepMs = Math.min(properties.getSleepBetweenBatchesMs(), untilDeadlineMs);
+        long sleepMs = Math.min(properties.getSleepBetweenBatches().toMillis(), untilDeadlineMs);
         if (sleepMs > 0) {
           sleeper.sleep(sleepMs);
         }

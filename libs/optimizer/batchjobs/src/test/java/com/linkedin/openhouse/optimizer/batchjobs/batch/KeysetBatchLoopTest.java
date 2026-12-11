@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -63,7 +64,7 @@ public class KeysetBatchLoopTest {
     BatchJobProperties props = new BatchJobProperties();
     props.setDryRun(false);
     props.setBatchSize(batchSize);
-    props.setSleepBetweenBatchesMs(sleepMs);
+    props.setSleepBetweenBatches(Duration.ofMillis(sleepMs));
     return props;
   }
 
@@ -82,7 +83,7 @@ public class KeysetBatchLoopTest {
   @Test
   public void testSleepIsCappedAtTheDeadline() throws Exception {
     BatchJobProperties props = props(2, 120_000);
-    props.setMaxRuntimeMinutes(1);
+    props.setMaxRuntime(Duration.ofMinutes(1));
     SleepingClock clock = new SleepingClock();
     BatchResult result = new KeysetBatchLoop(props, clock, clock::sleep).run("test", 0, keys(10));
     assertEquals(1, result.getBatches());

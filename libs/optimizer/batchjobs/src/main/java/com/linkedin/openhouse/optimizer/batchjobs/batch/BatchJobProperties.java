@@ -1,6 +1,14 @@
 package com.linkedin.openhouse.optimizer.batchjobs.batch;
 
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
+import javax.validation.constraints.Max;
+import javax.validation.constraints.Min;
+import javax.validation.constraints.NotNull;
 import lombok.Data;
+import org.hibernate.validator.constraints.time.DurationMin;
+import org.springframework.boot.convert.DurationUnit;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * Settings shared by every {@link BatchJob}: dry run, batch size and per-run limits. A job's
@@ -15,38 +23,32 @@ import lombok.Data;
  *       over the config file.
  * </ul>
  *
- * Unset settings keep the defaults below.
+ * Unset settings keep the defaults below. Out-of-range settings fail the app at startup.
  */
 @Data
+@Validated
 public class BatchJobProperties {
 
   /** When true, only counts the rows that would be processed. */
   private boolean dryRun = true;
 
   /** Rows per batch; each batch is one short transaction. */
+  @Min(1)
+  @Max(10_000)
   private int batchSize = 1000;
 
   /** Rows per run; the next run continues where this one stopped. */
+  @Min(1)
   private long maxRowsPerRun = 1_000_000L;
 
-  private long sleepBetweenBatchesMs = 100L;
+  /** Pause between batches, e.g. {@code 100ms}; a bare number is in milliseconds. */
+  @NotNull
+  @DurationMin(millis = 0)
+  private Duration sleepBetweenBatches = Duration.ofMillis(100);
 
-  private long maxRuntimeMinutes = 45L;
-
-  /**
-   * Throws {@link IllegalArgumentException} if a setting is out of range. Subclasses add their own
-   * checks.
-   */
-  public void validate() {
-    check(batchSize >= 1 && batchSize <= 10_000, "batchSize must be in [1, 10000]");
-    check(maxRowsPerRun >= 1, "maxRowsPerRun must be >= 1");
-    check(sleepBetweenBatchesMs >= 0, "sleepBetweenBatchesMs must be >= 0");
-    check(maxRuntimeMinutes >= 1, "maxRuntimeMinutes must be >= 1");
-  }
-
-  protected static void check(boolean condition, String message) {
-    if (!condition) {
-      throw new IllegalArgumentException(message);
-    }
-  }
+  /** Longest a run may take, e.g. {@code 45m}; a bare number is in minutes. */
+  @NotNull
+  @DurationMin(minutes = 1)
+  @DurationUnit(ChronoUnit.MINUTES)
+  private Duration maxRuntime = Duration.ofMinutes(45);
 }
