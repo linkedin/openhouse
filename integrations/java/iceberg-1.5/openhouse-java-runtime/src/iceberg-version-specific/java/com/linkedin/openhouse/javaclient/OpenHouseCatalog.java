@@ -68,7 +68,6 @@ import org.apache.iceberg.catalog.SupportsNamespaces;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.ForbiddenException;
-import org.apache.iceberg.exceptions.NamespaceNotEmptyException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.exceptions.NoSuchViewException;
@@ -606,9 +605,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
       return request.block(timeout);
     } catch (WebClientResponseException failure) {
       HttpStatus status = failure.getStatusCode();
-      if (operation == NamespaceOperation.DROP && status == HttpStatus.BAD_REQUEST) {
-        throw new NamespaceNotEmptyException(failure, "Namespace contains tables or views");
-      }
       if ((status == HttpStatus.BAD_REQUEST
               && (operation == NamespaceOperation.CREATE || operation == NamespaceOperation.UPDATE))
           || (status == HttpStatus.UNPROCESSABLE_ENTITY

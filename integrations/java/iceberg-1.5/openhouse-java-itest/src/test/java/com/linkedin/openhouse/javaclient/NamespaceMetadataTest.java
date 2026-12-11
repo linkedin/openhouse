@@ -25,7 +25,6 @@ import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.ForbiddenException;
-import org.apache.iceberg.exceptions.NamespaceNotEmptyException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.iceberg.exceptions.NotAuthorizedException;
 import org.apache.iceberg.exceptions.RESTException;
@@ -262,7 +261,7 @@ class NamespaceMetadataTest {
         Arguments.of("load", HttpStatus.CONFLICT, RESTException.class),
         Arguments.of("load", HttpStatus.INTERNAL_SERVER_ERROR, RESTException.class),
         Arguments.of("load", HttpStatus.SERVICE_UNAVAILABLE, RESTException.class),
-        Arguments.of("drop", HttpStatus.BAD_REQUEST, NamespaceNotEmptyException.class),
+        Arguments.of("drop", HttpStatus.BAD_REQUEST, RESTException.class),
         Arguments.of("drop", HttpStatus.CONFLICT, CommitFailedException.class),
         Arguments.of("drop", HttpStatus.FORBIDDEN, ForbiddenException.class),
         Arguments.of("set", HttpStatus.NOT_FOUND, NoSuchNamespaceException.class),
