@@ -68,7 +68,11 @@ public class TableOperationsController {
         validateAndConvertObservations(request.getObservations());
     return service
         .updateOperation(
-            id, request.getStatus().toModel(), request.getFailureReason(), observations)
+            id,
+            request.getStatus().toModel(),
+            request.getFailureReason(),
+            request.getFailureStackTrace(),
+            observations)
         .map(
             history ->
                 ResponseEntity.status(HttpStatus.CREATED)

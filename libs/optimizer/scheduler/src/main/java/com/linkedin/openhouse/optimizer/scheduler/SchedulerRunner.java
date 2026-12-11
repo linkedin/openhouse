@@ -6,9 +6,11 @@ import com.linkedin.openhouse.optimizer.binpack.BinPacker;
 import com.linkedin.openhouse.optimizer.db.OperationStatus;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
+import com.linkedin.openhouse.optimizer.observation.OperationEventPublisher;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
@@ -60,6 +62,8 @@ public class SchedulerRunner {
   private final AccountResolver accountResolver;
   private final String resultsEndpoint;
   private final Map<OperationTypeDto, BinPacker> registry;
+  private final OperationEventPublisher eventPublisher;
+  private final String clusterId;
 
   public SchedulerRunner(
       TableOperationsRepository operationsRepo,
@@ -67,7 +71,33 @@ public class SchedulerRunner {
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
       String resultsEndpoint) {
-    this(operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint, Map.of());
+    this(
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        OperationEventPublisher.NOOP,
+        "default");
+  }
+
+  public SchedulerRunner(
+      TableOperationsRepository operationsRepo,
+      TableStatsRepository statsRepo,
+      JobsServiceClient jobsClient,
+      AccountResolver accountResolver,
+      String resultsEndpoint,
+      OperationEventPublisher eventPublisher,
+      String clusterId) {
+    this(
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        eventPublisher,
+        clusterId,
+        Map.of());
   }
 
   private SchedulerRunner(
@@ -76,12 +106,16 @@ public class SchedulerRunner {
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
       String resultsEndpoint,
+      OperationEventPublisher eventPublisher,
+      String clusterId,
       Map<OperationTypeDto, BinPacker> registry) {
     this.operationsRepo = operationsRepo;
     this.statsRepo = statsRepo;
     this.jobsClient = jobsClient;
     this.accountResolver = accountResolver;
     this.resultsEndpoint = resultsEndpoint;
+    this.eventPublisher = eventPublisher != null ? eventPublisher : OperationEventPublisher.NOOP;
+    this.clusterId = clusterId != null ? clusterId : "default";
     this.registry = registry;
   }
 
@@ -94,7 +128,14 @@ public class SchedulerRunner {
     HashMap<OperationTypeDto, BinPacker> next = new HashMap<>(registry);
     next.put(type, packer);
     return new SchedulerRunner(
-        operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint, Map.copyOf(next));
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        eventPublisher,
+        clusterId,
+        Map.copyOf(next));
   }
 
   public Set<OperationTypeDto> getRegisteredOperationTypes() {
@@ -156,12 +197,14 @@ public class SchedulerRunner {
                       .map(rows -> rows.stream().min(oldestFirst).orElseThrow())
                       .map(TableOperationDto::fromRow)
                       .collect(Collectors.toList());
+              Map<String, TableOperationDto> opsById =
+                  operations.stream().collect(Collectors.toMap(TableOperationDto::getId, op -> op));
               groupOperations(operations, statsByTableUuid)
                   .forEach(
                       (group, groupedOperations) ->
                           packer
                               .pack(groupedOperations, statsByTableUuid)
-                              .forEach(items -> scheduleBin(new Bin(type, items), group)));
+                              .forEach(items -> scheduleBin(new Bin(type, items), group, opsById)));
             });
   }
 
@@ -204,7 +247,7 @@ public class SchedulerRunner {
    * the claimed subset, and mark SCHEDULED — or revert to PENDING if launch failed.
    */
   @Transactional
-  void scheduleBin(Bin bin, SchedulingGroup group) {
+  void scheduleBin(Bin bin, SchedulingGroup group, Map<String, TableOperationDto> opsById) {
     Instant claimedAt = Instant.now();
     List<BinItem> claimedItems = claim(bin, claimedAt);
 
@@ -270,6 +313,27 @@ public class SchedulerRunner {
                   "Job submission failed; reverted {} claimed rows back to PENDING for retry on the"
                       + " next pass",
                   reverted);
+              Instant failedAt = Instant.now();
+              List<OperationEventDto> launchFailures =
+                  claimedIds.stream()
+                      .map(opsById::get)
+                      .filter(op -> op != null)
+                      .map(
+                          op ->
+                              OperationEventDto.builder()
+                                  .cluster(clusterId)
+                                  .operationId(op.getId())
+                                  .tableUuid(op.getTableUuid())
+                                  .databaseName(op.getDatabaseName())
+                                  .tableName(op.getTableName())
+                                  .scope(bin.getOperationType().name())
+                                  .eventType(OperationEventDto.EventType.LAUNCH_FAILED)
+                                  .eventTime(failedAt)
+                                  .attempts(op.getAttempts())
+                                  .failureReason("Jobs service launch failed")
+                                  .build())
+                      .collect(Collectors.toList());
+              eventPublisher.publish(launchFailures);
             });
   }
 

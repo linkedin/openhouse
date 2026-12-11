@@ -18,6 +18,8 @@ import com.linkedin.openhouse.optimizer.db.OperationStatus;
 import com.linkedin.openhouse.optimizer.db.SnapshotMetrics;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
+import com.linkedin.openhouse.optimizer.observation.OperationEventPublisher;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
@@ -50,6 +52,7 @@ class SchedulerRunnerTest {
   @Mock private TableOperationsRepository operationsRepo;
   @Mock private TableStatsRepository statsRepo;
   @Mock private JobsServiceClient jobsClient;
+  @Mock private OperationEventPublisher eventPublisher;
 
   private SchedulerRunner runner;
 
@@ -61,7 +64,14 @@ class SchedulerRunnerTest {
   }
 
   private SchedulerRunner newRunner(AccountResolver resolver) {
-    return new SchedulerRunner(operationsRepo, statsRepo, jobsClient, resolver, RESULTS_ENDPOINT)
+    return new SchedulerRunner(
+            operationsRepo,
+            statsRepo,
+            jobsClient,
+            resolver,
+            RESULTS_ENDPOINT,
+            eventPublisher,
+            "test-cluster")
         .registerOperation(
             ORPHAN_FILES_DELETION,
             FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
@@ -245,6 +255,16 @@ class SchedulerRunnerTest {
     verify(operationsRepo, never())
         .updateBatch(
             anyList(), eq(OperationStatus.SCHEDULING), eq(OperationStatus.SCHEDULED), any(), any());
+    ArgumentCaptor<List<OperationEventDto>> eventsCaptor = ArgumentCaptor.forClass(List.class);
+    verify(eventPublisher).publish(eventsCaptor.capture());
+    assertThat(eventsCaptor.getValue()).hasSize(1);
+    OperationEventDto event = eventsCaptor.getValue().get(0);
+    assertThat(event.getOperationId()).isEqualTo(row.getId());
+    assertThat(event.getTableUuid()).isEqualTo(uuid);
+    assertThat(event.getDatabaseName()).isEqualTo("db1");
+    assertThat(event.getTableName()).isEqualTo("tbl1");
+    assertThat(event.getScope()).isEqualTo(ORPHAN_FILES_DELETION.name());
+    assertThat(event.getEventType()).isEqualTo(OperationEventDto.EventType.LAUNCH_FAILED);
   }
 
   @Test

@@ -12,9 +12,11 @@ import static org.mockito.Mockito.when;
 import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
+import com.linkedin.openhouse.optimizer.observation.OperationEventPublisher;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
@@ -41,12 +43,20 @@ class AnalyzerRunnerTest {
   @Mock private TableOperationsRepository operationsRepo;
   @Mock private TableOperationsHistoryRepository historyRepo;
   @Mock private OperationAnalyzer analyzer;
+  @Mock private OperationEventPublisher eventPublisher;
 
   private AnalyzerRunner runner;
 
   @BeforeEach
   void setUp() {
-    runner = new AnalyzerRunner(List.of(analyzer), statsRepo, operationsRepo, historyRepo);
+    runner =
+        new AnalyzerRunner(
+            List.of(analyzer),
+            statsRepo,
+            operationsRepo,
+            historyRepo,
+            eventPublisher,
+            "test-cluster");
     // Lenient: the triggersOnCommit pre-filter can short-circuit analyzeTable before the type is
     // read (see analyzeTable_skipsLoadAndSave_whenNoAnalyzerTriggersOnCommit).
     lenient().when(analyzer.getOperationType()).thenReturn(OFD_TYPE);
@@ -247,6 +257,15 @@ class AnalyzerRunnerTest {
     assertThat(savedOp.getId()).isEqualTo("op-dead");
     assertThat(savedOp.getNextEligibleAt()).isEqualTo(backoffUntil);
     verify(analyzer, never()).shouldSchedule(any(), any(), any(), anyInt());
+    ArgumentCaptor<OperationEventDto> eventCaptor =
+        ArgumentCaptor.forClass(OperationEventDto.class);
+    verify(eventPublisher).publish(eventCaptor.capture());
+    OperationEventDto event = eventCaptor.getValue();
+    assertThat(event.getOperationId()).isEqualTo("op-dead");
+    assertThat(event.getTableUuid()).isEqualTo("uuid-1");
+    assertThat(event.getEventType()).isEqualTo(OperationEventDto.EventType.TIMED_OUT);
+    assertThat(event.getJobId()).isEqualTo("job-op-dead");
+    assertThat(event.getFailureReason()).contains("timed out");
   }
 
   @Test
@@ -290,6 +309,7 @@ class AnalyzerRunnerTest {
     // timed-out submission still counts as one non-success in the streak passed to shouldSchedule.
     verify(operationsRepo, never()).save(any());
     verify(analyzer).shouldSchedule(eq(expectedTable), any(), any(), eq(1));
+    verify(eventPublisher, never()).publish(any(OperationEventDto.class));
   }
 
   private static TableOperationsRow submittedOpRow(String id, Instant scheduledAt) {
