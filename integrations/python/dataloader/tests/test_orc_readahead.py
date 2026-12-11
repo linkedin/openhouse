@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pyarrow as pa
 import pyarrow.orc as orc
+import pyarrow.parquet as pq
 import pytest
 from pyiceberg.io import load_file_io
 from pyiceberg.io.pyarrow import ArrowScan
@@ -330,15 +331,43 @@ def test_concurrent_read_at_matches_source_bytes(window):
 
 def test_file_io_wraps_only_orc_files(tmp_path):
     orc_path = tmp_path / "a.orc"
+    upper_orc_path = tmp_path / "b.ORC"
     parquet_path = tmp_path / "a.parquet"
     orc.write_table(pa.table({"x": [1, 2, 3]}), str(orc_path))
-    parquet_path.write_bytes(b"not orc")
+    orc.write_table(pa.table({"x": [1, 2, 3]}), str(upper_orc_path))
+    pq.write_table(pa.table({"x": [1, 2, 3]}), str(parquet_path))
     delegate = load_file_io(properties={}, location=str(orc_path))
     file_io = OrcReadAheadFileIO(delegate, window=1 * KB)
+    original = _ReadAheadFile._read_range
 
-    assert isinstance(file_io.new_input(str(orc_path)).open(), pa.PythonFile)
-    assert file_io.new_input(str(parquet_path)).open().read() == b"not orc"
+    # ORC (any case of the extension) is read through the read-ahead file.
+    for path in (orc_path, upper_orc_path):
+        with (
+            patch.object(_ReadAheadFile, "_read_range", autospec=True, side_effect=original) as read_range,
+            file_io.new_input(str(path)).open() as f,
+        ):
+            assert isinstance(f, pa.PythonFile)
+            assert f.read() == path.read_bytes()
+        assert read_range.called
+
+    # Parquet gets the delegate's own input file and stream, untouched.
+    parquet_input = file_io.new_input(str(parquet_path))
+    assert type(parquet_input) is type(delegate.new_input(str(parquet_path)))
+    with (
+        patch.object(_ReadAheadFile, "__init__", side_effect=AssertionError("parquet must not be wrapped")),
+        parquet_input.open() as f,
+    ):
+        assert not isinstance(f, pa.PythonFile)
+        assert f.read() == parquet_path.read_bytes()
+
     assert file_io.properties == delegate.properties
+
+
+@pytest.mark.parametrize("window", [0, -1])
+def test_file_io_rejects_non_positive_window(tmp_path, window):
+    delegate = load_file_io(properties={}, location=str(tmp_path))
+    with pytest.raises(ValueError, match="window must be positive"):
+        OrcReadAheadFileIO(delegate, window=window)
 
 
 def _wide_nested_table(n: int) -> pa.Table:
@@ -444,7 +473,14 @@ def test_split_default_passes_original_io_to_arrow_scan(tmp_path):
     split = _create_test_split(tmp_path, _table(10), FileFormat.ORC, _SCHEMA)
     assert split._scan_context.orc_readahead_bytes == 0
 
-    with patch("openhouse.dataloader.data_loader_split.ArrowScan", wraps=ArrowScan) as scan:
+    with (
+        patch("openhouse.dataloader.data_loader_split.ArrowScan", wraps=ArrowScan) as scan,
+        patch(
+            "openhouse.dataloader.data_loader_split.OrcReadAheadFileIO",
+            side_effect=AssertionError("read-ahead must not be built when disabled"),
+        ),
+        patch.object(_ReadAheadFile, "__init__", side_effect=AssertionError("ORC must not be wrapped when disabled")),
+    ):
         list(split)
     assert scan.call_args.kwargs["io"] is split._scan_context.io
 
