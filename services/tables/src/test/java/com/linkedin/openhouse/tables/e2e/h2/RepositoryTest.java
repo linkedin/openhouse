@@ -105,6 +105,26 @@ public class RepositoryTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
+  void dropAfterOccupancyReadConflictsOnlyForConditionalLocks(boolean conditional) {
+    String name = "dropped_before_lock_load";
+    TableIdentifier id = TableIdentifier.of(OCCUPATION_DB, name);
+    // The occupancy read saw a table, but it no longer exists when Iceberg loads it.
+    Mockito.doReturn(Optional.of(HouseTable.builder().entityType("TABLE").build()))
+        .when((OpenHouseInternalCatalog) catalog)
+        .findEntityById(id);
+    TableDto update =
+        createDtoFor(name)
+            .toBuilder()
+            .tableVersion("/old/metadata.json")
+            .conditionalLock(conditional)
+            .build();
+    Class<? extends RuntimeException> expected =
+        conditional ? CommitFailedException.class : NoSuchTableException.class;
+    Assertions.assertThrows(expected, () -> openHouseInternalRepository.save(update));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
   void onlyConditionalLockRejectsARebasedPolicyUpdate(boolean conditional) {
     TableDto created =
         openHouseInternalRepository.save(

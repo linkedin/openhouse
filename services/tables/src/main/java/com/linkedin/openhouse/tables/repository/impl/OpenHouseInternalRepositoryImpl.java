@@ -202,7 +202,15 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
           tableIdentifier,
           System.currentTimeMillis() - startTime);
     } else {
-      table = catalog.loadTable(tableIdentifier);
+      try {
+        table = catalog.loadTable(tableIdentifier);
+      } catch (NoSuchTableException e) {
+        if (tableDto.isConditionalLock()) {
+          throw new CommitFailedException(
+              e, "Table %s disappeared before the lock was saved", tableIdentifier);
+        }
+        throw e;
+      }
       Transaction transaction = table.newTransaction();
       updateEligibilityCheck(table, tableDto);
 
