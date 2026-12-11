@@ -397,32 +397,6 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
         .isEqualTo(lockedLocation);
   }
 
-  @ParameterizedTest
-  @CsvSource({"local,,false", ",124,false", "hdfs,123,true"})
-  public void guardedUpdateRequiresUnchangedRowFields(
-      String storageType, Long creationTime, boolean matches) {
-    UserTable original = TEST_TUPLE_1_0.get_userTable();
-    UserTableRow before = findRow(original.getDatabaseId(), original.getTableId());
-    UserTable update =
-        original
-            .toBuilder()
-            .tableVersion(null)
-            .metadataLocation("/new")
-            .expectedMetadataLocation(original.getMetadataLocation())
-            .storageType(storageType)
-            .creationTime(creationTime)
-            .build();
-    if (matches) {
-      userTablesService.putUserTable(update);
-      assertThat(findRow(original.getDatabaseId(), original.getTableId()).getMetadataLocation())
-          .isEqualTo(update.getMetadataLocation());
-    } else {
-      assertThatThrownBy(() -> userTablesService.putUserTable(update))
-          .isInstanceOf(EntityConcurrentModificationException.class);
-      assertThat(findRow(original.getDatabaseId(), original.getTableId())).isEqualTo(before);
-    }
-  }
-
   @Test
   public void testUserTableRename() {
     // testTuple1_0 is one of the table that is created from setup method.

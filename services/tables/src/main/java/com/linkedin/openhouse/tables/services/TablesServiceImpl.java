@@ -1,7 +1,6 @@
 package com.linkedin.openhouse.tables.services;
 
 import static com.linkedin.openhouse.common.utils.PageableUtil.createPageable;
-import static com.linkedin.openhouse.internal.catalog.CatalogConstants.OPENHOUSE_IS_TABLE_REPLICATED_KEY;
 
 import com.linkedin.openhouse.common.api.spec.TableUri;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
@@ -443,12 +442,6 @@ public class TablesServiceImpl implements TablesService {
     if (expectedUUID != null && expectedUUID.trim().isEmpty()) {
       throw new RequestValidationFailureException(
           "expectedTableUUID must not be blank when supplied");
-    }
-    if (table.getTableProperties() != null
-        && Boolean.parseBoolean(
-            table.getTableProperties().get(OPENHOUSE_IS_TABLE_REPLICATED_KEY))) {
-      throw lockConflict(
-          table, "was created by replication and may reuse a previous table's identity.");
     }
     if ((expectedUUID != null && !expectedUUID.equals(table.getTableUUID()))
         || (expectedCreationTime != null

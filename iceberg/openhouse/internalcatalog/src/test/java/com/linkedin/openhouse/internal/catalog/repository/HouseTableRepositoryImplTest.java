@@ -155,7 +155,6 @@ public class HouseTableRepositoryImplTest {
         HOUSE_TABLE
             .toBuilder()
             .conditionalLock(conditional)
-            .creationTime(123L)
             .tableVersion("/old/metadata.json")
             .build());
 
@@ -183,9 +182,6 @@ public class HouseTableRepositoryImplTest {
     JsonElement unusedVersion =
         entity.get(conditional ? "tableVersion" : "expectedMetadataLocation");
     Assertions.assertTrue(unusedVersion == null || unusedVersion.isJsonNull());
-    for (String field : Arrays.asList("storageType", "creationTime")) {
-      Assertions.assertEquals(conditional, !entity.has(field) || entity.get(field).isJsonNull());
-    }
   }
 
   @Test

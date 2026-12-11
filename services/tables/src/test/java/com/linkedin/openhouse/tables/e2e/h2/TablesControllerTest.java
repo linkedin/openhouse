@@ -1468,19 +1468,6 @@ public class TablesControllerTest {
     Assertions.assertEquals(
         propertiesFromResult.get("openhouse.tableUUID"), responseBody.getTableUUID());
     Assertions.assertEquals(propertiesFromResult.get("openhouse.isTableReplicated"), "true");
-    Number creationTime =
-        JsonPath.read(mvcResult.getResponse().getContentAsString(), "$.creationTime");
-    String tablePath = mvcResult.getRequest().getRequestURI();
-    postLock(
-            tablePath,
-            new JSONObject()
-                .put("locked", true)
-                .put("expectedTableUUID", responseBody.getTableUUID())
-                .put("expectedCreationTime", creationTime))
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.message", containsString("replication")));
-    postLock(tablePath, new JSONObject().put("locked", true)).andExpect(status().isCreated());
-    RequestAndValidateHelper.deleteLockOnTableAndValidate(mvc, GET_TABLE_RESPONSE_BODY);
     RequestAndValidateHelper.deleteTableAndValidateResponse(mvc, GET_TABLE_RESPONSE_BODY);
   }
 
