@@ -9,7 +9,6 @@ package com.linkedin.openhouse.common.exception;
 public class AlreadyExistsException extends RuntimeException {
   private String entityType;
   private String entityUrn;
-  private final Throwable cause;
   private static final String ERROR_MSG_TEMPLATE = "$ent $id already exists";
 
   public AlreadyExistsException(String entityType, String entityUrn) {
@@ -33,6 +32,8 @@ public class AlreadyExistsException extends RuntimeException {
     super(errorMsg);
     this.entityType = entityType;
     this.entityUrn = entityUrn;
-    this.cause = cause;
+    if (cause != null) {
+      initCause(cause);
+    }
   }
 }
