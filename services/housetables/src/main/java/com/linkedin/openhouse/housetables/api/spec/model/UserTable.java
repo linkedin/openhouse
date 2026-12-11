@@ -48,7 +48,8 @@ public class UserTable {
   @Schema(
       description =
           "For table updates only: send the observed metadata location instead of tableVersion. "
-              + "View writes use tableVersion.")
+              + "Only metadataLocation changes. If supplied, storageType and creationTime must "
+              + "match the stored row or the update returns 409. View writes use tableVersion.")
   @JsonProperty(value = "expectedMetadataLocation", access = JsonProperty.Access.WRITE_ONLY)
   private String expectedMetadataLocation;
 

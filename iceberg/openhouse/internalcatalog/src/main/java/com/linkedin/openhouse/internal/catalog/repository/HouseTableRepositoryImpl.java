@@ -161,7 +161,11 @@ public class HouseTableRepositoryImpl implements HouseTableRepository {
     UserTable userTable = houseTableMapper.toUserTable(entity);
     if (entity.isConditionalLock()) {
       // Older HouseTables cannot accept this as an ordinary update without tableVersion.
-      userTable.expectedMetadataLocation(userTable.getTableVersion()).tableVersion(null);
+      userTable
+          .expectedMetadataLocation(userTable.getTableVersion())
+          .tableVersion(null)
+          .storageType(null)
+          .creationTime(null);
     }
     CreateUpdateEntityRequestBodyUserTable requestBody =
         new CreateUpdateEntityRequestBodyUserTable().entity(userTable);

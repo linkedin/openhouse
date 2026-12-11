@@ -146,8 +146,17 @@ public class UserTablesServiceImpl implements UserTablesService {
             "Supply expectedMetadataLocation or tableVersion, not both");
       }
       Optional<UserTableRow> current =
-          htsJdbcRepository.findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
-              userTable.getDatabaseId(), userTable.getTableId());
+          htsJdbcRepository
+              .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
+                  userTable.getDatabaseId(), userTable.getTableId())
+              .filter(
+                  row ->
+                      userTable.getStorageType() == null
+                          || userTable.getStorageType().equals(row.getStorageType()))
+              .filter(
+                  row ->
+                      userTable.getCreationTime() == null
+                          || userTable.getCreationTime().equals(row.getCreationTime()));
       if (current.isPresent()) {
         UserTableRow update =
             current.get().toBuilder().metadataLocation(userTable.getMetadataLocation()).build();
