@@ -1,11 +1,9 @@
 package com.linkedin.openhouse.optimizer.batchjobs.cleanup;
 
 import com.linkedin.openhouse.optimizer.batchjobs.batch.BatchJobApplication;
-import com.linkedin.openhouse.optimizer.batchjobs.batch.BatchJobConfiguration;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
-import org.springframework.context.annotation.Import;
 
 /**
  * Run-once Spring Boot app that cleans up the OpenHouse metadata tables. Each cleanup is a {@link
@@ -22,7 +20,6 @@ import org.springframework.context.annotation.Import;
  */
 @SpringBootApplication(
     exclude = {HibernateJpaAutoConfiguration.class, JpaRepositoriesAutoConfiguration.class})
-@Import(BatchJobConfiguration.class)
 public class MetadataCleanupApplication {
 
   public static final String PREFIX = "metadata-cleanup";

@@ -44,7 +44,6 @@ public class JobRowCleanupJob implements BatchJob {
 
   @Override
   public BatchResult run() throws InterruptedException {
-    properties.validate();
     long cutoffMs =
         clock.instant().minus(Duration.ofDays(properties.getRetentionDays())).toEpochMilli();
     log.info(

@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.batchjobs.cleanup.jobrow;
 
 import com.linkedin.openhouse.optimizer.batchjobs.batch.BatchJobProperties;
+import javax.validation.constraints.Min;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -23,11 +24,6 @@ public class JobRowCleanupProperties extends BatchJobProperties {
   private boolean enabled;
 
   /** Rows created more than this many days ago are deleted, whatever their state. */
+  @Min(1)
   private int retentionDays = 30;
-
-  @Override
-  public void validate() {
-    super.validate();
-    check(retentionDays >= 1, "retentionDays must be >= 1");
-  }
 }

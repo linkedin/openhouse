@@ -1,6 +1,8 @@
 package com.linkedin.openhouse.optimizer.batchjobs.cleanup;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.linkedin.openhouse.optimizer.batchjobs.batch.BatchJobRunner;
@@ -14,7 +16,9 @@ import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -33,7 +37,7 @@ public class MetadataCleanupApplicationTest {
             "--spring.sql.init.mode=always",
             "--metadata-cleanup.job-row.enabled=true",
             "--metadata-cleanup.job-row.batch-size=2",
-            "--metadata-cleanup.job-row.sleep-between-batches-ms=0")) {
+            "--metadata-cleanup.job-row.sleep-between-batches=0")) {
       // The run at startup is a dry run on an empty table.
       assertEquals(0, context.getBean(BatchJobRunner.class).getExitCode());
 
@@ -83,5 +87,20 @@ public class MetadataCleanupApplicationTest {
       assertTrue(context.getBeansOfType(JobRowCleanupJob.class).isEmpty());
       assertEquals(0, context.getBean(BatchJobRunner.class).getExitCode());
     }
+  }
+
+  @Test
+  public void testZeroRetentionFailsAtStartup() {
+    Exception e =
+        assertThrows(
+            Exception.class,
+            () ->
+                SpringApplication.run(
+                    MetadataCleanupApplication.class,
+                    "--spring.main.web-application-type=none",
+                    "--spring.datasource.url=jdbc:h2:mem:metadatacleanupbad;MODE=MySQL",
+                    "--metadata-cleanup.job-row.enabled=true",
+                    "--metadata-cleanup.job-row.retention-days=0"));
+    assertInstanceOf(BindValidationException.class, NestedExceptionUtils.getMostSpecificCause(e));
   }
 }

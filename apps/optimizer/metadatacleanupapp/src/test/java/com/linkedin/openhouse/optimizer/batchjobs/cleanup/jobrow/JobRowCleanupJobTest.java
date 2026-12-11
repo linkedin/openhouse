@@ -2,7 +2,6 @@ package com.linkedin.openhouse.optimizer.batchjobs.cleanup.jobrow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.linkedin.openhouse.optimizer.batchjobs.batch.BatchResult;
@@ -62,7 +61,7 @@ public class JobRowCleanupJobTest {
 
   private static JobRowCleanupProperties props() {
     JobRowCleanupProperties props = new JobRowCleanupProperties();
-    props.setSleepBetweenBatchesMs(0);
+    props.setSleepBetweenBatches(Duration.ZERO);
     return props;
   }
 
@@ -176,17 +175,9 @@ public class JobRowCleanupJobTest {
   }
 
   @Test
-  public void testPropertyDefaultsAndValidation() {
+  public void testPropertyDefaults() {
     JobRowCleanupProperties props = new JobRowCleanupProperties();
     assertTrue(props.isDryRun());
     assertEquals(30, props.getRetentionDays());
-    props.validate();
-
-    FakeStore store = storeWithMixedRows();
-    JobRowCleanupProperties zeroRetention = props();
-    zeroRetention.setRetentionDays(0);
-    assertThrows(IllegalArgumentException.class, () -> run(store, zeroRetention));
-    assertThrows(IllegalArgumentException.class, () -> run(store, deleting(20_000)));
-    assertEquals(8, store.rows.size());
   }
 }
