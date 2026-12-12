@@ -556,6 +556,9 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
       }
 
       houseTable = houseTableMapper.toHouseTable(updatedMtDataRef, fileIO);
+      if (metadata.properties().containsKey(CatalogConstants.CONDITIONAL_LOCK_KEY)) {
+        houseTable = houseTable.toBuilder().conditionalLock(true).build();
+      }
       if (base != null
           && (properties.containsKey(CatalogConstants.OPENHOUSE_TABLEID_KEY)
                   && !properties
@@ -685,6 +688,7 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
     try {
       abortIfWriterBaseDivergedFromCatalog(base, metadata);
       Map<String, String> properties = new HashMap<>(metadata.properties());
+      properties.remove(CatalogConstants.CONDITIONAL_LOCK_KEY);
       restoreOverriddenProperties(properties);
       enforcePropertyRules(base, properties);
       if (preCommitCheckRunner != null) {
@@ -913,7 +917,8 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
    *
    * <p>Commits that leave {@code COMMIT_KEY} unset (wholesale replace / create — replaceTable,
    * stage-create, stage-replace) are authoritative over the snapshot set and are intentionally not
-   * defended: there is no stale base to compare against.
+   * defended: there is no stale base to compare against. Conditional locks, in contrast, must
+   * verify the base on which the table identity was checked.
    *
    * <p>Must run before failIfRetryUpdate, which strips COMMIT_KEY from the doCommit-local
    * properties copy.
@@ -922,22 +927,23 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
    *     Iceberg's commit loop after the writer refreshes
    */
   private void abortIfWriterBaseDivergedFromCatalog(TableMetadata base, TableMetadata metadata) {
-    if (base == null || base.metadataFileLocation() == null) {
-      // No persisted catalog state to defend (initial CREATE, or mid-CREATE constructed
-      // metadata before any metadata.json has been written).
+    boolean conditionalLock =
+        metadata.properties().containsKey(CatalogConstants.CONDITIONAL_LOCK_KEY);
+    if (!conditionalLock
+        && !metadata.properties().containsKey(CatalogConstants.SNAPSHOTS_JSON_KEY)) {
       return;
     }
-    if (!metadata.properties().containsKey(CatalogConstants.SNAPSHOTS_JSON_KEY)) {
-      // Not a snapshot-bearing writer commit (e.g. rename, property-only update, internal
-      // metadata-field write). These paths legitimately have no COMMIT_KEY because they don't
-      // go through OpenHouseInternalRepositoryImpl.save:187, and they don't carry the
-      // stale-snapshot-list payload that the subtractive merge would silently expire.
-      return;
-    }
-    String actualBase = base.metadataFileLocation();
+    String actualBase = base == null ? null : base.metadataFileLocation();
     String writerClaimedBase = metadata.properties().get(CatalogConstants.COMMIT_KEY);
-
-    if (writerClaimedBase == null) {
+    if (conditionalLock && base != null && actualBase == null) {
+      // Cached metadata need not carry its filename; Iceberg tracks the loaded pointer separately.
+      actualBase = currentMetadataLocation();
+    }
+    if (actualBase == null || writerClaimedBase == null) {
+      if (conditionalLock) {
+        throw new CommitFailedException(
+            "Cannot verify the conditional lock base for %s", tableIdentifier);
+      }
       return;
     }
 

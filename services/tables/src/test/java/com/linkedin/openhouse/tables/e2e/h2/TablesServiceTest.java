@@ -8,6 +8,7 @@ import static com.linkedin.openhouse.tables.model.TableModelConstants.*;
 import com.google.common.collect.ImmutableMap;
 import com.linkedin.openhouse.cluster.storage.StorageManager;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
@@ -19,6 +20,7 @@ import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
+import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.TimePartitionSpec;
 import com.linkedin.openhouse.tables.authorization.AuthorizationHandler;
 import com.linkedin.openhouse.tables.authorization.Privileges;
@@ -36,19 +38,24 @@ import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.types.Types;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.data.domain.Page;
 import org.springframework.data.util.Pair;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.util.AopTestUtils;
 
 @SpringBootTest(classes = SpringH2Application.class)
 @ContextConfiguration(initializers = PropertyOverrideContextInitializer.class)
@@ -56,7 +63,7 @@ public class TablesServiceTest {
 
   @Autowired TablesService tablesService;
 
-  @Autowired OpenHouseInternalRepository openHouseInternalRepository;
+  @SpyBean OpenHouseInternalRepository openHouseInternalRepository;
 
   @Autowired StorageManager storageManager;
 
@@ -829,6 +836,58 @@ public class TablesServiceTest {
         () ->
             tablesService.deleteTable(
                 tableDtoCopy.getDatabaseId(), TABLE_DTO.getTableId(), TEST_USER));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void conditionalLockConflictsIfCheckedTableIsDropped(boolean recreate) {
+    TableDto original = verifyPutTableRequest(TABLE_DTO, null, true);
+    OpenHouseInternalRepository repository =
+        AopTestUtils.getUltimateTargetObject(openHouseInternalRepository);
+    AtomicBoolean replaceBeforeSave = new AtomicBoolean(true);
+    Mockito.doAnswer(
+            invocation -> {
+              if (replaceBeforeSave.getAndSet(false)) {
+                tablesService.deleteTable(
+                    original.getDatabaseId(), original.getTableId(), TEST_USER);
+                if (recreate) {
+                  verifyPutTableRequest(TABLE_DTO, null, true);
+                }
+              }
+              return invocation.callRealMethod();
+            })
+        .when(repository)
+        .save(Mockito.any(TableDto.class));
+    try {
+      Assertions.assertThrows(
+          EntityConcurrentModificationException.class,
+          () ->
+              tablesService.createLock(
+                  original.getDatabaseId(),
+                  original.getTableId(),
+                  CreateUpdateLockRequestBody.builder()
+                      .locked(true)
+                      .reason(LockReason.SYSTEM_ONLY)
+                      .expectedTableUUID(original.getTableUUID())
+                      .expectedCreationTime(original.getCreationTime())
+                      .build(),
+                  TEST_USER));
+      Assertions.assertFalse(replaceBeforeSave.get());
+      if (recreate) {
+        TableDto replacement =
+            tablesService.getTable(original.getDatabaseId(), original.getTableId(), TEST_USER);
+        Assertions.assertNotEquals(original.getTableUUID(), replacement.getTableUUID());
+        Assertions.assertNull(replacement.getPolicies().getLockState());
+      } else {
+        Assertions.assertFalse(
+            tablesService.tableExists(original.getDatabaseId(), original.getTableId()));
+      }
+    } finally {
+      Mockito.doCallRealMethod().when(repository).save(Mockito.any(TableDto.class));
+      if (tablesService.tableExists(original.getDatabaseId(), original.getTableId())) {
+        tablesService.deleteTable(original.getDatabaseId(), original.getTableId(), TEST_USER);
+      }
+    }
   }
 
   /** assert lock is created as policy object on createLock call */

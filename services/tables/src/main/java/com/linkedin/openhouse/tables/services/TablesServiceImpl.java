@@ -386,6 +386,12 @@ public class TablesServiceImpl implements TablesService {
     checkReplicaTable(tableDto);
     authorizationUtils.checkLockTablePrivilege(
         tableDto, tableCreatorUpdater, Privileges.LOCK_ADMIN);
+    boolean conditional =
+        createUpdateLockRequestBody.getExpectedTableUUID() != null
+            || createUpdateLockRequestBody.getExpectedCreationTime() != null;
+    if (conditional) {
+      checkLockPreconditions(tableDto, createUpdateLockRequestBody);
+    }
     // lock state from incoming request
     LockState lockState =
         LockState.builder()
@@ -419,9 +425,31 @@ public class TablesServiceImpl implements TablesService {
           tableDto
               .toBuilder()
               .policies(policiesToSave)
+              .conditionalLock(conditional)
               .tableVersion(tableDto.getTableLocation())
               .build();
       saveTableDto(tableDtoToSave, Optional.of(tableDto));
+    }
+  }
+
+  private static void checkLockPreconditions(TableDto table, CreateUpdateLockRequestBody request) {
+    String expectedUUID = request.getExpectedTableUUID();
+    Long expectedCreationTime = request.getExpectedCreationTime();
+    if (expectedCreationTime != null && expectedCreationTime <= 0) {
+      throw new RequestValidationFailureException(
+          "expectedCreationTime must be positive when supplied");
+    }
+    if (expectedUUID != null && expectedUUID.trim().isEmpty()) {
+      throw new RequestValidationFailureException(
+          "expectedTableUUID must not be blank when supplied");
+    }
+    if ((expectedUUID != null && !expectedUUID.equals(table.getTableUUID()))
+        || (expectedCreationTime != null
+            && expectedCreationTime.longValue() != table.getCreationTime())) {
+      throw new EntityConcurrentModificationException(
+          table.getTableUri(),
+          new CommitFailedException(
+              "Table identity changed before lock; read fresh table evidence"));
     }
   }
 

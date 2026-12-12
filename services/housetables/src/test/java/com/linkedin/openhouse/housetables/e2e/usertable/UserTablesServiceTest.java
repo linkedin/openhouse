@@ -383,6 +383,18 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     assertThat(result.getSecond()).isTrue();
     assertThat(result.getFirst().getMetadataLocation()).isEqualTo(modifiedLocation);
     assertThat(result.getFirst().getTableVersion()).isEqualTo(modifiedLocation);
+    Mockito.verify(htsRepository, Mockito.never()).updateMetadataIfCurrent(any(), anyString());
+
+    String lockedLocation = modifiedLocation + "/locked";
+    userTablesService.putUserTable(
+        updated_1_0
+            .toBuilder()
+            .metadataLocation(lockedLocation)
+            .tableVersion(null)
+            .expectedMetadataLocation(modifiedLocation)
+            .build());
+    assertThat(findRow(updated_1_0.getDatabaseId(), updated_1_0.getTableId()).getMetadataLocation())
+        .isEqualTo(lockedLocation);
   }
 
   @Test
@@ -1493,6 +1505,48 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     assertThat(after.getEntityType()).isEqualTo(EntityType.VIEW);
     assertThat(after.getVersion()).isEqualTo(before.getVersion());
     assertThat(after.getMetadataLocation()).isEqualTo(before.getMetadataLocation());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"v0_Metadata.json", "v0_métadata.json"})
+  public void testStaleUpdateCannotOverwriteRecreatedTableWithReusedRowVersion(String filename) {
+    String tableId = "recreated_lock_target";
+    seedTypedRow(ENTITY_TYPE_DB, tableId, EntityType.TABLE);
+    UserTableRow original = findRow(ENTITY_TYPE_DB, tableId);
+    userTablesService.deleteUserTable(ENTITY_TYPE_DB, tableId, false);
+    String replacementLocation =
+        original.getMetadataLocation().replace("v0_metadata.json", filename);
+    userTablesService.putUserTable(
+        UserTable.builder()
+            .databaseId(ENTITY_TYPE_DB)
+            .tableId(tableId)
+            .tableVersion(INITIAL_TABLE_VERSION)
+            .metadataLocation(replacementLocation)
+            .build());
+    assertThat(findRow(ENTITY_TYPE_DB, tableId).getVersion()).isEqualTo(original.getVersion());
+
+    // The update read the original row before its deletion; Hibernate's numeric version repeats.
+    doReturn(Optional.of(original))
+        .when(htsRepository)
+        .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(ENTITY_TYPE_DB, tableId);
+    Assertions.assertThrows(
+        EntityConcurrentModificationException.class,
+        () ->
+            userTablesService.putUserTable(
+                UserTable.builder()
+                    .databaseId(ENTITY_TYPE_DB)
+                    .tableId(tableId)
+                    .expectedMetadataLocation(original.getMetadataLocation())
+                    .metadataLocation("/openhouse/original/locked_metadata.json")
+                    .build()));
+    assertThat(
+            new JdbcTemplate(dataSource)
+                .queryForObject(
+                    "SELECT metadata_location FROM user_table_row WHERE database_id = ? AND table_id = ?",
+                    String.class,
+                    ENTITY_TYPE_DB,
+                    tableId))
+        .isEqualTo(replacementLocation);
   }
 
   /**

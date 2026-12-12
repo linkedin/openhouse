@@ -1433,7 +1433,7 @@ public class TablesControllerTest {
       throws Exception {
     GetTableResponseBody responseBody =
         GET_TABLE_RESPONSE_BODY.toBuilder().tableType(TableType.PRIMARY_TABLE).build();
-    Map<String, String> props = responseBody.getTableProperties();
+    Map<String, String> props = new HashMap<>(responseBody.getTableProperties());
     props.put(CatalogConstants.OPENHOUSE_IS_TABLE_REPLICATED_KEY, "true");
     long twoDaysInMillis = 2 * 24 * 60 * 60 * 1000L;
     props.put(
@@ -1780,6 +1780,55 @@ public class TablesControllerTest {
     Assertions.assertNotNull(updatedPolicies.get("lockState").get("creationTime"));
     RequestAndValidateHelper.deleteLockOnTableAndValidate(mvc, GET_TABLE_RESPONSE_BODY);
     RequestAndValidateHelper.deleteTableAndValidateResponse(mvc, GET_TABLE_RESPONSE_BODY);
+  }
+
+  @Test
+  public void conditionalLockRequiresCurrentTableIdentity() throws Exception {
+    MvcResult created =
+        RequestAndValidateHelper.createTableAndValidateResponse(
+            GET_TABLE_RESPONSE_BODY, mvc, storageManager);
+    String tablePath =
+        CURRENT_MAJOR_VERSION_PREFIX
+            + "/databases/"
+            + GET_TABLE_RESPONSE_BODY.getDatabaseId()
+            + "/tables/"
+            + GET_TABLE_RESPONSE_BODY.getTableId();
+    String uuid = JsonPath.read(created.getResponse().getContentAsString(), "$.tableUUID");
+    Number creationTime =
+        JsonPath.read(created.getResponse().getContentAsString(), "$.creationTime");
+    JSONObject request = new JSONObject().put("locked", true).put("reason", "SYSTEM_ONLY");
+    try {
+      postLock(tablePath, request.put("expectedTableUUID", "another-table"))
+          .andExpect(status().isConflict());
+      request.remove("expectedTableUUID");
+      postLock(tablePath, request.put("expectedCreationTime", ""))
+          .andExpect(status().isBadRequest());
+      postLock(tablePath, request.put("expectedCreationTime", creationTime.doubleValue() + 0.5))
+          .andExpect(status().isBadRequest());
+      postLock(tablePath, request.put("expectedCreationTime", creationTime.longValue() + 1))
+          .andExpect(status().isConflict());
+      mvc.perform(MockMvcRequestBuilders.get(tablePath).header(HTTP_HEADER_ACTION_TYPE, "SYSTEM"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.policies.lockState").value(nullValue()));
+      postLock(tablePath, request.put("expectedCreationTime", creationTime))
+          .andExpect(status().isCreated());
+      postLock(tablePath, request.put("expectedTableUUID", "another-table"))
+          .andExpect(status().isConflict());
+      postLock(tablePath, request.put("expectedTableUUID", uuid)).andExpect(status().isCreated());
+      mvc.perform(MockMvcRequestBuilders.get(tablePath).header(HTTP_HEADER_ACTION_TYPE, "SYSTEM"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.tableUUID").value(uuid))
+          .andExpect(jsonPath("$.policies.lockState.reason").value("SYSTEM_ONLY"));
+    } finally {
+      RequestAndValidateHelper.deleteTableAndValidateResponse(mvc, GET_TABLE_RESPONSE_BODY);
+    }
+  }
+
+  private ResultActions postLock(String tablePath, JSONObject request) throws Exception {
+    return mvc.perform(
+        MockMvcRequestBuilders.post(tablePath + "/lock")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(request.toString()));
   }
 
   @Test

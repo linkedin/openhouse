@@ -20,6 +20,7 @@ import com.linkedin.openhouse.internal.catalog.model.HouseTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.repository.HouseTableRepository;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.ClusteringColumn;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.History;
+import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockState;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.Policies;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.PolicyTag;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.Retention;
@@ -101,6 +102,69 @@ public class RepositoryTest {
   @SpyBean @Autowired StorageSelector storageSelector;
 
   @SpyBean @Autowired TablePolicyManager tablePolicyManager;
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void dropAfterOccupancyReadConflictsOnlyForConditionalLocks(boolean conditional) {
+    String name = "dropped_before_lock_load";
+    TableIdentifier id = TableIdentifier.of(OCCUPATION_DB, name);
+    // The occupancy read saw a table, but it no longer exists when Iceberg loads it.
+    Mockito.doReturn(Optional.of(HouseTable.builder().entityType("TABLE").build()))
+        .when((OpenHouseInternalCatalog) catalog)
+        .findEntityById(id);
+    TableDto update =
+        createDtoFor(name)
+            .toBuilder()
+            .tableVersion("/old/metadata.json")
+            .conditionalLock(conditional)
+            .build();
+    Class<? extends RuntimeException> expected =
+        conditional ? CommitFailedException.class : NoSuchTableException.class;
+    Assertions.assertThrows(expected, () -> openHouseInternalRepository.save(update));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void onlyConditionalLockRejectsARebasedPolicyUpdate(boolean conditional) {
+    TableDto created =
+        openHouseInternalRepository.save(
+            TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build());
+    TableIdentifier id = TableIdentifier.of(created.getDatabaseId(), created.getTableId());
+    try {
+      TableDto lock =
+          created
+              .toBuilder()
+              .tableVersion(created.getTableLocation())
+              .conditionalLock(conditional)
+              .policies(
+                  created
+                      .getPolicies()
+                      .toBuilder()
+                      .lockState(LockState.builder().locked(true).build())
+                      .build())
+              .build();
+      Mockito.doAnswer(
+              invocation -> {
+                Object staged = invocation.callRealMethod();
+                catalog.loadTable(id).updateProperties().set("concurrent.write", "kept").commit();
+                return staged;
+              })
+          .when(tablePolicyManager)
+          .managePoliciesOnUpdateIfNeeded(Mockito.any(), Mockito.eq(lock), Mockito.anyMap());
+
+      if (conditional) {
+        Assertions.assertThrows(
+            CommitFailedException.class, () -> openHouseInternalRepository.save(lock));
+      } else {
+        openHouseInternalRepository.save(lock);
+      }
+      TableDto after = openHouseInternalRepository.findById(getPrimaryKey(created)).get();
+      Assertions.assertEquals("kept", after.getTableProperties().get("concurrent.write"));
+      Assertions.assertEquals(!conditional, after.getPolicies().getLockState() != null);
+    } finally {
+      openHouseInternalRepository.deleteById(getPrimaryKey(created));
+    }
+  }
 
   @ParameterizedTest
   @ValueSource(strings = {"true", "false"})

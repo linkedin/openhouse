@@ -400,15 +400,19 @@ public class TablesController {
 
   @Operation(
       summary = "Create lock on Table",
-      description = "Create lock on a table identified by databaseId and tableId",
+      description =
+          "Looks up the table by name. When expectedTableUUID or expectedCreationTime is supplied, "
+              + "every supplied value must match. "
+              + "Older servers ignore these fields; upgrade all serving instances before relying on them.",
       tags = {"Table"})
   @ApiResponses(
       value = {
-        @ApiResponse(responseCode = "204", description = "lock PATCH: NO_CONTENT"),
-        @ApiResponse(responseCode = "400", description = "lock PATCH: BAD_REQUEST"),
-        @ApiResponse(responseCode = "401", description = "lock PATCH: UNAUTHORIZED"),
-        @ApiResponse(responseCode = "403", description = "lock PATCH: FORBIDDEN"),
-        @ApiResponse(responseCode = "404", description = "lock PATCH: TABLE_NOT_FOUND")
+        @ApiResponse(responseCode = "201", description = "lock POST: CREATED"),
+        @ApiResponse(responseCode = "400", description = "lock POST: BAD_REQUEST"),
+        @ApiResponse(responseCode = "401", description = "lock POST: UNAUTHORIZED"),
+        @ApiResponse(responseCode = "403", description = "lock POST: FORBIDDEN"),
+        @ApiResponse(responseCode = "404", description = "lock POST: TABLE_NOT_FOUND"),
+        @ApiResponse(responseCode = "409", description = "Lock conflict or table identity changed")
       })
   @PostMapping(
       value = {"/v1/databases/{databaseId}/tables/{tableId}/lock"},
