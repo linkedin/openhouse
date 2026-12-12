@@ -1,6 +1,8 @@
 package com.linkedin.openhouse.optimizer.observation;
 
+import com.linkedin.openhouse.optimizer.db.OperationType;
 import com.linkedin.openhouse.optimizer.repository.TableObservationsRepository;
+import java.time.Duration;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -10,7 +12,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Spring Boot wiring for the sink-agnostic observation pipeline.
+ * Spring Boot wiring for the sink-agnostic observation pipeline and code-registered metric specs.
  *
  * <p>Deployments add external sinks (e.g. a LinkedIn Kafka {@link ObservationSink}) simply by
  * registering an {@link ObservationSink} bean — no bean-name convention is required, and {@link
@@ -34,5 +36,26 @@ public class ObservationConfiguration {
   @ConditionalOnMissingBean(ObservationPublisher.class)
   public ObservationPublisher observationPublisher(ObjectProvider<ObservationSink> sinks) {
     return new CompositeObservationPublisher(sinks.orderedStream().collect(Collectors.toList()));
+  }
+
+  @Bean
+  public ObservationMetricSpec statsDueAtSpec() {
+    long dayMs = Duration.ofHours(24).toMillis();
+    return ObservationMetricSpec.ageBuckets(
+        OperationType.TABLE_STATS_COLLECTION, ObservationMetrics.DUE_AT, dayMs);
+  }
+
+  @Bean
+  public ObservationMetricSpec ofdDueAtSpec() {
+    long threeDaysMs = Duration.ofHours(72).toMillis();
+    return ObservationMetricSpec.ageBuckets(
+        OperationType.ORPHAN_FILES_DELETION, ObservationMetrics.DUE_AT, threeDaysMs);
+  }
+
+  @Bean
+  public ObservationMetricSpec ofdDueBytesSpec() {
+    long threeDaysMs = Duration.ofHours(72).toMillis();
+    return ObservationMetricSpec.aggregateOnly(
+        OperationType.ORPHAN_FILES_DELETION, ObservationMetrics.DUE_BYTES, threeDaysMs);
   }
 }

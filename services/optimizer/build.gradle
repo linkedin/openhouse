@@ -19,7 +19,8 @@ openApi {
       "--spring.datasource.password=",
       "--spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
       "--spring.jpa.hibernate.ddl-auto=none",
-      "--spring.flyway.enabled=false"
+      "--spring.flyway.enabled=false",
+      "--optimizer.observations.exporter.enabled=false"
     ]
   }
   apiDocsUrl.set("http://localhost:8003/v3/api-docs")
