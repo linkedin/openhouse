@@ -9,13 +9,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzerRunner;
+import com.linkedin.openhouse.optimizer.db.TableObservationsRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.OperationObservationDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
+import com.linkedin.openhouse.optimizer.repository.TableObservationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
@@ -44,6 +47,7 @@ class OptimizerDataServiceImplTest {
   @Autowired TableStatsRepository statsRepository;
   @Autowired TableStatsHistoryRepository statsHistoryRepository;
   @Autowired TableOperationsHistoryRepository operationsHistoryRepository;
+  @Autowired TableObservationsRepository observationsRepository;
 
   // Replace the real analyzer so the trigger is observable and no analysis runs during these tests.
   @MockBean AnalyzerRunner analyzerRunner;
@@ -442,5 +446,105 @@ class OptimizerDataServiceImplTest {
     assertThat(service.getTableStats(UUID.randomUUID().toString())).isEmpty();
     // No rows for this UUID; delete must be a safe no-op (no exception).
     service.deleteTableData(UUID.randomUUID().toString());
+  }
+
+  @Test
+  void updateOperation_publishesAndUpsertsEnrichedObservations() {
+    String op1 = UUID.randomUUID().toString();
+    String op2 = UUID.randomUUID().toString();
+    String tableUuid = UUID.randomUUID().toString();
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(op1)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("spark-job-1")
+            .build());
+
+    Instant obsTime1 = Instant.parse("2026-12-08T01:00:00Z");
+    service.updateOperation(
+        op1,
+        HistoryStatusDto.SUCCESS,
+        null,
+        List.of(
+            OperationObservationDto.builder()
+                .metric("overdue_time")
+                .value(3_600_000.0)
+                .unit("ms")
+                .observedAt(obsTime1)
+                .build(),
+            OperationObservationDto.builder()
+                .metric("overdue_bytes")
+                .value(2048.0)
+                .unit("bytes")
+                .build()));
+
+    List<TableObservationsRow> afterFirst = observationsRepository.findByTableUuid(tableUuid);
+    assertThat(afterFirst).hasSize(2);
+    TableObservationsRow overdueTime =
+        afterFirst.stream()
+            .filter(r -> "overdue_time".equals(r.getMetric()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(overdueTime.getDatabaseName()).isEqualTo("db1");
+    assertThat(overdueTime.getTableName()).isEqualTo("tbl1");
+    assertThat(overdueTime.getScope())
+        .isEqualTo(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION.name());
+    assertThat(overdueTime.getValue()).isEqualTo(3_600_000.0);
+    assertThat(overdueTime.getUnit()).isEqualTo("ms");
+    assertThat(overdueTime.getObservedAt()).isEqualTo(obsTime1);
+    assertThat(overdueTime.getJobId()).isEqualTo("spark-job-1");
+
+    TableObservationsRow overdueBytes =
+        afterFirst.stream()
+            .filter(r -> "overdue_bytes".equals(r.getMetric()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(overdueBytes.getObservedAt()).isNotNull();
+    assertThat(overdueBytes.getValue()).isEqualTo(2048.0);
+
+    // Second callback upserts latest value in place for the same (tableUuid, operationType,
+    // metric).
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(op2)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("spark-job-2")
+            .build());
+    service.updateOperation(
+        op2,
+        HistoryStatusDto.SUCCESS,
+        null,
+        List.of(
+            OperationObservationDto.builder()
+                .metric("overdue_time")
+                .value(0.0)
+                .unit("ms")
+                .build()));
+
+    List<TableObservationsRow> afterSecond = observationsRepository.findByTableUuid(tableUuid);
+    assertThat(afterSecond).hasSize(2);
+    TableObservationsRow updatedTime =
+        afterSecond.stream()
+            .filter(r -> "overdue_time".equals(r.getMetric()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(updatedTime.getValue()).isEqualTo(0.0);
+    assertThat(updatedTime.getJobId()).isEqualTo("spark-job-2");
+
+    // Dropping the table deletes current observations too.
+    service.deleteTableData(tableUuid);
+    assertThat(observationsRepository.findByTableUuid(tableUuid)).isEmpty();
   }
 }
