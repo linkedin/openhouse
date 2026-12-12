@@ -6,6 +6,7 @@ import com.linkedin.openhouse.common.stats.model.CommitEventTable;
 import com.linkedin.openhouse.common.stats.model.CommitEventTablePartitionStats;
 import com.linkedin.openhouse.common.stats.model.CommitEventTablePartitions;
 import com.linkedin.openhouse.common.stats.model.IcebergTableStats;
+import com.linkedin.openhouse.jobs.spark.optimizer.DueAtObservation;
 import com.linkedin.openhouse.jobs.spark.optimizer.OptimizerServiceClient;
 import com.linkedin.openhouse.jobs.spark.state.StateManager;
 import com.linkedin.openhouse.jobs.util.AppConstants;
@@ -202,7 +203,8 @@ public class BatchedTableStatsCollectionSparkApp extends BaseSparkApp {
               .databaseName(entry.getDatabaseName())
               .tableName(entry.getTableName())
               .operationType(UpdateOperationRequest.OperationTypeEnum.TABLE_STATS_COLLECTION)
-              .failureReason(result.failureReason().orElse(null));
+              .failureReason(result.failureReason().orElse(null))
+              .observations(result.observations().isEmpty() ? null : result.observations());
       if (!client.get().updateOperation(entry.getOperationId().orElse(null), body).isPresent()) {
         log.error(
             "Failed to report operation result after retries; row will stay SCHEDULED until stale-timeout: operationId={} fqtn={}",
@@ -246,7 +248,7 @@ public class BatchedTableStatsCollectionSparkApp extends BaseSparkApp {
             entry.getOperationId().orElse(""));
         collectAndPublish(fqtn);
         log.info("Stats collection success: fqtn={}", fqtn);
-        result = TableOperationResult.success();
+        result = TableOperationResult.success(DueAtObservation.caughtUp());
       } catch (Throwable t) {
         log.error(
             "Stats collection failed: fqtn={} operationId={}",

@@ -4,6 +4,8 @@ import com.google.common.collect.Iterables;
 import com.linkedin.openhouse.common.metrics.DefaultOtelConfig;
 import com.linkedin.openhouse.common.metrics.OtelEmitter;
 import com.linkedin.openhouse.jobs.exception.TableValidationException;
+import com.linkedin.openhouse.jobs.spark.optimizer.DueAtObservation;
+import com.linkedin.openhouse.jobs.spark.optimizer.DueBytesObservation;
 import com.linkedin.openhouse.jobs.spark.optimizer.OptimizerServiceClient;
 import com.linkedin.openhouse.jobs.spark.state.StateManager;
 import com.linkedin.openhouse.jobs.util.AppConstants;
@@ -222,7 +224,8 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
               .databaseName(entry.getDatabaseName())
               .tableName(entry.getTableName())
               .operationType(UpdateOperationRequest.OperationTypeEnum.ORPHAN_FILES_DELETION)
-              .failureReason(result.failureReason().orElse(null));
+              .failureReason(result.failureReason().orElse(null))
+              .observations(result.observations().isEmpty() ? null : result.observations());
       if (!client.get().updateOperation(entry.getOperationId().orElse(null), body).isPresent()) {
         log.error(
             "Failed to report operation result after retries; row will stay SCHEDULED until stale-timeout: operationId={} fqtn={}",
@@ -283,7 +286,8 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
             Attributes.of(AttributeKey.stringKey(AppConstants.TABLE_NAME), fqtn));
         validate(fqtn);
         log.info("OFD success: fqtn={} orphansDetected={}", fqtn, orphanCount);
-        result = TableOperationResult.success();
+        result =
+            TableOperationResult.success(DueAtObservation.caughtUp(), DueBytesObservation.zero());
       } catch (Throwable t) {
         log.error("OFD failed: fqtn={} operationId={}", fqtn, entry.getOperationId().orElse(""), t);
         result = TableOperationResult.failure(t);
