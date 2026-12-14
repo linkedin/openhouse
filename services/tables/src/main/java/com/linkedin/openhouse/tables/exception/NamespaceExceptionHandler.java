@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.exception;
 
+import com.linkedin.openhouse.common.api.validator.NamespacePropertyLimits.LimitExceededException;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
@@ -25,6 +26,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @Slf4j
 public class NamespaceExceptionHandler {
+  @ExceptionHandler(LimitExceededException.class)
+  public ResponseEntity<NamespaceErrorResponse> handlePropertyLimit(
+      LimitExceededException exception) {
+    return respond(HttpStatus.BAD_REQUEST, "BadRequestException", exception.getMessage());
+  }
+
   @ExceptionHandler(InvalidPropertyUpdateException.class)
   public ResponseEntity<NamespaceErrorResponse> handleInvalidProperties() {
     return respond(

@@ -26,6 +26,10 @@ The public API requires create, update, and removal keys to contain well-formed 
 at most 512 UTF-16 code units. Empty keys, spaces, accents, case differences, and supplementary
 characters round-trip.
 
+House Tables also checks the [proposed property limits](../tables/NAMESPACES.md#create-and-edit-metadata)
+on every create and complete replacement. An oversized document returns 400 without advancing
+the stored revision.
+
 ## Deletion and recovery
 
 Deleting namespace metadata leaves table metadata and files intact. The public API permits

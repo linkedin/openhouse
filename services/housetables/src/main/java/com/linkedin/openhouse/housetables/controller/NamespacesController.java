@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.controller;
 
+import com.linkedin.openhouse.common.api.validator.NamespacePropertyLimits.LimitExceededException;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
@@ -165,6 +166,13 @@ public class NamespacesController {
   public ResponseEntity<NamespaceErrorResponse> handleConcurrentModification() {
     return renderFailure(
         HttpStatus.CONFLICT, "CommitFailedException", "Namespace was concurrently modified.");
+  }
+
+  @Hidden
+  @ExceptionHandler(LimitExceededException.class)
+  public ResponseEntity<NamespaceErrorResponse> handlePropertyLimit(
+      LimitExceededException exception) {
+    return renderFailure(HttpStatus.BAD_REQUEST, "InvalidRequestException", exception.getMessage());
   }
 
   @Hidden

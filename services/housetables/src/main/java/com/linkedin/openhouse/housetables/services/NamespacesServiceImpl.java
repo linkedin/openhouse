@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.services;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
+import com.linkedin.openhouse.common.api.validator.NamespacePropertyLimits;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
@@ -52,6 +53,7 @@ public class NamespacesServiceImpl implements NamespacesService {
   public NamespaceMetadata createNamespace(String namespaceName, Map<String, String> properties)
       throws AlreadyExistsException {
     requireJdbcBackend();
+    NamespacePropertyLimits.validate(properties);
     try {
       return transactions.execute(
           status -> {
@@ -139,6 +141,7 @@ public class NamespacesServiceImpl implements NamespacesService {
                                     || namespaceMetadata.getProperties() == null) {
                                   throw new InvalidNamespaceDocumentException();
                                 }
+                                NamespacePropertyLimits.validate(namespaceMetadata.getProperties());
                                 long version;
                                 if (namespace
                                     .getProperties()
