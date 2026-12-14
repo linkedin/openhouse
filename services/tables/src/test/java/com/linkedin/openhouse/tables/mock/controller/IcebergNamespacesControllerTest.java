@@ -9,11 +9,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.linkedin.openhouse.common.audit.AuditHandler;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
 import com.linkedin.openhouse.internal.catalog.repository.HouseNamespaceRepository;
+import com.linkedin.openhouse.tables.audit.model.NamespaceAuditEvent;
+import com.linkedin.openhouse.tables.audit.model.OperationStatus;
+import com.linkedin.openhouse.tables.audit.model.OperationType;
 import com.linkedin.openhouse.tables.authorization.AuthorizationHandler;
 import com.linkedin.openhouse.tables.authorization.Privileges;
 import com.linkedin.openhouse.tables.controller.IcebergNamespacesController;
@@ -24,11 +28,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -50,6 +56,7 @@ class IcebergNamespacesControllerTest {
   @Autowired private IcebergNamespacesController controller;
   @MockBean private HouseNamespaceRepository repository;
   @MockBean private AuthorizationHandler authorizationHandler;
+  @MockBean private AuditHandler<NamespaceAuditEvent> namespaceAuditHandler;
 
   @BeforeEach
   void setUp() {
@@ -89,6 +96,38 @@ class IcebergNamespacesControllerTest {
         .andExpect(status().isNoContent())
         .andExpect(content().string(""));
     verify(repository).delete("foo");
+    ArgumentCaptor<NamespaceAuditEvent> audit = ArgumentCaptor.forClass(NamespaceAuditEvent.class);
+    verify(namespaceAuditHandler, times(4)).audit(audit.capture());
+    assertEquals(
+        List.of(
+            OperationType.CREATE, OperationType.READ, OperationType.UPDATE, OperationType.DELETE),
+        audit.getAllValues().stream()
+            .map(NamespaceAuditEvent::getOperationType)
+            .collect(Collectors.toList()));
+    audit
+        .getAllValues()
+        .forEach(
+            event -> {
+              assertEquals("foo", event.getNamespace());
+              assertEquals(OperationStatus.SUCCESS, event.getOperationStatus());
+              assertNotNull(event.getUser());
+            });
+  }
+
+  @Test
+  void auditFailureDoesNotChangeSuccessfulOrDeniedDrop() throws Exception {
+    doThrow(new IllegalStateException("audit handler unavailable"))
+        .when(namespaceAuditHandler)
+        .audit(any());
+    mvc.perform(delete("/v1/catalog_name/namespaces/foo")).andExpect(status().isNoContent());
+    when(authorizationHandler.checkAccessDecision(
+            anyString(), any(DatabaseDto.class), eq(Privileges.SYSTEM_ADMIN)))
+        .thenReturn(false);
+    mvc.perform(delete("/v1/catalog_name/namespaces/foo")).andExpect(status().isForbidden());
+    ArgumentCaptor<NamespaceAuditEvent> audit = ArgumentCaptor.forClass(NamespaceAuditEvent.class);
+    verify(namespaceAuditHandler, times(2)).audit(audit.capture());
+    assertEquals(OperationStatus.FAILED, audit.getValue().getOperationStatus());
+    assertEquals(OperationType.DELETE, audit.getValue().getOperationType());
   }
 
   @Test
