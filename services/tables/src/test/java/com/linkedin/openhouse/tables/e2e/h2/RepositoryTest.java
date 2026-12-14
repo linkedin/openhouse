@@ -1823,6 +1823,39 @@ public class RepositoryTest {
     Assertions.assertFalse(openHouseInternalRepository.existsById(primaryKey));
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        CatalogConstants.REPLICA_SCHEMAS_KEY,
+        CatalogConstants.REPLICA_CURRENT_SCHEMA_ID_KEY
+      })
+  void testUserCannotSetReplicaSchemaProperties(String property) {
+    TableDto created =
+        openHouseInternalRepository.save(
+            TABLE_DTO
+                .toBuilder()
+                .tableId("reservedReplicaSchemaProperties")
+                .tableVersion(INITIAL_TABLE_VERSION)
+                .build());
+    try {
+      Map<String, String> properties = new HashMap<>(created.getTableProperties());
+      properties.put(property, CatalogConstants.REPLICA_SCHEMAS_KEY.equals(property) ? "[]" : "0");
+      TableDto update =
+          created
+              .toBuilder()
+              .tableVersion(created.getTableLocation())
+              .tableProperties(properties)
+              .build();
+      UnsupportedClientOperationException e =
+          Assertions.assertThrows(
+              UnsupportedClientOperationException.class,
+              () -> openHouseInternalRepository.save(update));
+      Assertions.assertTrue(e.getMessage().contains("Can't add, alter or drop table properties"));
+    } finally {
+      openHouseInternalRepository.deleteById(getPrimaryKey(created));
+    }
+  }
+
   @Test
   void testReplicaSyncKeepsSourceSchemaIds() {
     final String tblName = "replicaSchemaHistory";
@@ -1883,6 +1916,9 @@ public class RepositoryTest {
         table.schemas().keySet().stream().sorted().collect(Collectors.toList()));
     Assertions.assertTrue(table.schemas().get(1).sameSchema(s1));
     Assertions.assertEquals(2, table.schema().schemaId());
+    Assertions.assertFalse(table.properties().containsKey(CatalogConstants.REPLICA_SCHEMAS_KEY));
+    Assertions.assertFalse(
+        table.properties().containsKey(CatalogConstants.REPLICA_CURRENT_SCHEMA_ID_KEY));
 
     // The source made schema 1 current again: no evolution check rejects the dropped column.
     replica =
