@@ -6,6 +6,8 @@ import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.tables.api.spec.namespace.NamespaceErrorResponse;
 import com.linkedin.openhouse.tables.api.spec.namespace.NamespaceErrorResponse.NamespaceError;
 import com.linkedin.openhouse.tables.controller.IcebergNamespacesController;
+import javax.validation.ConstraintViolationException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 /** Keeps Iceberg REST's nested error envelope limited to namespace endpoints. */
 @RestControllerAdvice(assignableTypes = IcebergNamespacesController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
+@Slf4j
 public class NamespaceExceptionHandler {
   @ExceptionHandler(InvalidPropertyUpdateException.class)
   public ResponseEntity<NamespaceErrorResponse> handleInvalidProperties() {
@@ -62,7 +65,7 @@ public class NamespaceExceptionHandler {
     return respond(HttpStatus.BAD_REQUEST, "BadRequestException", "Invalid namespace request");
   }
 
-  @ExceptionHandler(HttpMessageNotReadableException.class)
+  @ExceptionHandler({HttpMessageNotReadableException.class, ConstraintViolationException.class})
   public ResponseEntity<NamespaceErrorResponse> handleInvalidRequest() {
     return respond(HttpStatus.BAD_REQUEST, "BadRequestException", "Invalid namespace request");
   }
@@ -78,7 +81,8 @@ public class NamespaceExceptionHandler {
   }
 
   @ExceptionHandler({AuthorizationServiceException.class, RuntimeException.class})
-  public ResponseEntity<NamespaceErrorResponse> handleNamespaceFailure() {
+  public ResponseEntity<NamespaceErrorResponse> handleNamespaceFailure(RuntimeException failure) {
+    log.error("Namespace operation failed", failure);
     return respond(HttpStatus.INTERNAL_SERVER_ERROR, "RESTException", "Namespace operation failed");
   }
 
