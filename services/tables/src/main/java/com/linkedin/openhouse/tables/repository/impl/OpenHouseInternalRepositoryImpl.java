@@ -47,6 +47,7 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
@@ -898,11 +900,13 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    */
   private boolean doSyncReplicaSchemasIfNeeded(
       Schema writeSchema, Table table, TableDto tableDto, UpdateProperties updateProperties) {
-    List<Schema> sent = new ArrayList<>();
-    if (tableDto.getNewIntermediateSchemas() != null) {
-      tableDto.getNewIntermediateSchemas().stream().map(SchemaParser::fromJson).forEach(sent::add);
-    }
-    sent.add(writeSchema);
+    List<Schema> sent =
+        Stream.concat(
+                Optional.ofNullable(tableDto.getNewIntermediateSchemas())
+                    .orElseGet(Collections::emptyList).stream()
+                    .map(SchemaParser::fromJson),
+                Stream.of(writeSchema))
+            .collect(Collectors.toList());
     String tableName = tableDto.getDatabaseId() + "." + tableDto.getTableId();
     List<Schema> newSchemas = ReplicaSchemaHistory.newSchemas(tableName, table.schemas(), sent);
     if (newSchemas.isEmpty() && writeSchema.schemaId() == table.schema().schemaId()) {
