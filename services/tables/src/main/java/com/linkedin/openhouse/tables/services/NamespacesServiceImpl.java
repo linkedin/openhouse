@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.services;
 
 import com.linkedin.openhouse.common.api.validator.NamespacePropertyLimits;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
 import com.linkedin.openhouse.internal.catalog.model.NamespacePropertyUpdate;
@@ -32,7 +33,7 @@ public class NamespacesServiceImpl implements NamespacesService {
   @Override
   public NamespaceMetadata createNamespace(
       String namespace, Map<String, String> properties, String principal)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, RequestValidationFailureException {
     authorizeNamespace(namespace, principal, Privileges.SYSTEM_ADMIN);
     NamespacePropertyLimits.validate(properties);
     return namespaceRepository.create(namespace, properties);
@@ -48,7 +49,7 @@ public class NamespacesServiceImpl implements NamespacesService {
   @Override
   public NamespacePropertyUpdate updateNamespaceProperties(
       String namespace, Map<String, String> updates, Set<String> removals, String principal)
-      throws NotFoundException, InvalidPropertyUpdateException {
+      throws NotFoundException, InvalidPropertyUpdateException, RequestValidationFailureException {
     authorizeNamespace(namespace, principal, Privileges.SYSTEM_ADMIN);
     if (!Collections.disjoint(updates.keySet(), removals)) {
       throw new InvalidPropertyUpdateException("Updates and removals must use disjoint keys");

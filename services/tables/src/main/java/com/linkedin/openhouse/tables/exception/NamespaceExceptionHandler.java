@@ -1,8 +1,8 @@
 package com.linkedin.openhouse.tables.exception;
 
-import com.linkedin.openhouse.common.api.validator.NamespacePropertyLimits.LimitExceededException;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.tables.api.spec.namespace.NamespaceErrorResponse;
 import com.linkedin.openhouse.tables.api.spec.namespace.NamespaceErrorResponse.NamespaceError;
@@ -26,9 +26,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @Slf4j
 public class NamespaceExceptionHandler {
-  @ExceptionHandler(LimitExceededException.class)
-  public ResponseEntity<NamespaceErrorResponse> handlePropertyLimit(
-      LimitExceededException exception) {
+  @ExceptionHandler(RequestValidationFailureException.class)
+  public ResponseEntity<NamespaceErrorResponse> handleRequestValidationFailure(
+      RequestValidationFailureException exception) {
     return respond(HttpStatus.BAD_REQUEST, "BadRequestException", exception.getMessage());
   }
 

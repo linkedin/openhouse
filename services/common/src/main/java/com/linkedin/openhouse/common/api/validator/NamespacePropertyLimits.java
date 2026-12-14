@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.common.api.validator;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
@@ -10,9 +11,10 @@ public final class NamespacePropertyLimits {
 
   private NamespacePropertyLimits() {}
 
-  public static void validate(Map<String, String> properties) {
+  public static void validate(Map<String, String> properties)
+      throws RequestValidationFailureException {
     if (properties.size() > MAX_PROPERTIES) {
-      throw new LimitExceededException(
+      throw new RequestValidationFailureException(
           "A namespace may contain at most " + MAX_PROPERTIES + " properties");
     }
     if (properties.values().stream()
@@ -21,14 +23,8 @@ public final class NamespacePropertyLimits {
                 value != null
                     && (value.length() > MAX_VALUE_BYTES
                         || value.getBytes(StandardCharsets.UTF_8).length > MAX_VALUE_BYTES))) {
-      throw new LimitExceededException(
+      throw new RequestValidationFailureException(
           "Each namespace property value may contain at most " + MAX_VALUE_BYTES + " UTF-8 bytes");
-    }
-  }
-
-  public static final class LimitExceededException extends RuntimeException {
-    private LimitExceededException(String message) {
-      super(message);
     }
   }
 }
