@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.TableMetadata;
 
@@ -59,13 +60,13 @@ public final class ReplicaSchemaHistory {
             table,
             String.format("schema-id %d is not the replica's next schema-id %d", id, nextId));
       }
-      for (Schema existing : replica.values()) {
-        if (existing.sameSchema(schema)) {
-          throw diverged(
-              table,
-              String.format(
-                  "schema-id %d repeats the replica's schema-id %d", id, existing.schemaId()));
-        }
+      Optional<Schema> duplicate =
+          replica.values().stream().filter(existing -> existing.sameSchema(schema)).findFirst();
+      if (duplicate.isPresent()) {
+        throw diverged(
+            table,
+            String.format(
+                "schema-id %d repeats the replica's schema-id %d", id, duplicate.get().schemaId()));
       }
       added.put(id, schema);
       nextId++;
