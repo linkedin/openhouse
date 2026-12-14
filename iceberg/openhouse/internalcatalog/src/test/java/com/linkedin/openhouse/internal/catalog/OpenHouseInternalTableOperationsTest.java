@@ -77,8 +77,10 @@ import org.apache.iceberg.types.Types;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
@@ -196,6 +198,57 @@ public class OpenHouseInternalTableOperationsTest {
               openHouseInternalTableOperations.doCommit(base, base.replaceProperties(properties)));
     }
     Assertions.assertNull(judged.get());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"stale", "matching", "absent", "unconditional"})
+  void metadataOnlyLockCommitChecksDeclaredBase(
+      String declaredBase, @TempDir java.nio.file.Path directory) throws IOException {
+    java.nio.file.Path persisted = directory.resolve("replacement.metadata.json");
+    TableMetadata replacement =
+        TableMetadata.newTableMetadata(
+            BASE_TABLE_METADATA.schema(),
+            BASE_TABLE_METADATA.spec(),
+            directory.resolve("replacement").toString(),
+            Collections.emptyMap());
+    Files.write(persisted, TableMetadataParser.toJson(replacement).getBytes());
+    TableMetadata base =
+        TableMetadataParser.read(new HadoopFileIO(new Configuration()), persisted.toString());
+    Map<String, String> properties = new HashMap<>(base.properties());
+    properties.put(
+        getCanonicalFieldName("policies"),
+        "{\"lockState\":{\"locked\":true,\"reason\":\"SYSTEM_ONLY\"}}");
+    if ("stale".equals(declaredBase) || "matching".equals(declaredBase)) {
+      properties.put(CatalogConstants.CONDITIONAL_LOCK_KEY, "true");
+    }
+    if (!"absent".equals(declaredBase)) {
+      properties.put(
+          CatalogConstants.COMMIT_KEY,
+          "matching".equals(declaredBase)
+              ? persisted.toString()
+              : directory.resolve("original.metadata.json").toString());
+    }
+
+    try (MockedStatic<TableMetadataParser> metadataFiles = mockStatic(TableMetadataParser.class)) {
+      when(mockHouseTableMapper.toHouseTable(any(TableMetadata.class), any()))
+          .thenReturn(HouseTable.builder().build());
+      if ("stale".equals(declaredBase)) {
+        Assertions.assertThrows(
+            CommitFailedException.class,
+            () ->
+                openHouseInternalTableOperations.doCommit(
+                    base, base.replaceProperties(properties)));
+        metadataFiles.verify(() -> TableMetadataParser.write(any(), any()), never());
+        verify(mockHouseTableRepository, never()).save(any());
+      } else {
+        openHouseInternalTableOperations.doCommit(base, base.replaceProperties(properties));
+        verify(mockHouseTableRepository)
+            .save(
+                Mockito.argThat(
+                    (HouseTable row) ->
+                        row.isConditionalLock() == "matching".equals(declaredBase)));
+      }
+    }
   }
 
   /**
@@ -1584,8 +1637,9 @@ public class OpenHouseInternalTableOperationsTest {
     }
   }
 
-  @Test
-  void testCommitSeedsCacheForSubsequentRefresh() {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void testCommitSeedsCacheForGuardedSubsequentCommit(boolean stale) {
     AtomicReference<HouseTable> savedHouseTable = new AtomicReference<>();
     HouseTablePrimaryKey primaryKey =
         HouseTablePrimaryKey.builder()
@@ -1596,6 +1650,8 @@ public class OpenHouseInternalTableOperationsTest {
         .thenAnswer(
             invocation -> {
               TableMetadata tableMetadata = invocation.getArgument(0);
+              Assertions.assertFalse(
+                  tableMetadata.properties().containsKey(CatalogConstants.CONDITIONAL_LOCK_KEY));
               HouseTable mappedHouseTable =
                   HouseTable.builder()
                       .databaseId(TEST_TABLE_IDENTIFIER.namespace().toString())
@@ -1639,6 +1695,7 @@ public class OpenHouseInternalTableOperationsTest {
                       Mockito.any(TableMetadata.class),
                       Mockito.any(org.apache.iceberg.io.OutputFile.class)))
           .thenAnswer(invocation -> null);
+      parserMock.clearInvocations();
 
       openHouseInternalTableOperations.doCommit(BASE_TABLE_METADATA, metadata);
       refreshedOperations.refresh();
@@ -1648,6 +1705,26 @@ public class OpenHouseInternalTableOperationsTest {
       parserMock.verify(
           () -> TableMetadataParser.read(Mockito.any(FileIO.class), Mockito.eq(committedLocation)),
           never());
+
+      TableMetadata cachedBase = refreshedOperations.current();
+      Map<String, String> lockProperties = new HashMap<>(cachedBase.properties());
+      lockProperties.put(CatalogConstants.CONDITIONAL_LOCK_KEY, "true");
+      lockProperties.put(
+          CatalogConstants.COMMIT_KEY,
+          stale ? UUID.randomUUID() + "/older.metadata.json" : committedLocation);
+      lockProperties.put(
+          getCanonicalFieldName("policies"),
+          "{\"lockState\":{\"locked\":true,\"reason\":\"SYSTEM_ONLY\"}}");
+      TableMetadata lockMetadata = cachedBase.replaceProperties(lockProperties);
+      if (stale) {
+        Assertions.assertThrows(
+            CommitFailedException.class,
+            () -> refreshedOperations.doCommit(cachedBase, lockMetadata));
+      } else {
+        refreshedOperations.doCommit(cachedBase, lockMetadata);
+      }
+      verify(mockHouseTableRepository, times(stale ? 1 : 2)).save(any());
+      parserMock.verify(() -> TableMetadataParser.write(any(), any()), times(stale ? 1 : 2));
     }
   }
 

@@ -1501,6 +1501,38 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
         .andExpect(jsonPath("$.pageResults.content[*].entityType", everyItem(is("VIEW"))));
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void testPutViewRejectsTableOnlyMetadataPrecondition(boolean existing) throws Exception {
+    String tableId = "guarded_view";
+    if (existing) {
+      seedTypedRow(ENTITY_TYPE_DB, tableId, EntityType.VIEW);
+    }
+    UserTableRowPrimaryKey key =
+        UserTableRowPrimaryKey.builder().databaseId(ENTITY_TYPE_DB).tableId(tableId).build();
+    Optional<UserTableRow> before = htsRepository.findById(key);
+    UserTable view =
+        UserTable.builder()
+            .databaseId(ENTITY_TYPE_DB)
+            .tableId(tableId)
+            .tableVersion(before.map(UserTableRow::getMetadataLocation).orElse(null))
+            .expectedMetadataLocation("/observed")
+            .metadataLocation("/new")
+            .build();
+
+    mvc.perform(
+            MockMvcRequestBuilders.put("/hts/views")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    CreateUpdateEntityRequestBody.<UserTable>builder()
+                        .entity(view)
+                        .build()
+                        .toJson()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message", containsString("expectedMetadataLocation")));
+    assertThat(htsRepository.findById(key)).isEqualTo(before);
+  }
+
   @Test
   public void testPutViewCreatesThenUpdates() throws Exception {
     UserTable view =

@@ -145,6 +145,10 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
           occupant.get().getEntityType(), tableDto.getDatabaseId() + "." + tableDto.getTableId());
     }
     if (!occupant.isPresent()) {
+      if (tableDto.isConditionalLock()) {
+        throw new CommitFailedException(
+            "Table %s disappeared before the lock was saved", tableIdentifier);
+      }
       creationEligibilityCheck(tableDto);
       PartitionSpec partitionSpec = partitionSpecMapper.toPartitionSpec(tableDto);
       log.info(
@@ -198,7 +202,15 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
           tableIdentifier,
           System.currentTimeMillis() - startTime);
     } else {
-      table = catalog.loadTable(tableIdentifier);
+      try {
+        table = catalog.loadTable(tableIdentifier);
+      } catch (NoSuchTableException e) {
+        if (tableDto.isConditionalLock()) {
+          throw new CommitFailedException(
+              e, "Table %s disappeared before the lock was saved", tableIdentifier);
+        }
+        throw e;
+      }
       Transaction transaction = table.newTransaction();
       updateEligibilityCheck(table, tableDto);
 
@@ -215,6 +227,9 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
       // TODO remove tableTypeAdded after all existing tables have been back-filled to have a
       // tableType
       boolean tableTypeAdded = checkIfTableTypeAdded(updateProperties, table.properties());
+      if (tableDto.isConditionalLock()) {
+        updateProperties.set(CONDITIONAL_LOCK_KEY, "true");
+      }
       updateProperties.set(COMMIT_KEY, tableDto.getTableVersion()).commit();
       // this relies on forked iceberg-core to use this property for building the base transaction
       // retryer
