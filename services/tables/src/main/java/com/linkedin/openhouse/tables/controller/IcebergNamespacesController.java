@@ -8,6 +8,7 @@ import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
 import com.linkedin.openhouse.internal.catalog.model.NamespacePropertyUpdate;
 import com.linkedin.openhouse.tables.api.spec.namespace.CreateNamespaceRequest;
 import com.linkedin.openhouse.tables.api.spec.namespace.NamespaceErrorResponse;
+import com.linkedin.openhouse.tables.api.spec.namespace.NamespaceName;
 import com.linkedin.openhouse.tables.api.spec.namespace.NamespaceResponse;
 import com.linkedin.openhouse.tables.api.spec.namespace.UpdateNamespacePropertiesRequest;
 import com.linkedin.openhouse.tables.api.spec.namespace.UpdateNamespacePropertiesResponse;
@@ -24,6 +25,7 @@ import javax.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.annotation.Secured;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** The prefix identifies the client catalog; namespaces contain exactly one name. */
 @RestController
+@Validated
 @RequiredArgsConstructor
 @RequestMapping(value = "/v1/{prefix}/namespaces", produces = "application/json")
 @ApiResponses({
@@ -92,7 +95,8 @@ public class IcebergNamespacesController {
   @GetMapping("/{namespace}")
   @Secured(Privileges.Privilege.GET_TABLE_METADATA)
   public NamespaceResponse loadNamespaceMetadata(
-      @PathVariable String prefix, @PathVariable String namespace) throws NotFoundException {
+      @PathVariable String prefix, @PathVariable @NamespaceName String namespace)
+      throws NotFoundException {
     NamespaceMetadata result =
         namespacesService.loadNamespaceMetadata(namespace, extractAuthenticatedUserPrincipal());
     return new NamespaceResponse(
@@ -111,7 +115,7 @@ public class IcebergNamespacesController {
   @Secured(Privileges.Privilege.SYSTEM_ADMIN)
   public UpdateNamespacePropertiesResponse updateNamespaceProperties(
       @PathVariable String prefix,
-      @PathVariable String namespace,
+      @PathVariable @NamespaceName String namespace,
       @Valid @RequestBody UpdateNamespacePropertiesRequest request)
       throws NotFoundException, InvalidPropertyUpdateException {
     NamespacePropertyUpdate result =
@@ -135,7 +139,8 @@ public class IcebergNamespacesController {
   @DeleteMapping("/{namespace}")
   @Secured(Privileges.Privilege.SYSTEM_ADMIN)
   public ResponseEntity<Void> dropNamespace(
-      @PathVariable String prefix, @PathVariable String namespace) throws NotFoundException {
+      @PathVariable String prefix, @PathVariable @NamespaceName String namespace)
+      throws NotFoundException {
     namespacesService.dropNamespace(namespace, extractAuthenticatedUserPrincipal());
     return ResponseEntity.noContent().build();
   }

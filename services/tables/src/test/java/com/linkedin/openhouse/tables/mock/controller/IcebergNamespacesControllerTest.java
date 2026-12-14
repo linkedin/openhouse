@@ -166,6 +166,20 @@ class IcebergNamespacesControllerTest {
   }
 
   @Test
+  void invalidNamespacePathsReturnBadRequest() throws Exception {
+    String path = "/v1/catalog_name/namespaces/{namespace}";
+    mvc.perform(get(path, "caf\u00e9"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.type").value("BadRequestException"));
+    mvc.perform(
+            post(path + "/properties", "a".repeat(129))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(delete(path, "not.valid")).andExpect(status().isBadRequest());
+  }
+
+  @Test
   void invalidCreateReportsNamespaceWithoutPropertyValues() throws Exception {
     mvc.perform(
             post("/v1/foo/namespaces")
