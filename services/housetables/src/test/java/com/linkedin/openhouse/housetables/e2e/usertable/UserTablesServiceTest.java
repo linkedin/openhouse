@@ -28,6 +28,7 @@ import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.services.UserTablesService;
+import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Metrics;
@@ -739,6 +740,53 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
         NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
     Assertions.assertEquals(
         1,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  /**
+   * Restore reads a version before it expires, then a purge removes it after expiry. When restore
+   * resumes, its claim deletes 0 rows, so it must not bring the table back. The read is stubbed to
+   * return what restore saw before the purge.
+   */
+  @Test
+  public void testUserTableRestoreLosesTheClaimToPurge() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    userTablesService.deleteUserTable(databaseId, tableId, true);
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    long deletedAtMs =
+        userTablesService
+            .getAllSoftDeletedTables(searchByTableId, 0, 1, null)
+            .getContent()
+            .get(0)
+            .getDeletedAtMs();
+    SoftDeletedUserTableRow row =
+        softDeletedHtsJdbcRepository
+            .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+            .get();
+    SoftDeletedUserTableRow staleRead =
+        row.toBuilder().purgeAfterMs(System.currentTimeMillis() + 3_600_000L).build();
+
+    softDeletedHtsJdbcRepository.save(
+        row.toBuilder().purgeAfterMs(System.currentTimeMillis() - 1).build());
+    Assertions.assertEquals(
+        PurgeResult.DELETED,
+        userTablesService.purgeSoftDeletedUserTable(databaseId, tableId, deletedAtMs));
+
+    doReturn(Optional.of(staleRead)).when(softDeletedHtsJdbcRepository).findById(any());
+    NoSuchSoftDeletedUserTableException exception =
+        Assertions.assertThrows(
+            NoSuchSoftDeletedUserTableException.class,
+            () -> userTablesService.restoreUserTable(databaseId, tableId, deletedAtMs));
+
+    // Rejected by the claim, not by the expiry check.
+    assertThat(exception.getMessage()).doesNotContain("cannot be restored");
+    Mockito.reset(softDeletedHtsJdbcRepository);
+    Mockito.verify(htsRepository, Mockito.never()).insertTable(any());
+    Assertions.assertThrows(
+        NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
+    Assertions.assertEquals(
+        0,
         userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
   }
 
