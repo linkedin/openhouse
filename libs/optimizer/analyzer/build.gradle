@@ -20,6 +20,11 @@ dependencies {
   // api: the analyzer's public types (e.g. OperationAnalyzer's signature, OperationTypeDto) come
   // from :services:optimizer, so consumers of this library see them on their compile classpath.
   api project(':libs:optimizer:optimizer-common')
+  implementation project(':integrations:java:iceberg-1.5:openhouse-java-iceberg-1.5-runtime')
+  implementation project(':client:tables-transport')
+  implementation "com.linkedin.iceberg:iceberg-core:${rootProject.ext.iceberg_1_5_version}"
+  compileOnly('org.apache.hadoop:hadoop-common:2.10.0') { transitive = false }
+  implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
   implementation 'org.springframework.boot:spring-boot-starter:2.7.8'
   implementation 'org.springframework.boot:spring-boot-starter-webflux:2.7.8'
   implementation 'org.springframework.boot:spring-boot-starter-data-jpa:2.7.8'

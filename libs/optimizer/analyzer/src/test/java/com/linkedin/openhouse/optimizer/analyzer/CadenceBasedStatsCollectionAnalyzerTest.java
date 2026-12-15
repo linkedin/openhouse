@@ -29,7 +29,7 @@ class CadenceBasedStatsCollectionAnalyzerTest {
   void setUp() {
     analyzer =
         new CadenceBasedStatsCollectionAnalyzer(
-            new CadencePolicy(SUCCESS_INTERVAL, FAILURE_INTERVAL, STALE_TIMEOUT));
+            new CadencePolicy(SUCCESS_INTERVAL, FAILURE_INTERVAL, STALE_TIMEOUT), Optional.empty());
   }
 
   @Test

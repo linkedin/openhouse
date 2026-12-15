@@ -24,8 +24,8 @@ import org.springframework.stereotype.Component;
  * All of the following must be true:
  *
  * <ol>
- *   <li><b>Opt-in.</b> The table sets {@code maintenance.optimizer.stats.enabled=true} in its table
- *       properties. Without this flag, the analyzer ignores the table entirely.
+ *   <li><b>Opt-in.</b> The table sets {@code maintenance.optimizer.stats.enabled=true} or inherits
+ *       that value from its database. An explicit table value takes precedence.
  *   <li><b>No <i>live</i> operation already in flight.</b> If the table has a non-CANCELED
  *       operation row — PENDING or in-progress (SCHEDULING/SCHEDULED) — the scheduler owns it and
  *       the analyzer stays out. A CANCELED row does not block. <b>Exception (deadline):</b> a
@@ -44,8 +44,7 @@ import org.springframework.stereotype.Component;
  *       </ul>
  * </ol>
  *
- * <p>All intervals are configurable via {@code application.properties}. The opt-in property is
- * per-table and managed through the standard table-properties API.
+ * <p>All scheduling intervals are configurable via {@code application.properties}.
  *
  * <p><b>Global toggle.</b> Registered as a bean unless {@code analyzer.stats.enabled=false} (on by
  * default). This deployment-wide flag is distinct from the per-table opt-in property {@code
@@ -59,6 +58,7 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
   static final String STATS_ENABLED_PROPERTY = "maintenance.optimizer.stats.enabled";
 
   private final CadencePolicy cadencePolicy;
+  private final Optional<DatabaseStatsDefaults> databaseDefaults;
 
   @Autowired
   public CadenceBasedStatsCollectionAnalyzer(
@@ -66,24 +66,28 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
       @Value("${stats.failure-retry-hours:1}") long failureRetryHours,
       @Value("${stats.stale-timeout-hours:3}") long staleTimeoutHours,
       @Value("${stats.failure-streak-threshold:3}") int failureStreakThreshold,
-      @Value("${stats.failure-backoff-max-hours:24}") long failureBackoffMaxHours) {
+      @Value("${stats.failure-backoff-max-hours:24}") long failureBackoffMaxHours,
+      Optional<DatabaseStatsDefaults> databaseDefaults) {
     // Stats collection is idempotent and does not mutate the table, so it biases toward an "extra
     // job": a short active-op deadline reschedules a stuck SCHEDULED job sooner — see
     // CadencePolicy. After failureStreakThreshold consecutive failures the per-table retry backoff
     // backs
     // off exponentially so a chronically-failing table stops burning jobs.
-    this.cadencePolicy =
+    this(
         new CadencePolicy(
             Duration.ofHours(successRetryHours),
             Duration.ofHours(failureRetryHours),
             Duration.ofHours(staleTimeoutHours),
             failureStreakThreshold,
-            Duration.ofHours(failureBackoffMaxHours));
+            Duration.ofHours(failureBackoffMaxHours)),
+        databaseDefaults);
   }
 
   /** Package-private for tests that supply a pre-built {@link CadencePolicy}. */
-  CadenceBasedStatsCollectionAnalyzer(CadencePolicy cadencePolicy) {
+  CadenceBasedStatsCollectionAnalyzer(
+      CadencePolicy cadencePolicy, Optional<DatabaseStatsDefaults> databaseDefaults) {
     this.cadencePolicy = cadencePolicy;
+    this.databaseDefaults = databaseDefaults;
   }
 
   @Override
@@ -102,7 +106,12 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
 
   @Override
   public boolean isEnabled(TableDto table) {
-    return "true".equals(table.getTableProperties().get(STATS_ENABLED_PROPERTY));
+    String override = table.getTableProperties().get(STATS_ENABLED_PROPERTY);
+    return override != null
+        ? "true".equals(override)
+        : databaseDefaults
+            .map(defaults -> defaults.isEnabled(table.getDatabaseName()))
+            .orElse(false);
   }
 
   @Override

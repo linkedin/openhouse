@@ -54,6 +54,22 @@ and compare it with the intended change before submitting another write.
 `listNamespaces()` lists namespaces derived from tables, so an empty namespace with metadata
 may be absent from the list. `namespaceExists()` remains unsupported.
 
+## Enable optimizer stats collection for a database
+
+Set `maintenance.optimizer.stats.enabled=true` in the database's namespace properties to opt
+its tables into scheduled stats collection. An explicit table value takes precedence: set
+`false` on a table to exclude it, or remove its override to inherit again. A missing database
+setting leaves collection off. Changing the default affects future analysis of tables already
+known to the optimizer; it does not discover tables, publish commit events, or cancel queued jobs.
+
+Configure `optimizer.namespace.uri` with the Tables Service URL in both the optimizer service
+and standalone analyzer. Without it, each uses only table settings. For authenticated endpoints,
+provide `optimizer.namespace.auth-token` through secret configuration and use HTTPS; configure
+`optimizer.namespace.trust-store` for the CA certificate as required. The identity needs
+`GET_TABLE_METADATA`. Database decisions are cached for up to one minute per process. If a
+lookup fails, inherited collection is skipped until the cache entry expires; explicit table
+settings still apply. The deployment-wide `analyzer.stats.enabled` switch still applies.
+
 ## Version and deployment
 
 Deploy the HouseTables and Tables Service namespace APIs before deploying the Iceberg 1.5 client.

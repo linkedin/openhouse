@@ -48,7 +48,7 @@ sourceSets {
 }
 
 dependencies {
-  compileOnly project(':client:secureclient')
+  compileOnly project(':client:tables-transport')
   compileOnly project(':client:tableclient')
   compileOnly("com.linkedin.iceberg:iceberg-spark-runtime-3.5_2.12:" + icebergVersion)
   compileOnly ("org.springframework.boot:spring-boot-starter-webflux:" + springVersion)
