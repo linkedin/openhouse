@@ -44,7 +44,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.util.Pair;
 import org.springframework.stereotype.Component;
 
-/** Default Table Service Implementation for /tables REST endpoint. */
+/** Table operations backed by the internal catalog. */
 @Component
 public class TablesServiceImpl implements TablesService {
 
@@ -68,7 +68,7 @@ public class TablesServiceImpl implements TablesService {
    * @param databaseId
    * @param tableId
    * @return Table DTO object.
-   * @throws com.linkedin.openhouse.common.exception.NoSuchUserTableException if table is not found.
+   * @throws NoSuchUserTableException if table is not found.
    */
   @Override
   public TableDto getTable(String databaseId, String tableId, String actingPrincipal) {
