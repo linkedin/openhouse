@@ -2,6 +2,7 @@ package com.linkedin.openhouse.housetables.services;
 
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
+import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
 import java.util.Optional;
@@ -128,12 +129,10 @@ public interface UserTablesService {
    * @param databaseId
    * @param tableId
    * @param deletedAtMs the deletedAtMs that identifies the version
-   * @throws com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException if the
-   *     version does not exist
-   * @throws com.linkedin.openhouse.common.exception.UnprocessableEntityException if the version has
-   *     not expired
+   * @return {@link PurgeResult#DELETED} if the version was deleted, {@link PurgeResult#NOT_FOUND}
+   *     if it does not exist, or {@link PurgeResult#NOT_EXPIRED} if it has not expired
    */
-  void purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs);
+  PurgeResult purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs);
 
   /**
    * Get all soft deleted tables by filters.

@@ -95,7 +95,7 @@ public interface SoftDeletedUserTableHtsJdbcRepository
           + " AND u.purgeAfterMs <= :nowMs")
   @Modifying
   int deleteExpiredByDatabaseIdTableIdDeletedAt(
-      String databaseId, String tableId, Long deletedAt, Long nowMs);
+      String databaseId, String tableId, long deletedAt, long nowMs);
 
   /**
    * Delete all soft deleted table rows for a given databaseId and tableId that have a purgeAfterMs

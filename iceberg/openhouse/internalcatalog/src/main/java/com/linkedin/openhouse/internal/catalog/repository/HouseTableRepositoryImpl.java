@@ -373,7 +373,7 @@ public class HouseTableRepositoryImpl implements HouseTableRepository {
         .execute(
             context ->
                 apiInstance
-                    .purgeSoftDeletedUserTables(databaseId, tableId, purgeAfterMs, null)
+                    .purgeSoftDeletedUserTables(databaseId, tableId, purgeAfterMs)
                     .onErrorResume(e -> handleHtsHttpError(e).then())
                     .block());
   }

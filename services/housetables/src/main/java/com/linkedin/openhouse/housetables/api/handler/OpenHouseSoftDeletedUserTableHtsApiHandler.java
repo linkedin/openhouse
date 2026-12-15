@@ -1,6 +1,8 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
+import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.housetables.api.spec.model.SoftDeletedUserTableKey;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTableKey;
@@ -9,6 +11,7 @@ import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponse
 import com.linkedin.openhouse.housetables.api.validator.HouseTablesApiValidator;
 import com.linkedin.openhouse.housetables.dto.mapper.UserTablesMapper;
 import com.linkedin.openhouse.housetables.services.UserTablesService;
+import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -58,11 +61,25 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
             .databaseId(softDeletedUserTableKey.getDatabaseId())
             .tableId(softDeletedUserTableKey.getTableId())
             .build());
-    userTableService.purgeSoftDeletedUserTable(
-        softDeletedUserTableKey.getDatabaseId(),
-        softDeletedUserTableKey.getTableId(),
-        softDeletedUserTableKey.getDeletedAtMs());
-    return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
+    String databaseId = softDeletedUserTableKey.getDatabaseId();
+    String tableId = softDeletedUserTableKey.getTableId();
+    Long deletedAtMs = softDeletedUserTableKey.getDeletedAtMs();
+    PurgeResult result =
+        userTableService.purgeSoftDeletedUserTable(databaseId, tableId, deletedAtMs);
+    switch (result) {
+      case DELETED:
+        return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
+      case NOT_FOUND:
+        throw new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAtMs);
+      case NOT_EXPIRED:
+        throw new UnprocessableEntityException(
+            String.format(
+                "Soft deleted user table %s.%s with deletedAtMs %d has not expired and cannot be"
+                    + " purged",
+                databaseId, tableId, deletedAtMs));
+      default:
+        throw new IllegalStateException("Unknown purge result: " + result);
+    }
   }
 
   @Override
