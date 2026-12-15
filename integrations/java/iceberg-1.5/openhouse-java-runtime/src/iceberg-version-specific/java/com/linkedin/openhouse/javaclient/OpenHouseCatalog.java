@@ -88,8 +88,9 @@ import reactor.core.publisher.Mono;
  * {@code spark.sql.catalog.<name>.iceberg-views-enabled=true}. Create and read ({@code buildView},
  * {@code loadView}) are served by the OpenHouse Views service through {@link
  * OpenHouseViewOperations} (the service returns {@code 404} until it is implemented), as are {@code
- * listViews} (via {@code getAllViewsV1}) and {@code dropView} (via {@code deleteViewV1}). {@code
- * renameView} is unsupported because the Views service exposes no rename endpoint.
+ * listViews} (via {@code getAllViewsV1}), {@code dropView} (via {@code deleteViewV1}) and {@code
+ * viewExists} (via {@code getViewV1}, without reading view metadata). {@code renameView} is
+ * unsupported because the Views service exposes no rename endpoint.
  *
  * <p>Because extending {@link BaseMetastoreViewCatalog} makes this an Iceberg {@code ViewCatalog},
  * Spark's {@code SparkCatalog} routes view probes to this instance instead of short-circuiting them
@@ -99,9 +100,9 @@ import reactor.core.publisher.Mono;
  * how {@code SparkCatalog} behaves for a non-{@code ViewCatalog} (table-only) catalog, making the
  * default state indistinguishable from {@code extends BaseMetastoreCatalog}: {@code loadView}
  * throws {@link NoSuchViewException} (so Spark falls back to table resolution rather than
- * hard-failing), {@code listViews} returns empty, and {@code dropView} returns {@code false}, while
- * the create/modify operations {@code buildView} and {@code renameView} throw {@link
- * UnsupportedOperationException}.
+ * hard-failing), {@code listViews} returns empty, and {@code dropView} and {@code viewExists}
+ * return {@code false}, while the create/modify operations {@code buildView} and {@code renameView}
+ * throw {@link UnsupportedOperationException}.
  */
 @Slf4j
 public class OpenHouseCatalog extends BaseMetastoreViewCatalog
@@ -662,14 +663,15 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   // =============================
   // Gated by VIEWS_ENABLED_PROPERTY. loadView/buildView reuse the BaseMetastoreViewCatalog
   // machinery via newViewOps, which is backed by the OpenHouse Views service (ViewApi).
-  // listViews (getAllViewsV1) and dropView (deleteViewV1) call the Views service directly;
-  // renameView is unsupported because the service exposes no rename endpoint.
+  // listViews (getAllViewsV1), dropView (deleteViewV1) and viewExists (getViewV1) call the Views
+  // service directly; renameView is unsupported because the service exposes no rename endpoint.
   //
   // Each operation gates inline on viewsEnabled, choosing the disabled-state signal that makes
   // SparkCatalog fall back to table-only (non-ViewCatalog) behavior:
   //   loadView   -> NoSuchViewException (catches only this, then resolves a table)
   //   buildView  -> NoSuchNamespaceException (normalizes CREATE VIEW to AnalysisException)
   //   listViews  -> empty list; dropView -> false (SHOW/DROP VIEW behave as no-ops)
+  //   viewExists -> false (no view, as loadView reports)
   //   renameView -> UnsupportedOperationException (ALTER VIEW ... RENAME unsupported)
 
   @Override
@@ -698,6 +700,39 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     }
     log.info("Calling loadView with identifier: {}", identifier);
     return super.loadView(identifier);
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Iceberg's default implementation loads the view, which makes this client read the view's
+   * metadata file from storage. Callers that only check existence, such as a query engine's catalog
+   * router, may have no storage access and need none, so this answers from the Views service
+   * response alone. The service reads the metadata file itself, so a view it cannot read fails the
+   * call rather than returning {@code true}.
+   *
+   * <p>A 2xx response means the view exists and a 404 means it does not; any other failure throws
+   * rather than reading as absent. Returns {@code false} without a request when views are disabled
+   * or the identifier is not {@code db.view}.
+   */
+  @Override
+  public boolean viewExists(TableIdentifier identifier) {
+    if (!viewsEnabled || !isValidIdentifier(identifier)) {
+      return false;
+    }
+    log.info("Calling viewExists with identifier: {}", identifier);
+    return viewApi
+        .getViewV1(identifier.namespace().toString(), identifier.name())
+        // The status alone decides; the response body is not inspected.
+        .thenReturn(true)
+        .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.just(false))
+        .onErrorResume(
+            WebClientResponseException.class,
+            e -> Mono.error(new WebClientResponseWithMessageException(e)))
+        .onErrorResume(
+            WebClientRequestException.class,
+            e -> Mono.error(new WebClientRequestWithMessageException(e)))
+        .block();
   }
 
   /**

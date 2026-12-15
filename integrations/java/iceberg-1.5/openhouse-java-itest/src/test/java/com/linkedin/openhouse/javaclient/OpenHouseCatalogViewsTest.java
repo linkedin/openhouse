@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.ValidationException;
+import org.apache.iceberg.io.FileIO;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,10 +26,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Unit tests for {@link OpenHouseCatalog}'s {@link ViewApi}-backed {@code listViews} / {@code
- * dropView}: the views-disabled gates, namespace validation, the {@code listViews} pagination walk,
- * {@code dropView}'s drop-if-exists (404) handling, and the error wrapping that keeps a service
- * failure from surfacing as a bare, message-less stack trace. {@link ViewApi} is mocked and
- * injected so the catalog logic runs without a service.
+ * dropView} / {@code viewExists}: the views-disabled gates, namespace validation, the {@code
+ * listViews} pagination walk, {@code dropView}'s drop-if-exists (404) handling, {@code viewExists}
+ * answering without reading view metadata, and the error wrapping that keeps a service failure from
+ * surfacing as a bare, message-less stack trace. {@link ViewApi} is mocked and injected so the
+ * catalog logic runs without a service.
  */
 public class OpenHouseCatalogViewsTest {
 
@@ -166,5 +168,77 @@ public class OpenHouseCatalogViewsTest {
     when(viewApi.deleteViewV1("db", "v"))
         .thenReturn(Mono.error(mock(WebClientResponseException.NotFound.class)));
     Assertions.assertFalse(catalog(viewApi, true).dropView(TableIdentifier.of(DB, "v")));
+  }
+
+  // ---- viewExists ----
+
+  static Stream<Arguments> viewExistsSuccessResponses() {
+    GetViewResponseBody pointer = mock(GetViewResponseBody.class);
+    when(pointer.getMetadataLocation()).thenReturn("hdfs://unreachable/db/v/metadata.json");
+    return Stream.of(
+        Arguments.of("pointer body", Mono.just(pointer)),
+        Arguments.of("empty body", Mono.<GetViewResponseBody>empty()));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("viewExistsSuccessResponses")
+  public void testViewExistsAnswersWithoutReadingMetadata(
+      String description, Mono<GetViewResponseBody> response) {
+    ViewApi viewApi = mock(ViewApi.class);
+    when(viewApi.getViewV1("db", "v")).thenReturn(response);
+    FileIO fileIO = mock(FileIO.class);
+    OpenHouseCatalog catalog = catalog(viewApi, true);
+    setField(catalog, "fileIO", fileIO);
+
+    Assertions.assertTrue(catalog.viewExists(TableIdentifier.of(DB, "v")));
+    // Iceberg's default goes through loadView, which reads metadata.json via this FileIO.
+    verifyNoInteractions(fileIO);
+  }
+
+  @Test
+  public void testViewExistsReturnsFalseWhenAbsent() {
+    ViewApi viewApi = mock(ViewApi.class);
+    when(viewApi.getViewV1("db", "v"))
+        .thenReturn(Mono.error(mock(WebClientResponseException.NotFound.class)));
+    Assertions.assertFalse(catalog(viewApi, true).viewExists(TableIdentifier.of(DB, "v")));
+  }
+
+  static Stream<Arguments> viewExistsServiceErrors() {
+    return Stream.of(
+        Arguments.of(
+            "403 -> response message",
+            Mono.<GetViewResponseBody>error(mock(WebClientResponseException.Forbidden.class)),
+            WebClientResponseWithMessageException.class),
+        Arguments.of(
+            "request error -> request message",
+            Mono.<GetViewResponseBody>error(mock(WebClientRequestException.class)),
+            WebClientRequestWithMessageException.class));
+  }
+
+  // A failed lookup must throw, never read as "no view": callers route on the answer.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("viewExistsServiceErrors")
+  public void testViewExistsThrowsOnOtherFailures(
+      String description, Mono<GetViewResponseBody> response, Class<? extends Throwable> expected) {
+    ViewApi viewApi = mock(ViewApi.class);
+    when(viewApi.getViewV1("db", "v")).thenReturn(response);
+    OpenHouseCatalog catalog = catalog(viewApi, true);
+    Assertions.assertThrows(expected, () -> catalog.viewExists(TableIdentifier.of(DB, "v")));
+  }
+
+  static Stream<Arguments> viewExistsWithoutRequest() {
+    return Stream.of(
+        Arguments.of("views disabled", false, TableIdentifier.of(DB, "v")),
+        Arguments.of(
+            "multi-level namespace", true, TableIdentifier.of(Namespace.of("db", "schema"), "v")));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("viewExistsWithoutRequest")
+  public void testViewExistsReturnsFalseWithoutRequest(
+      String description, boolean viewsEnabled, TableIdentifier identifier) {
+    ViewApi viewApi = mock(ViewApi.class);
+    Assertions.assertFalse(catalog(viewApi, viewsEnabled).viewExists(identifier));
+    verifyNoInteractions(viewApi);
   }
 }
