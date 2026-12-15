@@ -28,6 +28,8 @@ from openhouse.dataloader.filters import (
     Filter,
     SqlTarget,
     _quote_identifier,
+    _resolve_column_name,
+    _resolve_filter_columns,
     _to_pyiceberg,
     always_true,
     to_sql,
@@ -316,6 +318,7 @@ class OpenHouseDataLoader:
             DataLoaderSplit for each file scan task in the table
         """
         table = self._iceberg_table
+        column_names = [field.name for field in table.schema().fields]
 
         scan_kwargs: dict = {}
         if self.snapshot_id is not None:
@@ -328,7 +331,7 @@ class OpenHouseDataLoader:
                 dialect=DataFusion.DIALECT,
                 database=self._table_id.database,
                 table=self._table_id.table,
-                column_names=[f.name for f in table.schema().fields],
+                column_names=column_names,
             )
             optimized_sql = plan.sql
             sql_table_id = plan.sql_table
@@ -344,9 +347,11 @@ class OpenHouseDataLoader:
         else:
             optimized_sql = None
             sql_table_id = None
-            row_filter = _to_pyiceberg(self._filters)
+            row_filter = _to_pyiceberg(_resolve_filter_columns(self._filters, column_names))
             if self._columns:
-                scan_kwargs["selected_fields"] = tuple(self._columns)
+                scan_kwargs["selected_fields"] = tuple(
+                    _resolve_column_name(name, column_names) for name in self._columns
+                )
 
         scan_kwargs["row_filter"] = row_filter
 

@@ -3,7 +3,8 @@ from __future__ import annotations
 import math
 import typing
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
@@ -570,3 +571,45 @@ def _to_pyiceberg_impl(expr: Filter) -> ice.BooleanExpression:
 
         case _:
             raise TypeError(f"Unsupported filter type: {type(expr).__name__}")
+
+
+def _resolve_column_name(name: str, column_names: Sequence[str]) -> str:
+    """Prefer an exact schema name, otherwise resolve a unique case-insensitive match."""
+    if name in column_names:
+        return name
+    matches = [column for column in column_names if column.lower() == name.lower()]
+    if len(matches) > 1:
+        raise ValueError(f"Ambiguous column {name!r}: {matches}")
+    # Preserve the scan/SQL optimizer's existing handling of unknown columns.
+    return matches[0] if matches else name
+
+
+def _resolve_filter_columns(expr: Filter, column_names: Sequence[str]) -> Filter:
+    """Resolve filter terms without changing the caller's immutable filter tree."""
+    match expr:
+        case And(left, right):
+            return And(_resolve_filter_columns(left, column_names), _resolve_filter_columns(right, column_names))
+        case Or(left, right):
+            return Or(_resolve_filter_columns(left, column_names), _resolve_filter_columns(right, column_names))
+        case Not(operand):
+            return Not(_resolve_filter_columns(operand, column_names))
+        case (
+            EqualTo()
+            | NotEqualTo()
+            | GreaterThan()
+            | GreaterThanOrEqual()
+            | LessThan()
+            | LessThanOrEqual()
+            | IsNull()
+            | IsNotNull()
+            | IsNaN()
+            | IsNotNaN()
+            | In()
+            | NotIn()
+            | StartsWith()
+            | NotStartsWith()
+            | Between()
+        ):
+            return replace(expr, column=_resolve_column_name(expr.column, column_names))
+        case _:
+            return expr

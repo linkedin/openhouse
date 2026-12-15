@@ -452,3 +452,44 @@ def test_different_table_with_similar_name_is_still_rejected():
 
     with pytest.raises(ValueError, match="does not match expected"):
         _optimize_scan(sql, _DIALECT, database="myDb", table="myTable", column_names=["a", "b"])
+
+
+# --- Case-insensitive columns with canonical output names (issue #868) ---
+
+
+@pytest.mark.parametrize("spelling", ["purchaseamount", "PURCHASEAMOUNT", "PurchaseAmount"])
+@pytest.mark.parametrize("quoted", [False, True])
+def test_column_lookup_preserves_canonical_schema_spelling(spelling, quoted):
+    column = f'"{spelling}"' if quoted else spelling
+    plan = optimize_scan(
+        f'SELECT {column} FROM (SELECT * FROM "db"."tbl") AS t WHERE {column} > 1.5',
+        column_names=["purchaseAmount", "memberId"],
+    )
+
+    assert plan.source_columns == ["purchaseAmount"]
+    assert plan.row_filter == GreaterThan("purchaseAmount", 1.5)
+    assert sqlglot.parse_one(plan.sql, dialect=_DIALECT).named_selects == ["purchaseAmount"]
+
+
+@pytest.mark.parametrize("spelling", ["purchaseamount", "PURCHASEAMOUNT", "PurchaseAmount"])
+def test_column_lookup_preserves_explicit_transform_alias(spelling):
+    plan = optimize_scan(
+        f'SELECT "masked" FROM (SELECT "{spelling}" AS "Masked" FROM "db"."tbl") AS t',
+        column_names=["purchaseAmount"],
+    )
+
+    assert plan.source_columns == ["purchaseAmount"]
+    assert sqlglot.parse_one(plan.sql, dialect=_DIALECT).named_selects == ["Masked"]
+
+
+@pytest.mark.parametrize("column", ["Field", "field"])
+def test_column_lookup_prefers_exact_legacy_case_duplicate(column):
+    plan = optimize_scan(f'SELECT "{column}" FROM "db"."tbl"', column_names=["Field", "field"])
+
+    assert plan.source_columns == [column]
+    assert sqlglot.parse_one(plan.sql, dialect=_DIALECT).named_selects == [column]
+
+
+def test_column_lookup_rejects_ambiguous_case_fallback():
+    with pytest.raises(ValueError, match="Ambiguous column"):
+        optimize_scan('SELECT "FIELD" FROM "db"."tbl"', column_names=["Field", "field"])

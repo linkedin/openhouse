@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer import pushdown_predicates, pushdown_projections, qualify
+from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from openhouse.dataloader.filters import (
     And,
@@ -30,6 +31,7 @@ from openhouse.dataloader.filters import (
     Not,
     NotEqualTo,
     Or,
+    _resolve_column_name,
     always_true,
 )
 from openhouse.dataloader.table_identifier import TableIdentifier
@@ -85,6 +87,8 @@ def optimize_scan(sql: str, dialect: str, *, database: str, table: str, column_n
     _check_table_matches(source_table, database, table)
     # Type is arbitrary — qualify only uses column names to expand SELECT *, not types.
     schema = {source_table.db: {source_table.name: {c: "VARCHAR" for c in column_names}}}
+    if isinstance(ast, exp.Query):
+        _resolve_sql_column_names(ast, column_names)
     ast = qualify.qualify(ast, dialect=dialect, schema=schema)
     ast = pushdown_predicates.pushdown_predicates(ast, dialect=dialect)
     ast = pushdown_projections.pushdown_projections(ast, dialect=dialect)
@@ -258,3 +262,37 @@ def _literal_to_python(node: exp.Literal) -> object:
     if node.is_int:
         return int(node.this)
     return float(node.this)
+
+
+def _resolve_sql_column_names(ast: exp.Query, column_names: Sequence[str]) -> None:
+    """Resolve names in each SQL scope while preserving explicit projection aliases."""
+
+    def source_columns(source: Scope | exp.Table) -> list[str]:
+        if isinstance(source, exp.Table):
+            return list(column_names)
+        if not isinstance(source.expression, exp.Query):
+            return list(source.outer_columns)
+        names: list[str] = []
+        for name in source.outer_columns or source.expression.named_selects:
+            if name == "*":
+                for child in source.sources.values():
+                    names.extend(source_columns(child))
+            else:
+                names.append(name)
+        return list(dict.fromkeys(names))
+
+    # Child scopes are visited first, so their resolved output names are available
+    # when resolving a parent projection or predicate against the subquery.
+    for scope in traverse_scope(ast):
+        sources = {name: source_columns(source) for name, source in scope.sources.items()}
+        for column in scope.columns:
+            if column.is_star:
+                continue
+            names = (
+                sources.get(column.table, [])
+                if column.table
+                else [name for values in sources.values() for name in values]
+            )
+            resolved = _resolve_column_name(column.name, names)
+            if resolved != column.name:
+                column.set("this", exp.to_identifier(resolved, quoted=True))

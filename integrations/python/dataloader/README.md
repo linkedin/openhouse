@@ -65,6 +65,16 @@ to_sql((col("country") == "US") & col("email").is_null(), SqlTarget.SPARK)
 # `country` = 'US' AND `email` IS NULL
 ```
 
+## Column names
+
+Top-level column projections and filter terms accept an exact schema name or a
+unique match that differs only in case. This also applies to transformer SQL.
+Output keeps the schema's spelling and explicit projection aliases.
+
+If a legacy schema contains both `Field` and `field`, each exact name still selects
+its own column. A non-exact lookup such as `FIELD` is ambiguous and raises
+`ValueError`.
+
 ## Development
 
 ```bash
