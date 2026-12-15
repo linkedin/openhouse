@@ -1231,3 +1231,59 @@ def test_sql_for_different_table_errors_for_every_casing(tmp_path, shape, sql_sp
 
     with pytest.raises(ValueError, match=r"references .*_other, expected "):
         _run_shape(tmp_path, request_spelling, shape, wrong)
+
+
+# --- Projection/filter casing through real split materialization (issue #868) ---
+
+
+@pytest.mark.parametrize("transform", [False, True])
+@pytest.mark.parametrize("columns", [["ID", "NAME"], ["Id", "Name"]])
+def test_case_insensitive_columns_and_filters_materialize_canonical_names(tmp_path, transform, columns):
+    catalog = _make_real_catalog(tmp_path)
+    filters = (col("VALUE") > 1.5) & ~(col("NAME") == "bob")
+    context = DataLoaderContext(table_transformer=_SqlTransformer('SELECT * FROM "db"."tbl"')) if transform else None
+    loader = OpenHouseDataLoader(
+        catalog=catalog, database="db", table="tbl", columns=columns, filters=filters, context=context
+    )
+
+    result = _materialize(loader)
+
+    assert result.column_names == [COL_ID, COL_NAME]
+    assert result.column(COL_ID).to_pylist() == [3]
+    assert result.column(COL_NAME).to_pylist() == ["charlie"]
+    expected_fields = (COL_ID, COL_NAME, COL_VALUE) if transform else (COL_ID, COL_NAME)
+    assert catalog.load_table.return_value.scan.call_args.kwargs["selected_fields"] == expected_fields
+    assert columns == (["ID", "NAME"] if columns[0] == "ID" else ["Id", "Name"])
+    assert filters == (col("VALUE") > 1.5) & ~(col("NAME") == "bob")
+
+
+def _make_case_duplicate_catalog(tmp_path):
+    schema = Schema(
+        NestedField(field_id=1, name="Field", field_type=LongType(), required=False),
+        NestedField(field_id=2, name="field", field_type=LongType(), required=False),
+    )
+    return _make_real_catalog(tmp_path, data={"Field": [1, 2, 3], "field": [4, 5, 6]}, iceberg_schema=schema)
+
+
+@pytest.mark.parametrize("transform", [False, True])
+@pytest.mark.parametrize("column,expected", [("Field", [1, 2, 3]), ("field", [4, 5, 6])])
+def test_exact_case_duplicate_projection_remains_distinct(tmp_path, transform, column, expected):
+    catalog = _make_case_duplicate_catalog(tmp_path)
+    context = DataLoaderContext(table_transformer=_SqlTransformer('SELECT * FROM "db"."tbl"')) if transform else None
+    loader = OpenHouseDataLoader(catalog=catalog, database="db", table="tbl", columns=[column], context=context)
+
+    result = _materialize(loader)
+
+    assert result.column_names == [column]
+    assert result.column(column).to_pylist() == expected
+    assert catalog.load_table.return_value.scan.call_args.kwargs["selected_fields"] == (column,)
+
+
+@pytest.mark.parametrize("transform", [False, True])
+def test_ambiguous_case_duplicate_projection_is_rejected(tmp_path, transform):
+    catalog = _make_case_duplicate_catalog(tmp_path)
+    context = DataLoaderContext(table_transformer=_SqlTransformer('SELECT * FROM "db"."tbl"')) if transform else None
+    loader = OpenHouseDataLoader(catalog=catalog, database="db", table="tbl", columns=["FIELD"], context=context)
+
+    with pytest.raises(ValueError, match="Ambiguous column"):
+        list(loader)
