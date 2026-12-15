@@ -133,6 +133,8 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   private NamespaceApi namespaceApi;
 
+  private String namespaceRoutePrefix;
+
   private FileIO fileIO;
 
   private Configuration conf;
@@ -182,6 +184,8 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   @Override
   public void initialize(String name, Map<String, String> properties) {
     this.name = name;
+    // Keep catalog names such as "databases" out of the legacy /v1/databases routes.
+    this.namespaceRoutePrefix = "catalog-" + name;
     this.properties = properties;
     String uri = properties.get(CatalogProperties.URI);
     Preconditions.checkNotNull(uri, "OpenHouse Table Service URI is required");
@@ -472,7 +476,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     validateNamespaceProperties(properties);
     executeNamespaceRequest(
         namespaceApi.createNamespaceV1WithHttpInfo(
-            name,
+            namespaceRoutePrefix,
             new CreateNamespaceRequest()
                 .namespace(Arrays.asList(namespace.levels()))
                 .properties(properties)),
@@ -523,13 +527,13 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     return loadNamespaceProperties(namespace);
   }
 
-  /** Drops a namespace, returning false when it is absent. */
+  /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
   @Override
   public boolean dropNamespace(Namespace namespace) {
     validateNamespace(namespace);
     try {
       executeNamespaceRequest(
-          namespaceApi.dropNamespaceV1WithHttpInfo(name, namespace.level(0)),
+          namespaceApi.dropNamespaceV1WithHttpInfo(namespaceRoutePrefix, namespace.level(0)),
           NAMESPACE_WRITE_TIMEOUT,
           NamespaceOperation.DROP);
       return true;
@@ -552,7 +556,8 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     validateNamespace(namespace);
     NamespaceResponse response =
         executeNamespaceRequest(
-                namespaceApi.loadNamespaceMetadataV1WithHttpInfo(name, namespace.level(0)),
+                namespaceApi.loadNamespaceMetadataV1WithHttpInfo(
+                    namespaceRoutePrefix, namespace.level(0)),
                 NAMESPACE_READ_TIMEOUT,
                 NamespaceOperation.LOAD)
             .getBody();
@@ -571,7 +576,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     ResponseEntity<UpdateNamespacePropertiesResponse> response =
         executeNamespaceRequest(
             namespaceApi.updateNamespacePropertiesV1WithHttpInfo(
-                name,
+                namespaceRoutePrefix,
                 namespace.level(0),
                 new UpdateNamespacePropertiesRequest().updates(updates).removals(removals)),
             NAMESPACE_WRITE_TIMEOUT,
@@ -601,8 +606,9 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   /** Blocks each generated namespace request for its timeout and translates expected failures. */
   static <T> ResponseEntity<T> executeNamespaceRequest(
       Mono<ResponseEntity<T>> request, Duration timeout, NamespaceOperation operation) {
+    ResponseEntity<T> response;
     try {
-      return request.block(timeout);
+      response = request.block(timeout);
     } catch (WebClientResponseException failure) {
       HttpStatus status = failure.getStatusCode();
       if ((status == HttpStatus.BAD_REQUEST
@@ -635,6 +641,12 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
       }
       throw new RESTException(failure, "Namespace operation failed");
     }
+    if (response == null || !response.getStatusCode().is2xxSuccessful()) {
+      throw new RESTException(
+          "Unexpected response for namespace %s: %s",
+          operation, response == null ? "no response" : response.getStatusCodeValue());
+    }
+    return response;
   }
 
   @Override

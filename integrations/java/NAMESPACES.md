@@ -44,8 +44,8 @@ requests reach the matching Tables Service and HouseTables namespace routes befo
 
 ## Operational behavior
 
-The catalog makes one request per namespace operation and waits up to 30 seconds for a read
-or 60 seconds for a write.
+Loading namespace metadata waits up to 30 seconds. Creating or dropping metadata and setting or
+removing properties wait up to 60 seconds. Each of these operations makes one request.
 Interruption cancels the pending request and restores the thread's interrupted status.
 
 A failed mutation may have committed even when the response was lost. Load the current metadata

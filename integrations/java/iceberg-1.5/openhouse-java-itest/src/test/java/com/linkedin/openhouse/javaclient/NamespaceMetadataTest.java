@@ -66,9 +66,9 @@ class NamespaceMetadataTest {
     catalog.updateAuthToken("refreshed-token");
     respond(200, "{\"namespace\":[\"namespace\"],\"properties\":{}}");
     catalog.loadNamespaceMetadata(Namespace.of("namespace"));
-    assertEquals(
-        "Bearer refreshed-token",
-        tableService.takeRequest(5, TimeUnit.SECONDS).getHeader("Authorization"));
+    RecordedRequest request = tableService.takeRequest(5, TimeUnit.SECONDS);
+    assertEquals("Bearer refreshed-token", request.getHeader("Authorization"));
+    assertEquals("value", request.getHeader("X-OpenHouse-Example"));
     assertEquals(1, tableService.getRequestCount());
   }
 
@@ -125,9 +125,22 @@ class NamespaceMetadataTest {
     respond(200, "{\"namespace\":[\"namespace\"],\"properties\":{}}");
     catalog.loadNamespaceMetadata(Namespace.of("namespace"));
     assertEquals(
-        "/v1/catalog%2Fwith%20space/namespaces/namespace",
+        "/v1/catalog-catalog%2Fwith%20space/namespaces/namespace",
         tableService.takeRequest(5, TimeUnit.SECONDS).getPath());
     assertEquals(1, tableService.getRequestCount());
+  }
+
+  @Test
+  void catalogNamedDatabasesDoesNotSelectTheLegacyAclRoute() throws Exception {
+    catalog.initialize(
+        "databases",
+        Collections.singletonMap(CatalogProperties.URI, tableService.url("/").toString()));
+    respond(200, "{\"namespace\":[\"aclPolicies\"],\"properties\":{\"key\":\"value\"}}");
+    assertEquals(
+        Map.of("key", "value"), catalog.loadNamespaceMetadata(Namespace.of("aclPolicies")));
+    assertEquals(
+        "/v1/catalog-databases/namespaces/aclPolicies",
+        tableService.takeRequest(5, TimeUnit.SECONDS).getPath());
   }
 
   @Test
@@ -137,7 +150,7 @@ class NamespaceMetadataTest {
     catalog.createNamespace(namespace, Collections.singletonMap("key", "value"));
     RecordedRequest create = tableService.takeRequest(5, TimeUnit.SECONDS);
     assertEquals("POST", create.getMethod());
-    assertEquals("/v1/openhouse.local/namespaces", create.getPath());
+    assertEquals("/v1/catalog-openhouse.local/namespaces", create.getPath());
     JsonNode createBody = new ObjectMapper().readTree(create.getBody().readUtf8());
     assertEquals("namespace", createBody.path("namespace").get(0).asText());
     assertEquals("value", createBody.path("properties").path("key").asText());
@@ -152,7 +165,7 @@ class NamespaceMetadataTest {
     assertTrue(catalog.setProperties(namespace, Collections.singletonMap("key", "changed")));
     RecordedRequest update = tableService.takeRequest(5, TimeUnit.SECONDS);
     assertEquals("POST", update.getMethod());
-    assertEquals("/v1/openhouse.local/namespaces/namespace/properties", update.getPath());
+    assertEquals("/v1/catalog-openhouse.local/namespaces/namespace/properties", update.getPath());
     JsonNode updateBody = new ObjectMapper().readTree(update.getBody().readUtf8());
     assertEquals("changed", updateBody.path("updates").path("key").asText());
     assertTrue(updateBody.path("removals").isEmpty());
@@ -176,7 +189,7 @@ class NamespaceMetadataTest {
     assertTrue(catalog.dropNamespace(namespace));
     RecordedRequest drop = tableService.takeRequest(5, TimeUnit.SECONDS);
     assertEquals("DELETE", drop.getMethod());
-    assertEquals("/v1/openhouse.local/namespaces/namespace", drop.getPath());
+    assertEquals("/v1/catalog-openhouse.local/namespaces/namespace", drop.getPath());
     respond(404, "{}");
     assertFalse(catalog.dropNamespace(namespace));
     assertEquals(8, tableService.getRequestCount());
@@ -253,6 +266,8 @@ class NamespaceMetadataTest {
 
   static Stream<Arguments> namespaceFailures() {
     return Stream.of(
+        Arguments.of("create", HttpStatus.TEMPORARY_REDIRECT, RESTException.class),
+        Arguments.of("drop", HttpStatus.TEMPORARY_REDIRECT, RESTException.class),
         Arguments.of("create", HttpStatus.CONFLICT, AlreadyExistsException.class),
         Arguments.of("create", HttpStatus.BAD_REQUEST, ValidationException.class),
         Arguments.of("create", HttpStatus.UNAUTHORIZED, NotAuthorizedException.class),
