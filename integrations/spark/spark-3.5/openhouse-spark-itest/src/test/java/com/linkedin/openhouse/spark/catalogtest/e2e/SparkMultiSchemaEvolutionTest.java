@@ -4,9 +4,13 @@ import com.linkedin.openhouse.javaclient.OpenHouseCatalog;
 import com.linkedin.openhouse.tablestest.OpenHouseSparkITest;
 import java.util.HashMap;
 import java.util.Map;
+import org.apache.iceberg.BaseTable;
+import org.apache.iceberg.DataFiles;
+import org.apache.iceberg.NullOrder;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.SchemaParser;
 import org.apache.iceberg.SnapshotRef;
+import org.apache.iceberg.Table;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableOperations;
 import org.apache.iceberg.catalog.TableIdentifier;
@@ -230,6 +234,58 @@ public class SparkMultiSchemaEvolutionTest extends OpenHouseSparkITest {
       if (spark != null) {
         spark.sql("DROP TABLE openhouse.multiSchemaTest.t2");
       }
+    }
+  }
+
+  @Test
+  void testSnapshotBearingCreateBindsLayoutAfterSchemaHistory() throws Exception {
+    OpenHouseCatalog catalog = (OpenHouseCatalog) getOpenHouseCatalog(getSparkSession());
+    TableIdentifier replicaId = TableIdentifier.of("multiSchemaTest", "createWithEvolvedLayout");
+    try {
+      Table source =
+          catalog.createTable(
+              replicaId, new Schema(Types.NestedField.optional(1, "id", Types.LongType.get())));
+      source.updateSchema().addColumn("layout_key", Types.TimestampType.withoutZone()).commit();
+      source.updateSchema().addColumn("payload", Types.StringType.get()).commit();
+      source.replaceSortOrder().desc("layout_key", NullOrder.NULLS_LAST).commit();
+      source
+          .newAppend()
+          .appendFile(
+              DataFiles.builder(source.spec())
+                  .withPath(source.location() + "/data.parquet")
+                  .withRecordCount(1)
+                  .withFileSizeInBytes(1)
+                  .build())
+          .commit();
+      TableMetadata sourceMetadata = ((BaseTable) source).operations().current();
+      // Retain the files and their catalog-qualified paths for the snapshot-bearing create.
+      catalog.dropTable(replicaId, false);
+      Map<String, String> properties = new HashMap<>(sourceMetadata.properties());
+      properties.put("openhouse.tableType", "REPLICA_TABLE");
+      properties.put("client.table.schema", SchemaParser.toJson(sourceMetadata.schema()));
+      TableOperations replicaOps = catalog.newTableOps(replicaId);
+
+      // A null base plus snapshots uses the snapshots API's creation path, including its mapper.
+      replicaOps.commit(
+          null, TableMetadata.buildFrom(sourceMetadata).setProperties(properties).build());
+
+      TableMetadata replica = replicaOps.refresh();
+      Assertions.assertEquals(
+          sourceMetadata.schemasById().keySet(), replica.schemasById().keySet());
+      sourceMetadata
+          .schemasById()
+          .forEach(
+              (id, schema) ->
+                  Assertions.assertTrue(schema.sameSchema(replica.schemasById().get(id))));
+      Assertions.assertEquals(sourceMetadata.currentSchemaId(), replica.currentSchemaId());
+      Assertions.assertTrue(sourceMetadata.sortOrder().sameOrder(replica.sortOrder()));
+      Assertions.assertTrue(sourceMetadata.spec().compatibleWith(replica.spec()));
+      Assertions.assertEquals(
+          sourceMetadata.currentSnapshot().snapshotId(), replica.currentSnapshot().snapshotId());
+      Assertions.assertEquals(
+          sourceMetadata.currentSnapshot().schemaId(), replica.currentSnapshot().schemaId());
+    } finally {
+      catalog.dropTable(replicaId, false);
     }
   }
 }

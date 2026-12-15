@@ -390,29 +390,31 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   }
 
   /**
-   * An internal helper method to rebuild the {@link TableMetadata} object with a parsed schema.
+   * Rebuilds creation metadata with the complete schema history before binding the final layout.
    *
    * @param newMetadata The current table metadata
-   * @param schemaJson The parsed schema object
-   * @param reuseMetadata Whether to reuse existing metadata or build from empty
-   * @return Table metadata builder with the new schema set as current
+   * @param schemaJsons The intermediate schemas followed by the current schema
+   * @return Table metadata with the schema history and final partition spec and sort order
    */
-  private TableMetadata.Builder rebuildTblMetaWithSchemaBuilder(
-      TableMetadata newMetadata, String schemaJson, boolean reuseMetadata) {
-    Schema writerSchema = SchemaParser.fromJson(schemaJson);
-
-    if (reuseMetadata) {
-      return TableMetadata.buildFrom(newMetadata)
-          .setCurrentSchema(writerSchema, writerSchema.highestFieldId());
-    } else {
-      return TableMetadata.buildFromEmpty()
-          .setLocation(newMetadata.location())
-          .setCurrentSchema(writerSchema, newMetadata.lastColumnId())
-          .addPartitionSpec(
-              rebuildPartitionSpec(newMetadata.spec(), newMetadata.schema(), writerSchema))
-          .addSortOrder(rebuildSortOrder(newMetadata.sortOrder(), writerSchema))
-          .setProperties(newMetadata.properties());
+  private TableMetadata rebuildTableWithSchemas(
+      TableMetadata newMetadata, List<String> schemaJsons) {
+    List<Schema> schemas =
+        schemaJsons.stream().map(SchemaParser::fromJson).collect(Collectors.toList());
+    TableMetadata.Builder builder =
+        TableMetadata.buildFromEmpty()
+            .setLocation(newMetadata.location())
+            .setProperties(newMetadata.properties());
+    int lastColumnId = newMetadata.lastColumnId();
+    for (Schema schema : schemas) {
+      lastColumnId = Math.max(lastColumnId, schema.highestFieldId());
+      builder.setCurrentSchema(schema, lastColumnId);
     }
+    Schema currentSchema = schemas.get(schemas.size() - 1);
+    return builder
+        .setDefaultPartitionSpec(
+            rebuildPartitionSpec(newMetadata.spec(), newMetadata.schema(), currentSchema))
+        .setDefaultSortOrder(rebuildSortOrder(newMetadata.sortOrder(), currentSchema))
+        .build();
   }
 
   @WithSpan("IcebergTableOps.doCommit")
@@ -1037,11 +1039,15 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
     }
     List<String> newSchemas = getIntermediateSchemasFromProps(metadata);
     newSchemas.add(finalSchemaUpdate);
-    TableMetadata.Builder updatedMetadataBuilder;
+    if (isNewTable) {
+      return rebuildTableWithSchemas(metadata, newSchemas);
+    }
 
     // Process intermediate schemas first if present
-    updatedMetadataBuilder =
-        rebuildTblMetaWithSchemaBuilder(metadata, newSchemas.get(0), !isNewTable);
+    Schema firstSchema = SchemaParser.fromJson(newSchemas.get(0));
+    TableMetadata.Builder updatedMetadataBuilder =
+        TableMetadata.buildFrom(metadata)
+            .setCurrentSchema(firstSchema, firstSchema.highestFieldId());
 
     newSchemas.stream()
         .skip(1) // Skip the initialization schema
