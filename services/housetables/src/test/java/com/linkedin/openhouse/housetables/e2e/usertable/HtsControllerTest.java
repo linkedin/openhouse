@@ -821,7 +821,7 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
 
     // Purges only the version of deletedAtMs.
     mvc.perform(
-            MockMvcRequestBuilders.delete("/hts/tables/purge")
+            MockMvcRequestBuilders.delete("/hts/tables/purge/version")
                 .param("databaseId", TEST_DB_ID)
                 .param("tableId", tableId)
                 .param("deletedAtMs", String.valueOf(expired.getDeletedAtMs())))
@@ -831,7 +831,7 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
 
     // A second purge of the same version finds no row.
     mvc.perform(
-            MockMvcRequestBuilders.delete("/hts/tables/purge")
+            MockMvcRequestBuilders.delete("/hts/tables/purge/version")
                 .param("databaseId", TEST_DB_ID)
                 .param("tableId", tableId)
                 .param("deletedAtMs", String.valueOf(expired.getDeletedAtMs())))
@@ -839,22 +839,40 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
 
     // A version that has not expired can still be restored, so it is not purged.
     mvc.perform(
-            MockMvcRequestBuilders.delete("/hts/tables/purge")
+            MockMvcRequestBuilders.delete("/hts/tables/purge/version")
                 .param("databaseId", TEST_DB_ID)
                 .param("tableId", tableId)
                 .param("deletedAtMs", String.valueOf(notExpired.getDeletedAtMs())))
         .andExpect(status().isUnprocessableEntity());
     assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(notExpired))).isPresent();
 
-    // deletedAtMs and purgeAfterMs cannot be used together.
+    // A version with no purgeAfterMs never expires, so it is never purged.
+    SoftDeletedUserTableRow noExpiry =
+        expired.toBuilder().deletedAtMs(now - 4000).purgeAfterMs(null).build();
+    softDeletedHtsJdbcRepository.save(noExpiry);
     mvc.perform(
-            MockMvcRequestBuilders.delete("/hts/tables/purge")
+            MockMvcRequestBuilders.delete("/hts/tables/purge/version")
                 .param("databaseId", TEST_DB_ID)
                 .param("tableId", tableId)
-                .param("deletedAtMs", String.valueOf(otherExpired.getDeletedAtMs()))
-                .param("purgeAfterMs", String.valueOf(now)))
+                .param("deletedAtMs", String.valueOf(noExpiry.getDeletedAtMs())))
+        .andExpect(status().isUnprocessableEntity());
+    assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(noExpiry))).isPresent();
+
+    // A missing or blank deletedAtMs is rejected and never falls back to a bulk delete.
+    mvc.perform(
+            MockMvcRequestBuilders.delete("/hts/tables/purge/version")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId))
+        .andExpect(status().isBadRequest());
+    mvc.perform(
+            MockMvcRequestBuilders.delete("/hts/tables/purge/version")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId)
+                .param("deletedAtMs", ""))
         .andExpect(status().isBadRequest());
     assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(otherExpired))).isPresent();
+    assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(notExpired))).isPresent();
+    assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(noExpiry))).isPresent();
 
     softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(TEST_DB_ID, tableId);
   }

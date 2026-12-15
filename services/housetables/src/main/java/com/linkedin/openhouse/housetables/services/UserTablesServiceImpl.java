@@ -8,7 +8,6 @@ import com.linkedin.openhouse.common.exception.EntityConcurrentModificationExcep
 import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
-import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.mapper.SoftDeletedUserTablesMapper;
@@ -22,6 +21,7 @@ import com.linkedin.openhouse.housetables.model.UserTableRow;
 import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
+import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -370,31 +370,25 @@ public class UserTablesServiceImpl implements UserTablesService {
   }
 
   /**
-   * Deletes one soft deleted version only after it expires. Restore refuses an expired version, so
-   * a restore and a purge never both succeed for the same version.
+   * Deletes one expired version. Purge and restore must each delete the same archived row to
+   * succeed, so only one can claim it.
    */
   @Override
-  public void purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs) {
+  public PurgeResult purgeSoftDeletedUserTable(
+      String databaseId, String tableId, long deletedAtMs) {
     if (softDeletedHtsJdbcRepository.deleteExpiredByDatabaseIdTableIdDeletedAt(
             databaseId, tableId, deletedAtMs, System.currentTimeMillis())
         == 1) {
-      return;
+      return PurgeResult.DELETED;
     }
-    SoftDeletedUserTableRow existingSoftDeletedTable =
-        softDeletedHtsJdbcRepository
-            .findById(
-                SoftDeletedUserTableRowPrimaryKey.builder()
-                    .databaseId(databaseId)
-                    .tableId(tableId)
-                    .deletedAtMs(deletedAtMs)
-                    .build())
-            .orElseThrow(
-                () -> new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAtMs));
-    throw new UnprocessableEntityException(
-        String.format(
-            "Soft deleted user table %s.%s with deletedAtMs %d has not expired (purgeAfterMs %d)"
-                + " and cannot be purged",
-            databaseId, tableId, deletedAtMs, existingSoftDeletedTable.getPurgeAfterMs()));
+    boolean exists =
+        softDeletedHtsJdbcRepository.existsById(
+            SoftDeletedUserTableRowPrimaryKey.builder()
+                .databaseId(databaseId)
+                .tableId(tableId)
+                .deletedAtMs(deletedAtMs)
+                .build());
+    return exists ? PurgeResult.NOT_EXPIRED : PurgeResult.NOT_FOUND;
   }
 
   @Override
