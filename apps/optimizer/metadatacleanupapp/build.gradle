@@ -1,0 +1,20 @@
+plugins {
+  id 'openhouse.springboot-ext-conventions'
+  id 'openhouse.maven-publish'
+  id 'org.springframework.boot' version '2.7.8'
+}
+
+// Deployable Spring Boot app, run by the metadata-cleanup k8s CronJob, that cleans up the OpenHouse
+// metadata tables (MetadataCleanupApplication). The shared batch code lives in :libs:optimizer:batchjobs.
+// Talks to the HouseTables MySQL database through plain JDBC, so it does not depend on the service.
+dependencies {
+  implementation project(':libs:optimizer:batchjobs')
+  implementation 'org.springframework.boot:spring-boot-starter:2.7.8'
+  implementation 'org.springframework.boot:spring-boot-starter-jdbc:2.7.8'
+  runtimeOnly 'mysql:mysql-connector-java:8.0.33'
+  testImplementation 'org.springframework.boot:spring-boot-starter-test:2.7.8'
+}
+
+test {
+  useJUnitPlatform()
+}

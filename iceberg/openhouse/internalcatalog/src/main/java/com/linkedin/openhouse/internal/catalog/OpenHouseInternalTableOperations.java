@@ -428,6 +428,12 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
     int version = currentVersion() + 1;
     CommitStatus commitStatus = CommitStatus.FAILURE;
     Optional<TableMetadata> committedMetadata = Optional.empty();
+    // Classify the commit for the post-commit path: CREATE when there is no prior metadata; else a
+    // metadata-only update by default, upgraded to DATA_UPDATE below once the committed metadata is
+    // built and shown to carry a new snapshot. A rename is detected later and overrides this (set
+    // in
+    // the rename branch below). Read in the finally block to tag post-commit ops.
+    CommitType commitType = base == null ? CommitType.CREATE : CommitType.METADATA_UPDATE;
 
     /* This method adds no fs scheme, and it persists in HTS that way. */
     final String newMetadataLocation = rootMetadataFileLocation(metadata, version);
@@ -550,6 +556,9 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
       }
 
       houseTable = houseTableMapper.toHouseTable(updatedMtDataRef, fileIO);
+      if (metadata.properties().containsKey(CatalogConstants.CONDITIONAL_LOCK_KEY)) {
+        houseTable = houseTable.toBuilder().conditionalLock(true).build();
+      }
       if (base != null
           && (properties.containsKey(CatalogConstants.OPENHOUSE_TABLEID_KEY)
                   && !properties
@@ -559,6 +568,7 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
                   && !properties
                       .get(CatalogConstants.OPENHOUSE_DATABASEID_KEY)
                       .equalsIgnoreCase(this.tableIdentifier.namespace().toString()))) {
+        commitType = CommitType.CATALOG_UPDATE;
         houseTableRepository.rename(
             this.tableIdentifier.namespace().toString(),
             this.tableIdentifier.name(),
@@ -586,6 +596,11 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
       }
       if (isReplicatedTableCreate(properties)) {
         updateMetadataFieldForTable(metadata, newMetadataLocation);
+      }
+      // The committed metadata now carries any snapshots the client pushed. A plain update that
+      // produced a new snapshot is a data commit; leave a rename/create as classified above.
+      if (commitType == CommitType.METADATA_UPDATE && producedNewSnapshot(base, updatedMtDataRef)) {
+        commitType = CommitType.DATA_UPDATE;
       }
       committedMetadata = Optional.of(updatedMtDataRef);
       commitStatus = CommitStatus.SUCCESS;
@@ -651,7 +666,7 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
           metricsReporter.count(InternalCatalogMetricsConstant.COMMIT_STATE_UNKNOWN);
           break;
         case SUCCESS:
-          runPostCommitOperations(committedMetadata);
+          runPostCommitOperations(committedMetadata, commitType);
           break;
         default:
           break; /*should never happen, kept to silence SpotBugs*/
@@ -673,6 +688,7 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
     try {
       abortIfWriterBaseDivergedFromCatalog(base, metadata);
       Map<String, String> properties = new HashMap<>(metadata.properties());
+      properties.remove(CatalogConstants.CONDITIONAL_LOCK_KEY);
       restoreOverriddenProperties(properties);
       enforcePropertyRules(base, properties);
       if (preCommitCheckRunner != null) {
@@ -757,17 +773,42 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
    * switch. Never throws: the commit has already durably succeeded and post-commit work must not
    * affect its outcome.
    */
-  private void runPostCommitOperations(Optional<TableMetadata> committedMetadata) {
+  /**
+   * Whether this commit produced a new snapshot relative to {@code base} — i.e. it is a data commit
+   * (append/overwrite/delete/replace) rather than a metadata-only commit (property/schema/policy
+   * change, which leaves the current snapshot unchanged). A snapshot expiration also leaves the
+   * current snapshot id unchanged and is therefore treated as metadata-only here.
+   *
+   * @param base the prior table metadata (non-null; the create case is handled by the caller)
+   * @param metadata the metadata being committed
+   */
+  private static boolean producedNewSnapshot(TableMetadata base, TableMetadata metadata) {
+    Snapshot current = metadata.currentSnapshot();
+    if (current == null) {
+      return false;
+    }
+    Snapshot baseCurrent = base.currentSnapshot();
+    return baseCurrent == null || baseCurrent.snapshotId() != current.snapshotId();
+  }
+
+  private void runPostCommitOperations(
+      Optional<TableMetadata> committedMetadata, CommitType commitType) {
     if (postCommitOperationRunner == null || !postCommitOperationRunner.isEnabled()) {
       return;
     }
     try {
       committedMetadata.ifPresent(
           metadata ->
-              postCommitOperationRunner.runAll(new PostCommitContext(tableIdentifier, metadata)));
-    } catch (Throwable t) {
+              postCommitOperationRunner.runAll(
+                  new PostCommitContext(
+                      tableIdentifier,
+                      metadata,
+                      commitType,
+                      metadata.properties().get(CatalogConstants.OPENHOUSE_UUID_KEY))));
+    } catch (Exception e) {
+      // Exception, not Throwable: an Error such as OOM must propagate rather than be swallowed.
       log.error(
-          "Failed to dispatch post-commit operations for table {} (nonfatal)", tableIdentifier, t);
+          "Failed to dispatch post-commit operations for table {} (nonfatal)", tableIdentifier, e);
     }
   }
 
@@ -876,7 +917,8 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
    *
    * <p>Commits that leave {@code COMMIT_KEY} unset (wholesale replace / create — replaceTable,
    * stage-create, stage-replace) are authoritative over the snapshot set and are intentionally not
-   * defended: there is no stale base to compare against.
+   * defended: there is no stale base to compare against. Conditional locks, in contrast, must
+   * verify the base on which the table identity was checked.
    *
    * <p>Must run before failIfRetryUpdate, which strips COMMIT_KEY from the doCommit-local
    * properties copy.
@@ -885,22 +927,23 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
    *     Iceberg's commit loop after the writer refreshes
    */
   private void abortIfWriterBaseDivergedFromCatalog(TableMetadata base, TableMetadata metadata) {
-    if (base == null || base.metadataFileLocation() == null) {
-      // No persisted catalog state to defend (initial CREATE, or mid-CREATE constructed
-      // metadata before any metadata.json has been written).
+    boolean conditionalLock =
+        metadata.properties().containsKey(CatalogConstants.CONDITIONAL_LOCK_KEY);
+    if (!conditionalLock
+        && !metadata.properties().containsKey(CatalogConstants.SNAPSHOTS_JSON_KEY)) {
       return;
     }
-    if (!metadata.properties().containsKey(CatalogConstants.SNAPSHOTS_JSON_KEY)) {
-      // Not a snapshot-bearing writer commit (e.g. rename, property-only update, internal
-      // metadata-field write). These paths legitimately have no COMMIT_KEY because they don't
-      // go through OpenHouseInternalRepositoryImpl.save:187, and they don't carry the
-      // stale-snapshot-list payload that the subtractive merge would silently expire.
-      return;
-    }
-    String actualBase = base.metadataFileLocation();
+    String actualBase = base == null ? null : base.metadataFileLocation();
     String writerClaimedBase = metadata.properties().get(CatalogConstants.COMMIT_KEY);
-
-    if (writerClaimedBase == null) {
+    if (conditionalLock && base != null && actualBase == null) {
+      // Cached metadata need not carry its filename; Iceberg tracks the loaded pointer separately.
+      actualBase = currentMetadataLocation();
+    }
+    if (actualBase == null || writerClaimedBase == null) {
+      if (conditionalLock) {
+        throw new CommitFailedException(
+            "Cannot verify the conditional lock base for %s", tableIdentifier);
+      }
       return;
     }
 
