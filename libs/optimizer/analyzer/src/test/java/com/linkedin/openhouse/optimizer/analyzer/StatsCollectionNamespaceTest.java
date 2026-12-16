@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -14,15 +13,14 @@ import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 
-class DatabaseStatsDefaultsTest {
+class StatsCollectionNamespaceTest {
   @Test
   void tablesShareOneStatsLookupEvenWhenTheirDatabaseHasThousandsOfOtherProperties()
       throws Exception {
     try (MockWebServer tables = new MockWebServer()) {
-      DatabaseStatsDefaults defaults =
-          new DatabaseStatsDefaults(tables.url("/").toString(), "test-token", "");
       CadenceBasedStatsCollectionAnalyzer analyzer =
-          new CadenceBasedStatsCollectionAnalyzer(24, 1, 3, 3, 24, Optional.of(defaults));
+          new CadenceBasedStatsCollectionAnalyzer(
+              24, 1, 3, 3, 24, tables.url("/").toString(), "test-token", "");
       String unrelatedProperties =
           IntStream.range(0, 4097)
               .mapToObj(index -> "\"property" + index + "\":\"value\"")
@@ -48,10 +46,9 @@ class DatabaseStatsDefaultsTest {
   @Test
   void tablesInheritOnlyTheirOwnDatabaseDefaultUnlessTheyOverrideIt() throws Exception {
     try (MockWebServer tables = new MockWebServer()) {
-      DatabaseStatsDefaults defaults =
-          new DatabaseStatsDefaults(tables.url("/").toString(), "test-token", "");
       CadenceBasedStatsCollectionAnalyzer analyzer =
-          new CadenceBasedStatsCollectionAnalyzer(24, 1, 3, 3, 24, Optional.of(defaults));
+          new CadenceBasedStatsCollectionAnalyzer(
+              24, 1, 3, 3, 24, tables.url("/").toString(), "test-token", "");
       TableDto first = TableDto.builder().databaseName("sales").tableId("orders").build();
       TableDto second = first.toBuilder().tableId("returns").build();
       assertThat(
