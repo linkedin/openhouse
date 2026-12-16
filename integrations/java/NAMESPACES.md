@@ -17,7 +17,7 @@ If you already have both property maps, use the same rule without making a reque
 
 ```java
 Optional<String> value =
-    EffectiveTableProperties.getEffectiveTableProperty(tableProperties, databaseProperties, key);
+    OpenHouseCatalog.getEffectiveTableProperty(tableProperties, databaseProperties, key);
 ```
 
 For example, when the stats analyzer is enabled, `maintenance.optimizer.stats.enabled`

@@ -534,8 +534,13 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
         tableProperties.containsKey(key)
             ? Collections.emptyMap()
             : namespaceDefaults(tableId.namespace());
-    return EffectiveTableProperties.getEffectiveTableProperty(
-        tableProperties, databaseProperties, key);
+    return getEffectiveTableProperty(tableProperties, databaseProperties, key);
+  }
+
+  /** Resolves the key from the supplied properties without loading table or namespace metadata. */
+  public static Optional<String> getEffectiveTableProperty(
+      Map<String, String> tableProperties, Map<String, String> databaseProperties, String key) {
+    return Optional.ofNullable(tableProperties.getOrDefault(key, databaseProperties.get(key)));
   }
 
   private Map<String, String> namespaceDefaults(Namespace namespace) {

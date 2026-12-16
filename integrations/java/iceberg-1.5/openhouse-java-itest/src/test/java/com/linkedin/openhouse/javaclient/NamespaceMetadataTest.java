@@ -68,7 +68,7 @@ class NamespaceMetadataTest {
   void explicitTableValueWinsWhenBothMapsContainTheKey() {
     assertEquals(
         Optional.of(""),
-        EffectiveTableProperties.getEffectiveTableProperty(
+        OpenHouseCatalog.getEffectiveTableProperty(
             Collections.singletonMap("retention", ""),
             Collections.singletonMap("retention", "30d"),
             "retention"));
