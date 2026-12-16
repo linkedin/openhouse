@@ -458,7 +458,7 @@ public class UserHouseTablesController {
       description =
           "Permanently deletes the Soft Deleted User Table version identified by databaseId, tableId, and "
               + "deletedAtMs, only if the version has expired (purgeAfterMs <= now). A version that has not "
-              + "expired, or has no purgeAfterMs, is kept because it can still be restored.",
+              + "expired is kept because it can still be restored.",
       tags = {"UserTable"})
   @ApiResponses(
       value = {

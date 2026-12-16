@@ -77,8 +77,7 @@ public interface SoftDeletedUserTableHtsJdbcRepository
 
   /**
    * Delete one soft deleted table row, identified by databaseId, tableId, and deletedAt, only if
-   * its purgeAfterMs is at or before nowMs. A row with a null purgeAfterMs never expires and is not
-   * deleted.
+   * its purgeAfterMs is at or before nowMs.
    *
    * @param databaseId
    * @param tableId
