@@ -12,15 +12,44 @@ import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.util.TestPropertyValues;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 class StatsCollectionNamespaceTest {
+  private static AnnotationConfigApplicationContext optimizerContext(String... properties) {
+    AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+    TestPropertyValues.of(properties).applyTo(context);
+    context.register(
+        OptimizerCatalogConfiguration.class, CadenceBasedStatsCollectionAnalyzer.class);
+    context.refresh();
+    return context;
+  }
+
+  @Test
+  void withoutACatalogOnlyExplicitTableSettingsEnableCollection() {
+    try (AnnotationConfigApplicationContext context = optimizerContext()) {
+      CadenceBasedStatsCollectionAnalyzer analyzer =
+          context.getBean(CadenceBasedStatsCollectionAnalyzer.class);
+      TableDto table = TableDto.builder().databaseName("sales").tableId("orders").build();
+      assertThat(analyzer.isEnabled(table)).isFalse();
+      assertThat(
+              analyzer.isEnabled(
+                  table
+                      .toBuilder()
+                      .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "true"))
+                      .build()))
+          .isTrue();
+    }
+  }
+
   @Test
   void tablesShareOneStatsLookupEvenWhenTheirDatabaseHasThousandsOfOtherProperties()
       throws Exception {
-    try (MockWebServer tables = new MockWebServer()) {
+    try (MockWebServer tables = new MockWebServer();
+        AnnotationConfigApplicationContext context =
+            optimizerContext("optimizer.catalog.uri=" + tables.url("/"))) {
       CadenceBasedStatsCollectionAnalyzer analyzer =
-          new CadenceBasedStatsCollectionAnalyzer(
-              24, 1, 3, 3, 24, tables.url("/").toString(), "test-token", "");
+          context.getBean(CadenceBasedStatsCollectionAnalyzer.class);
       String unrelatedProperties =
           IntStream.range(0, 4097)
               .mapToObj(index -> "\"property" + index + "\":\"value\"")
@@ -45,10 +74,13 @@ class StatsCollectionNamespaceTest {
 
   @Test
   void tablesInheritOnlyTheirOwnDatabaseDefaultUnlessTheyOverrideIt() throws Exception {
-    try (MockWebServer tables = new MockWebServer()) {
+    try (MockWebServer tables = new MockWebServer();
+        AnnotationConfigApplicationContext context =
+            optimizerContext(
+                "optimizer.catalog.uri=" + tables.url("/"),
+                "optimizer.catalog.auth-token=test-token")) {
       CadenceBasedStatsCollectionAnalyzer analyzer =
-          new CadenceBasedStatsCollectionAnalyzer(
-              24, 1, 3, 3, 24, tables.url("/").toString(), "test-token", "");
+          context.getBean(CadenceBasedStatsCollectionAnalyzer.class);
       TableDto first = TableDto.builder().databaseName("sales").tableId("orders").build();
       TableDto second = first.toBuilder().tableId("returns").build();
       assertThat(

@@ -96,8 +96,10 @@ scheduled collection. The optimizer treats `"true"` in any letter case as enable
 all other values are off. Changes apply to
 future scheduling decisions for tables already known to the optimizer, not to queued jobs.
 
-Database defaults require `optimizer.namespace.uri` in both the optimizer service and the
-standalone analyzer, with `GET_TABLE_METADATA` access. Without a readable default, only
+Configure `optimizer.catalog.uri` in both the optimizer service and the standalone analyzer.
+It is the catalog's Tables Service URL for both table and namespace requests. Use
+`optimizer.catalog.auth-token` and `optimizer.catalog.trust-store` when needed. The catalog
+identity needs `GET_TABLE_METADATA` to read database defaults. Without a readable default, only
 explicit table settings apply. Allow up to one minute for a default change to become visible
 to the analyzer. The analyzer caches only the stats setting, with at most 4,096 database entries.
 If `analyzer.stats.enabled=false`, collection stays off regardless of either value.

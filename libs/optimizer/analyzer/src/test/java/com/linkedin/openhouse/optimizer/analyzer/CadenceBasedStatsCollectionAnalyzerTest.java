@@ -27,7 +27,7 @@ class CadenceBasedStatsCollectionAnalyzerTest {
 
   @BeforeEach
   void setUp() {
-    analyzer = new CadenceBasedStatsCollectionAnalyzer(24, 1, 3, 3, 24, "", "", "");
+    analyzer = new CadenceBasedStatsCollectionAnalyzer(24, 1, 3, 3, 24, Optional.empty());
   }
 
   @Test

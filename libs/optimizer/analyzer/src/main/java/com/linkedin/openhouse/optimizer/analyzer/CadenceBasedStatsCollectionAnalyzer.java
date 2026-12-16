@@ -14,7 +14,6 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.iceberg.exceptions.RESTException;
@@ -76,9 +75,7 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
       @Value("${stats.stale-timeout-hours:3}") long staleTimeoutHours,
       @Value("${stats.failure-streak-threshold:3}") int failureStreakThreshold,
       @Value("${stats.failure-backoff-max-hours:24}") long failureBackoffMaxHours,
-      @Value("${optimizer.namespace.uri:}") String namespaceUri,
-      @Value("${optimizer.namespace.auth-token:}") String token,
-      @Value("${optimizer.namespace.trust-store:}") String trustStore) {
+      Optional<OpenHouseCatalog> catalog) {
     // Stats collection is idempotent and does not mutate the table, so it biases toward an "extra
     // job": a short active-op deadline reschedules a stuck SCHEDULED job sooner — see
     // CadencePolicy. After failureStreakThreshold consecutive failures the per-table retry backoff
@@ -91,18 +88,11 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
             Duration.ofHours(staleTimeoutHours),
             failureStreakThreshold,
             Duration.ofHours(failureBackoffMaxHours));
-    this.databaseDefaults =
-        Optional.of(namespaceUri)
-            .filter(uri -> !uri.isEmpty() && !uri.equalsIgnoreCase("false"))
-            .map(uri -> databaseStatsCache(uri, token, trustStore));
+    this.databaseDefaults = catalog.map(CadenceBasedStatsCollectionAnalyzer::databaseStatsCache);
   }
 
   private static LoadingCache<String, Map<String, String>> databaseStatsCache(
-      String uri, String token, String trustStore) {
-    OpenHouseCatalog catalog = new OpenHouseCatalog();
-    catalog.initialize(
-        "openhouse",
-        Map.of(CatalogProperties.URI, uri, "auth-token", token, "trust-store", trustStore));
+      OpenHouseCatalog catalog) {
     return Caffeine.newBuilder()
         .maximumSize(4096)
         .expireAfterWrite(Duration.ofMinutes(1))
