@@ -6,6 +6,6 @@ public enum PurgeResult {
   DELETED,
   /** No version exists for the key. */
   NOT_FOUND,
-  /** The version exists but has not expired, or has no purgeAfterMs, so it was kept. */
+  /** The version exists but has not expired, so it was kept. */
   NOT_EXPIRED
 }
