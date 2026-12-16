@@ -529,8 +529,21 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   /** Returns the table override or its database default, or empty when neither defines the key. */
   public Optional<String> getEffectiveTableProperty(TableIdentifier tableId, String key) {
+    Map<String, String> tableProperties = loadTable(tableId).properties();
+    Map<String, String> databaseProperties =
+        tableProperties.containsKey(key)
+            ? Collections.emptyMap()
+            : namespaceDefaults(tableId.namespace());
     return EffectiveTableProperties.getEffectiveTableProperty(
-        loadTable(tableId), this, tableId.namespace(), key);
+        tableProperties, databaseProperties, key);
+  }
+
+  private Map<String, String> namespaceDefaults(Namespace namespace) {
+    try {
+      return loadNamespaceMetadata(namespace);
+    } catch (NoSuchNamespaceException missing) {
+      return Collections.emptyMap();
+    }
   }
 
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */

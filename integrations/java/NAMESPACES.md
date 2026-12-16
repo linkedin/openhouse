@@ -13,11 +13,11 @@ does not set that key. An empty string is a value: remove the table key to inher
 Optional<String> value = catalog.getEffectiveTableProperty(tableId, key);
 ```
 
-If the table is already loaded, reuse it instead of loading it again:
+If you already have both property maps, use the same rule without making a request:
 
 ```java
 Optional<String> value =
-    EffectiveTableProperties.getEffectiveTableProperty(table, catalog, tableId.namespace(), key);
+    EffectiveTableProperties.getEffectiveTableProperty(tableProperties, databaseProperties, key);
 ```
 
 For example, when the stats analyzer is enabled, `maintenance.optimizer.stats.enabled`
