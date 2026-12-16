@@ -118,8 +118,8 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
                 .map(setting -> Map.of(STATS_ENABLED_PROPERTY, setting))
                 .orElseGet(Map::of);
     return getEffectiveTableProperty(tableProperties, databaseProperties, STATS_ENABLED_PROPERTY)
-        .filter("true"::equals)
-        .isPresent();
+        .map(Boolean::parseBoolean)
+        .orElse(false);
   }
 
   @Override

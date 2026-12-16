@@ -92,7 +92,8 @@ may be absent from the list. `namespaceExists()` remains unsupported.
 ## Enable optimizer stats collection for a database
 
 Set `maintenance.optimizer.stats.enabled=true` on the database to opt its tables into
-scheduled collection. Only the exact value `"true"` opts a table in. Changes apply to
+scheduled collection. The optimizer treats `"true"` in any letter case as enabled;
+all other values are off. Changes apply to
 future scheduling decisions for tables already known to the optimizer, not to queued jobs.
 
 Database defaults require `optimizer.namespace.uri` in both the optimizer service and the

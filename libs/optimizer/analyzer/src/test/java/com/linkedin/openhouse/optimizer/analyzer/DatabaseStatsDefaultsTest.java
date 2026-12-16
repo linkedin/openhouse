@@ -67,7 +67,7 @@ class DatabaseStatsDefaultsTest {
           new MockResponse()
               .setHeader("Content-Type", "application/json")
               .setBody(
-                  "{\"namespace\":[\"sales\"],\"properties\":{\"maintenance.optimizer.stats.enabled\":\"true\"}}"));
+                  "{\"namespace\":[\"sales\"],\"properties\":{\"maintenance.optimizer.stats.enabled\":\"True\"}}"));
       assertThat(analyzer.isEnabled(first)).isTrue();
       assertThat(analyzer.isEnabled(second)).isTrue();
       RecordedRequest request = tables.takeRequest(1, TimeUnit.SECONDS);
@@ -84,7 +84,7 @@ class DatabaseStatsDefaultsTest {
               analyzer.isEnabled(
                   unavailable
                       .toBuilder()
-                      .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "true"))
+                      .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "TRUE"))
                       .build()))
           .isTrue();
       assertThat(tables.getRequestCount()).isEqualTo(3);
