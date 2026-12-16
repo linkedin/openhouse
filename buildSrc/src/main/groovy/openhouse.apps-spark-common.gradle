@@ -19,6 +19,7 @@ dependencies {
   implementation project(':client:jobsclient')
   implementation project(':client:tableclient')
   implementation project(':client:secureclient')
+  implementation project(':client:optimizerclient')
   implementation project(':services:common')
   implementation project(':cluster:storage')
 
