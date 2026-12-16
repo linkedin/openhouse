@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import okhttp3.mockwebserver.MockResponse;
@@ -64,27 +65,32 @@ class NamespaceMetadataTest {
   }
 
   @Test
-  void effectivePropertyUsesTheBoundTableAndItsDatabase() throws Exception {
+  void effectivePropertyUsesTheSpecifiedTableAndItsDatabase() throws Exception {
     OpenHouseCatalog catalogWithTable = spy(catalog);
     TableIdentifier identifier = TableIdentifier.of("sales", "orders");
     Table table = mock(Table.class);
     doReturn(table).when(catalogWithTable).loadTable(identifier);
     when(table.properties()).thenReturn(Collections.singletonMap("override", ""));
 
-    TablePropertyLookup orders = catalogWithTable.tableProperties(identifier);
-    assertEquals("", orders.getEffectiveTableProperty("override"));
+    assertEquals(
+        Optional.of(""), catalogWithTable.getEffectiveTableProperty(identifier, "override"));
     assertEquals(0, tableService.getRequestCount());
     respond(200, "{\"namespace\":[\"sales\"],\"properties\":{\"retention\":\"30d\"}}");
-    assertEquals("30d", orders.getEffectiveTableProperty("retention"));
+    assertEquals(
+        Optional.of("30d"), catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
     assertEquals(
         "/v1/catalog-openhouse.local/namespaces/sales",
         tableService.takeRequest(1, TimeUnit.SECONDS).getPath());
     respond(200, "{\"namespace\":[\"sales\"],\"properties\":{}}");
-    assertNull(orders.getEffectiveTableProperty("missing"));
+    assertEquals(
+        Optional.empty(), catalogWithTable.getEffectiveTableProperty(identifier, "missing"));
     respond(404, "{}");
-    assertNull(orders.getEffectiveTableProperty("retention"));
+    assertEquals(
+        Optional.empty(), catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
     respond(403, "{}");
-    assertThrows(ForbiddenException.class, () -> orders.getEffectiveTableProperty("retention"));
+    assertThrows(
+        ForbiddenException.class,
+        () -> catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
   }
 
   @Test

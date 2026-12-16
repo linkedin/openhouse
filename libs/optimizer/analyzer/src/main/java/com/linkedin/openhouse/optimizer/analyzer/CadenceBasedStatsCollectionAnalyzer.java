@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
-import com.linkedin.openhouse.javaclient.TablePropertyLookup;
+import static com.linkedin.openhouse.javaclient.OpenHouseCatalog.resolveTableProperty;
+
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
@@ -108,18 +109,15 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
 
   @Override
   public boolean isEnabled(TableDto table) {
-    return "true"
-        .equals(
-            new OptimizerTableProperties(table, databaseDefaults)
-                .getEffectiveTableProperty(STATS_ENABLED_PROPERTY));
-  }
-
-  private static final class OptimizerTableProperties extends TablePropertyLookup {
-    OptimizerTableProperties(TableDto table, Optional<DatabaseStatsDefaults> defaults) {
-      super(
-          table::getTableProperties,
-          () -> defaults.map(db -> db.properties(table.getDatabaseName())).orElseGet(Map::of));
-    }
+    return resolveTableProperty(
+            STATS_ENABLED_PROPERTY,
+            table.getTableProperties(),
+            () ->
+                databaseDefaults
+                    .map(db -> db.properties(table.getDatabaseName()))
+                    .orElseGet(Map::of))
+        .filter("true"::equals)
+        .isPresent();
   }
 
   @Override
