@@ -24,6 +24,7 @@ public class JobsEngineProperties {
   private String coordinatorClassName;
   private String engineUri;
   private String jarPath;
+  @Builder.Default private List<String> jars = new ArrayList<>();
   @Builder.Default private List<String> dependencies = new ArrayList<>();
   @Builder.Default private Map<String, String> executionTags = new HashMap<>();
 }

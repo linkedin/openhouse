@@ -42,6 +42,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -137,8 +139,9 @@ public class HouseTableRepositoryImplTest {
     }
   }
 
-  @Test
-  public void testRepoSaveDeclaresTheTableEntityTypeOnTheOutgoingBody()
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void testRepoSaveDeclaresTheTableEntityTypeOnTheOutgoingBody(boolean conditional)
       throws InterruptedException {
     EntityResponseBodyUserTable putResponse = new EntityResponseBodyUserTable();
     putResponse.entity(houseTableMapper.toUserTable(HOUSE_TABLE));
@@ -148,7 +151,12 @@ public class HouseTableRepositoryImplTest {
             .setBody((new Gson()).toJson(putResponse))
             .addHeader("Content-Type", "application/json"));
 
-    htsRepo.save(HOUSE_TABLE);
+    htsRepo.save(
+        HOUSE_TABLE
+            .toBuilder()
+            .conditionalLock(conditional)
+            .tableVersion("/old/metadata.json")
+            .build());
 
     RecordedRequest request = mockHtsServer.takeRequest(30, TimeUnit.SECONDS);
     Assertions.assertNotNull(request);
@@ -168,6 +176,12 @@ public class HouseTableRepositoryImplTest {
         declaredEntityType.getAsString(),
         "the table route must be told, in the canonical spelling, that it is receiving a table");
     Assertions.assertEquals(HOUSE_TABLE.getTableId(), entity.get("tableId").getAsString());
+    Assertions.assertEquals(
+        "/old/metadata.json",
+        entity.get(conditional ? "expectedMetadataLocation" : "tableVersion").getAsString());
+    JsonElement unusedVersion =
+        entity.get(conditional ? "tableVersion" : "expectedMetadataLocation");
+    Assertions.assertTrue(unusedVersion == null || unusedVersion.isJsonNull());
   }
 
   @Test

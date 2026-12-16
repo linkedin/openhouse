@@ -62,6 +62,15 @@ public interface OptimizerDataService {
   Optional<TableStatsDto> getTableStats(String tableUuid);
 
   /**
+   * Delete the current optimizer state for {@code tableUuid} — its stats row and its queued/active
+   * operations — so a dropped table is no longer analyzed or scheduled. History (stats history and
+   * operations history) is kept: it ages out by TTL and remains available for historical/offline
+   * use. Idempotent: deleting a table with no rows is a no-op. Called when a table is dropped. Does
+   * <em>not</em> trigger analysis.
+   */
+  void deleteTableData(String tableUuid);
+
+  /**
    * List stats rows matching the given filters, capped at {@code limit} rows. Every filter
    * parameter is optional — pass {@link Optional#empty()} to skip that filter.
    */
