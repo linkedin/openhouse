@@ -5,6 +5,7 @@ import static com.linkedin.openhouse.housetables.model.TestHouseTableModelConsta
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 
@@ -39,6 +40,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Assertions;
@@ -625,9 +631,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
             .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
             .get();
     UserTableRow stale = stored.toBuilder().version(stored.getVersion() - 1).build();
-    doReturn(Optional.of(stale))
-        .when(htsRepository)
-        .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(any(), any());
+    doReturn(Optional.of(stale)).when(htsRepository).findTableForUpdate(any(), any());
 
     Assertions.assertThrows(
         EntityConcurrentModificationException.class,
@@ -669,9 +673,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
             .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
             .get();
     UserTableRow stale = stored.toBuilder().version(stored.getVersion() - 1).build();
-    doReturn(Optional.of(stale))
-        .when(htsRepository)
-        .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(any(), any());
+    doReturn(Optional.of(stale)).when(htsRepository).findTableForUpdate(any(), any());
 
     Assertions.assertThrows(
         EntityConcurrentModificationException.class,
@@ -683,6 +685,64 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     Assertions.assertEquals(
         0,
         userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  /**
+   * Another client drops the table and creates a new one at the same key while a delete is between
+   * its read and its guarded delete. The new row starts at the same version, so only the row lock
+   * keeps the delete from removing the new table.
+   */
+  @Test
+  public void testSoftDeleteLocksTheRowAgainstADropAndRecreate() throws Exception {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    String oldLocation = TEST_TUPLE_1_0.get_userTableRow().getMetadataLocation();
+    UserTableRow replacement =
+        TEST_TUPLE_1_0.get_userTableRow().toBuilder().metadataLocation("replacement").build();
+    CountDownLatch archiving = new CountDownLatch(1);
+    CountDownLatch proceed = new CountDownLatch(1);
+    // Pauses the delete after its read and before its guarded delete.
+    doAnswer(
+            invocation -> {
+              archiving.countDown();
+              assertThat(proceed.await(30, TimeUnit.SECONDS)).isTrue();
+              return invocation.callRealMethod();
+            })
+        .when(softDeletedHtsJdbcRepository)
+        .save(any());
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    try {
+      Future<Optional<Long>> delete =
+          executor.submit(() -> userTablesService.deleteUserTable(databaseId, tableId, true));
+      assertThat(archiving.await(30, TimeUnit.SECONDS)).isTrue();
+      Future<?> dropAndRecreate =
+          executor.submit(
+              () -> {
+                htsRepository.deleteTableById(
+                    UserTableRowPrimaryKey.builder()
+                        .databaseId(databaseId)
+                        .tableId(tableId)
+                        .build());
+                userTableRawSeeder.seedLegacyRow(replacement);
+              });
+      Thread.sleep(1000);
+      assertThat(dropAndRecreate.isDone()).as("the drop waits for the row lock").isFalse();
+      proceed.countDown();
+
+      long deletedAtMs = delete.get(30, TimeUnit.SECONDS).get();
+      dropAndRecreate.get(30, TimeUnit.SECONDS);
+      assertThat(userTablesService.getUserTable(databaseId, tableId).getMetadataLocation())
+          .isEqualTo("replacement");
+      assertThat(
+              softDeletedHtsJdbcRepository
+                  .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+                  .get()
+                  .getMetadataLocation())
+          .isEqualTo(oldLocation);
+    } finally {
+      proceed.countDown();
+      executor.shutdownNow();
+    }
   }
 
   @Test

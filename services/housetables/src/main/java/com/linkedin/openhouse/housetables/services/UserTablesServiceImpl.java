@@ -287,9 +287,11 @@ public class UserTablesServiceImpl implements UserTablesService {
       return Optional.empty();
     }
     // Table-scoped, never the neutral read: a view copied into that store would restore as one.
+    // The read locks the row until commit. A version check alone misses a drop and re-create at
+    // this key, because the new row starts at the same version and the delete would remove it.
     UserTableRow existingTable =
         htsJdbcRepository
-            .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
+            .findTableForUpdate(databaseId, tableId)
             .orElseThrow(() -> new NoSuchUserTableException(databaseId, tableId));
     SoftDeletedUserTableRow archived =
         softDeletedUserTablesMapper.toSoftDeletedUserTableRow(existingTable);
@@ -297,9 +299,8 @@ public class UserTablesServiceImpl implements UserTablesService {
       archived = archived.toBuilder().purgeAfterMs(archived.getDeletedAtMs()).build();
     }
     softDeletedHtsJdbcRepository.save(archived);
-    // The read above takes no lock, so the delete is constrained to the archived version. If a
-    // writer committed (or deleted the row) in between, nothing is deleted and throwing rolls the
-    // archive back, so the soft-deleted copy can never be staler than the row it replaced.
+    // The lock makes the version check redundant; it stays as a second guard. If it fails, the
+    // throw rolls the archive back, so the soft-deleted copy is never staler than the row.
     if (htsJdbcRepository.deleteTableByIdAndVersion(key, existingTable.getVersion()) == 0) {
       String detail =
           String.format(
