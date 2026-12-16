@@ -11,6 +11,7 @@ Table properties are stored and read separately.
 | `createNamespace(namespace)` | Creates metadata with an empty property map. |
 | `createNamespace(namespace, properties)` | Creates metadata with the supplied properties. |
 | `loadNamespaceMetadata(namespace)` | Returns an immutable property map. Missing metadata throws `NoSuchNamespaceException`. |
+| `getEffectiveTableProperty(namespace, tableProperties, key)` | Returns the table value if present (including an empty string), without reading the database. Otherwise returns the database value, or `Optional.empty()` if the namespace or key is absent. Other read failures propagate. |
 | `setProperties(namespace, updates)` | Applies sparse updates and returns whether the service acknowledged an updated key. |
 | `removeProperties(namespace, removals)` | Removes requested keys and returns whether any key was removed. |
 | `dropNamespace(namespace)` | Deletes the namespace metadata and leaves tables and views intact. Returns `true` on deletion or `false` if the metadata was absent. |

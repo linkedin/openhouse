@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.net.ssl.SSLException;
 import lombok.extern.slf4j.Slf4j;
@@ -525,6 +526,33 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
     return loadNamespaceProperties(namespace);
+  }
+
+  /**
+   * Returns the table's value for {@code key}, or its database default when the table omits the
+   * key. Missing namespace metadata or a key absent at both levels yields an empty result. Other
+   * lookup failures propagate.
+   */
+  public Optional<String> getEffectiveTableProperty(
+      Namespace namespace, Map<String, String> tableProperties, String key) {
+    return getEffectiveTableProperty(
+        tableProperties, key, () -> Optional.ofNullable(loadNamespaceMetadata(namespace).get(key)));
+  }
+
+  /** Resolves the same precedence using a caller-supplied lookup (for example, a cached read). */
+  public static Optional<String> getEffectiveTableProperty(
+      Map<String, String> tableProperties,
+      String key,
+      Supplier<Optional<String>> databaseProperty) {
+    String override = tableProperties.get(key);
+    if (override != null) {
+      return Optional.of(override);
+    }
+    try {
+      return databaseProperty.get();
+    } catch (NoSuchNamespaceException missing) {
+      return Optional.empty();
+    }
   }
 
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */

@@ -62,6 +62,29 @@ class NamespaceMetadataTest {
   }
 
   @Test
+  void effectivePropertyUsesTableBeforeNamespace() {
+    Namespace namespace = Namespace.of("sales");
+    String key = "retention";
+    assertEquals(
+        "",
+        catalog.getEffectiveTableProperty(namespace, Collections.singletonMap(key, ""), key).get());
+    assertEquals(0, tableService.getRequestCount());
+    respond(200, "{\"namespace\":[\"sales\"],\"properties\":{\"retention\":\"30d\"}}");
+    assertEquals(
+        "30d", catalog.getEffectiveTableProperty(namespace, Collections.emptyMap(), key).get());
+    respond(200, "{\"namespace\":[\"sales\"],\"properties\":{\"other\":\"30d\"}}");
+    assertFalse(
+        catalog.getEffectiveTableProperty(namespace, Collections.emptyMap(), key).isPresent());
+    respond(404, "{}");
+    assertFalse(
+        catalog.getEffectiveTableProperty(namespace, Collections.emptyMap(), key).isPresent());
+    respond(403, "{}");
+    assertThrows(
+        ForbiddenException.class,
+        () -> catalog.getEffectiveTableProperty(namespace, Collections.emptyMap(), key));
+  }
+
+  @Test
   void namespaceRequestsUseRefreshedCatalogToken() throws Exception {
     catalog.updateAuthToken("refreshed-token");
     respond(200, "{\"namespace\":[\"namespace\"],\"properties\":{}}");
