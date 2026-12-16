@@ -110,7 +110,7 @@ class IcebergNamespacesControllerTest {
             event -> {
               assertEquals("foo", event.getNamespace());
               assertEquals(OperationStatus.SUCCESS, event.getOperationStatus());
-              assertNotNull(event.getUser());
+              assertEquals("testUser", event.getUser());
             });
   }
 
