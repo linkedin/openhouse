@@ -13,6 +13,10 @@ does not set that key. An empty string is a value: remove the table key to inher
 Optional<String> value = catalog.getEffectiveTableProperty(tableId, key);
 ```
 
+This overload accepts ordinary table identifiers such as `sales.orders`. It rejects identifiers
+without a one-level database namespace, including `sales.orders.snapshots`, with a
+`ValidationException` before loading table or namespace metadata.
+
 If you already have both property maps, use the same rule without making a request:
 
 ```java
@@ -94,7 +98,8 @@ future scheduling decisions for tables already known to the optimizer, not to qu
 Database defaults require `optimizer.namespace.uri` in both the optimizer service and the
 standalone analyzer, with `GET_TABLE_METADATA` access. Without a readable default, only
 explicit table settings apply. Allow up to one minute for a default change to become visible
-to the analyzer. If `analyzer.stats.enabled=false`, collection stays off regardless of either value.
+to the analyzer. The analyzer caches only the stats setting, with at most 4,096 database entries.
+If `analyzer.stats.enabled=false`, collection stays off regardless of either value.
 
 ## Version and deployment
 

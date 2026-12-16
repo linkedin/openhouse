@@ -113,7 +113,10 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
     Map<String, String> databaseProperties =
         tableProperties.containsKey(STATS_ENABLED_PROPERTY)
             ? Map.of()
-            : databaseDefaults.map(db -> db.properties(table.getDatabaseName())).orElseGet(Map::of);
+            : databaseDefaults
+                .flatMap(defaults -> defaults.statsSetting(table.getDatabaseName()))
+                .map(setting -> Map.of(STATS_ENABLED_PROPERTY, setting))
+                .orElseGet(Map::of);
     return getEffectiveTableProperty(tableProperties, databaseProperties, STATS_ENABLED_PROPERTY)
         .filter("true"::equals)
         .isPresent();

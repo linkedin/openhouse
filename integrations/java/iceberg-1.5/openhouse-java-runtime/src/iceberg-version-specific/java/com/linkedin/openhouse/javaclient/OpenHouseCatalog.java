@@ -527,8 +527,17 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     return loadNamespaceProperties(namespace);
   }
 
-  /** Returns the table override or its database default, or empty when neither defines the key. */
+  /**
+   * Returns the table override or its database default, or empty when neither defines the key.
+   *
+   * @throws ValidationException if {@code tableId} does not name an ordinary table in a one-level
+   *     database namespace. Metadata table identifiers are rejected before any metadata is loaded.
+   */
   public Optional<String> getEffectiveTableProperty(TableIdentifier tableId, String key) {
+    if (!isValidIdentifier(tableId)) {
+      throw new ValidationException(
+          "Expected an ordinary table identifier with a one-level database namespace: %s", tableId);
+    }
     Map<String, String> tableProperties = loadTable(tableId).properties();
     Map<String, String> databaseProperties =
         tableProperties.containsKey(key)

@@ -103,6 +103,21 @@ class NamespaceMetadataTest {
         () -> catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"orders", "sales.orders.snapshots"})
+  void effectivePropertyRejectsUnsupportedTableIdentifiersBeforeLoadingAnything(String name) {
+    OpenHouseCatalog catalogWithTable = spy(catalog);
+    TableIdentifier identifier = TableIdentifier.parse(name);
+    doThrow(new AssertionError("Table must not be loaded"))
+        .when(catalogWithTable)
+        .loadTable(identifier);
+
+    assertThrows(
+        ValidationException.class,
+        () -> catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
+    assertEquals(0, tableService.getRequestCount());
+  }
+
   @Test
   void namespaceRequestsUseRefreshedCatalogToken() throws Exception {
     catalog.updateAuthToken("refreshed-token");

@@ -1,10 +1,13 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
+import static com.linkedin.openhouse.optimizer.analyzer.CadenceBasedStatsCollectionAnalyzer.STATS_ENABLED_PROPERTY;
+
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import com.linkedin.openhouse.javaclient.OpenHouseCatalog;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.catalog.Namespace;
@@ -19,7 +22,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "optimizer.namespace.uri")
 class DatabaseStatsDefaults {
-  private final LoadingCache<String, Map<String, String>> defaults;
+  private final LoadingCache<String, Optional<String>> defaults;
 
   DatabaseStatsDefaults(
       @Value("${optimizer.namespace.uri}") String uri,
@@ -31,28 +34,27 @@ class DatabaseStatsDefaults {
         Map.of(CatalogProperties.URI, uri, "auth-token", token, "trust-store", trustStore));
     defaults =
         Caffeine.newBuilder()
-            .maximumWeight(4096)
-            .weigher(
-                (String database, Map<String, String> properties) -> Math.max(1, properties.size()))
+            .maximumSize(4096)
             .expireAfterWrite(Duration.ofMinutes(1))
             .build(database -> load(catalog, database));
   }
 
-  Map<String, String> properties(String database) {
+  Optional<String> statsSetting(String database) {
     return defaults.get(database);
   }
 
-  private static Map<String, String> load(OpenHouseCatalog catalog, String database) {
+  private static Optional<String> load(OpenHouseCatalog catalog, String database) {
     try {
-      return catalog.loadNamespaceMetadata(Namespace.of(database));
+      return Optional.ofNullable(
+          catalog.loadNamespaceMetadata(Namespace.of(database)).get(STATS_ENABLED_PROPERTY));
     } catch (NoSuchNamespaceException missing) {
-      return Map.of();
+      return Optional.empty();
     } catch (RESTException | ValidationException failure) {
       log.warn(
           "Skipping inherited stats collection for database {}: namespace lookup failed",
           database,
           failure);
-      return Map.of();
+      return Optional.empty();
     }
   }
 }
