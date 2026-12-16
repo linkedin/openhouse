@@ -2,6 +2,7 @@ package com.linkedin.openhouse.housetables.services;
 
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
@@ -137,24 +138,20 @@ public interface UserTablesService {
   /**
    * List soft deleted versions of all databases that are expired at expiredAsOfMs, that is, with a
    * purgeAfterMs at or before it. The order is purgeAfterMs, databaseId, tableId, and deletedAtMs.
-   * To get the next page, give the four values of the last result as the cursor. A null
-   * afterPurgeAfterMs starts at the first version.
+   * To get the next page, give the four values of the last result as the cursor. An empty cursor
+   * starts at the first version.
+   *
+   * <p>A purge job that deletes data files before it purges the row should send an expiredAsOfMs
+   * that is a safety margin before its current time. Restore and purge compare purgeAfterMs with
+   * different clocks, and the margin keeps a restore from succeeding after the files are gone.
    *
    * @param expiredAsOfMs
    * @param size the maximum number of results
-   * @param afterPurgeAfterMs
-   * @param afterDatabaseId
-   * @param afterTableId
-   * @param afterDeletedAtMs
+   * @param cursor the sort key of the last result of the previous page, or empty for the first page
    * @return
    */
   List<UserTableDto> getExpiredSoftDeletedTables(
-      long expiredAsOfMs,
-      int size,
-      Long afterPurgeAfterMs,
-      String afterDatabaseId,
-      String afterTableId,
-      Long afterDeletedAtMs);
+      long expiredAsOfMs, int size, Optional<ExpiredTableCursor> cursor);
 
   /**
    * Get all soft deleted tables by filters.

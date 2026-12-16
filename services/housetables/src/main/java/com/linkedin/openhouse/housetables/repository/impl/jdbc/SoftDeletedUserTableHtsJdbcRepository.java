@@ -81,7 +81,7 @@ public interface SoftDeletedUserTableHtsJdbcRepository
           + " OR (u.databaseId = :afterDatabaseId AND (u.tableId > :afterTableId"
           + " OR (u.tableId = :afterTableId AND u.deletedAtMs > :afterDeletedAtMs))))))")
   List<SoftDeletedUserTableRow> findExpiredAfter(
-      Long expiredAsOfMs,
+      long expiredAsOfMs,
       Long afterPurgeAfterMs,
       String afterDatabaseId,
       String afterTableId,
