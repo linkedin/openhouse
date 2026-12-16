@@ -11,6 +11,7 @@ import com.linkedin.openhouse.housetables.dto.mapper.UserTablesMapper;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
 import com.linkedin.openhouse.housetables.services.UserTablesService;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.util.Pair;
@@ -92,11 +93,9 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
             userTableKey.getDatabaseId(), userTableKey.getTableId(), isSoftDelete));
   }
 
-  private ApiResponse<Void> deleted(Long deletedAtMs) {
+  private ApiResponse<Void> deleted(Optional<Long> deletedAtMs) {
     HttpHeaders headers = new HttpHeaders();
-    if (deletedAtMs != null) {
-      headers.set(DELETED_AT_MS_HEADER, String.valueOf(deletedAtMs));
-    }
+    deletedAtMs.ifPresent(ms -> headers.set(DELETED_AT_MS_HEADER, String.valueOf(ms)));
     return ApiResponse.<Void>builder()
         .httpStatus(HttpStatus.NO_CONTENT)
         .httpHeaders(headers)

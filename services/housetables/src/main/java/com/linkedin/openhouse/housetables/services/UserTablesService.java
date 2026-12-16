@@ -63,9 +63,9 @@ public interface UserTablesService {
   /**
    * Given a databaseId and tableId, delete the user table entry from the House Table.
    *
-   * @return the deletedAtMs of the soft-deleted copy, or null if no copy was kept
+   * @return the deletedAtMs of the soft-deleted copy, or empty if no copy was kept
    */
-  Long deleteUserTable(String databaseId, String tableId, boolean isSoftDelete);
+  Optional<Long> deleteUserTable(String databaseId, String tableId, boolean isSoftDelete);
 
   /**
    * Views cannot be soft-deleted by design.

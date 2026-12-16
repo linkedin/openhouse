@@ -177,7 +177,10 @@ public class UserHouseTablesController {
                         "deletedAtMs of the soft-deleted copy. Absent if HTS kept no copy.",
                     schema = @Schema(type = "integer", format = "int64"))),
         @ApiResponse(responseCode = "400", description = "User Table DELETE: BAD_REQUEST"),
-        @ApiResponse(responseCode = "404", description = "User Table DELETE: TBL_DB_NOT_FOUND")
+        @ApiResponse(responseCode = "404", description = "User Table DELETE: TBL_DB_NOT_FOUND"),
+        @ApiResponse(
+            responseCode = "409",
+            description = "User Table DELETE: CONFLICT. The table changed during the delete.")
       })
   @DeleteMapping(value = HTS_TABLES_GENERAL_ENDPOINT)
   public ResponseEntity<Void> deleteTable(
@@ -210,7 +213,10 @@ public class UserHouseTablesController {
                         "deletedAtMs of the soft-deleted copy. Absent if HTS kept no copy.",
                     schema = @Schema(type = "integer", format = "int64"))),
         @ApiResponse(responseCode = "400", description = "User Table DELETE: BAD_REQUEST"),
-        @ApiResponse(responseCode = "404", description = "User Table DELETE: TBL_DB_NOT_FOUND")
+        @ApiResponse(responseCode = "404", description = "User Table DELETE: TBL_DB_NOT_FOUND"),
+        @ApiResponse(
+            responseCode = "409",
+            description = "User Table DELETE: CONFLICT. The table changed during the delete.")
       })
   @DeleteMapping(value = HTS_TABLES_GENERAL_ENDPOINT_V1)
   public ResponseEntity<Void> deleteTable(

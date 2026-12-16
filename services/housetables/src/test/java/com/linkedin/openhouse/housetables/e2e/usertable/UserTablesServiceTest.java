@@ -561,7 +561,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
 
-    Long deletedAtMs = userTablesService.deleteUserTable(databaseId, tableId, true);
+    long deletedAtMs = userTablesService.deleteUserTable(databaseId, tableId, true).get();
 
     SoftDeletedUserTableRow row =
         softDeletedHtsJdbcRepository
@@ -575,7 +575,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
 
-    Assertions.assertNull(userTablesService.deleteUserTable(databaseId, tableId, false));
+    assertThat(userTablesService.deleteUserTable(databaseId, tableId, false)).isEmpty();
 
     UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
     Assertions.assertEquals(
@@ -590,9 +590,10 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     String tableId = TEST_TUPLE_1_0.getTableId();
     UserTableDto before = userTablesService.getUserTable(databaseId, tableId);
 
-    Long deletedAtMs = userTablesService.deleteUserTable(databaseId, tableId, false);
+    Optional<Long> archivedAtMs = userTablesService.deleteUserTable(databaseId, tableId, false);
 
-    Assertions.assertNotNull(deletedAtMs);
+    assertThat(archivedAtMs).isPresent();
+    long deletedAtMs = archivedAtMs.get();
     Assertions.assertThrows(
         NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
     SoftDeletedUserTableRow row =

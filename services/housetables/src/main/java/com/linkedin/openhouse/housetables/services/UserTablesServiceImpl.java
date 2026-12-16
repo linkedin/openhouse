@@ -277,14 +277,14 @@ public class UserTablesServiceImpl implements UserTablesService {
 
   @Override
   @Transactional
-  public Long deleteUserTable(String databaseId, String tableId, boolean isSoftDeleted) {
+  public Optional<Long> deleteUserTable(String databaseId, String tableId, boolean isSoftDeleted) {
     UserTableRowPrimaryKey key =
         UserTableRowPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build();
     if (!isSoftDeleted && !archiveEveryDelete) {
       if (htsJdbcRepository.deleteTableById(key) == 0) {
         throw new NoSuchUserTableException(databaseId, tableId);
       }
-      return null;
+      return Optional.empty();
     }
     // Table-scoped, never the neutral read: a view copied into that store would restore as one.
     UserTableRow existingTable =
@@ -311,7 +311,7 @@ public class UserTablesServiceImpl implements UserTablesService {
       throw new EntityConcurrentModificationException(
           databaseId + "." + tableId, detail, new IllegalStateException(detail));
     }
-    return archived.getDeletedAtMs();
+    return Optional.of(archived.getDeletedAtMs());
   }
 
   /**
