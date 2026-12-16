@@ -199,11 +199,11 @@ class NamespaceMetadataTest {
   void createWithoutPropertiesSendsEmptyMap() throws Exception {
     respond(200, "{\"namespace\":[\"namespace\"]}");
     catalog.createNamespace(Namespace.of("namespace"));
-    assertTrue(
+    JsonNode properties =
         new ObjectMapper()
             .readTree(tableService.takeRequest(5, TimeUnit.SECONDS).getBody().readUtf8())
-            .path("properties")
-            .isEmpty());
+            .path("properties");
+    assertTrue(properties.isMissingNode() || (properties.isObject() && properties.isEmpty()));
     assertEquals(1, tableService.getRequestCount());
   }
 

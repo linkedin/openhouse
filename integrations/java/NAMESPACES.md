@@ -30,7 +30,7 @@ Recognized service rejections map to the Iceberg exceptions callers already use:
 
 | Result | Exception |
 |---|---|
-| Invalid namespace or property request | `ValidationException` |
+| Invalid input rejected by the client; HTTP 400 on create or property update; HTTP 422 on property update | `ValidationException` |
 | Missing metadata during load or update | `NoSuchNamespaceException` |
 | Duplicate create | `AlreadyExistsException` |
 | Concurrent update or drop | `CommitFailedException` |
