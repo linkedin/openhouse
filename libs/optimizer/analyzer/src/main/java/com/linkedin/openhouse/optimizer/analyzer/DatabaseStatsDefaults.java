@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "optimizer.namespace.uri")
 class DatabaseStatsDefaults {
-  private final LoadingCache<String, Boolean> defaults;
+  private final LoadingCache<String, Map<String, String>> defaults;
 
   DatabaseStatsDefaults(
       @Value("${optimizer.namespace.uri}") String uri,
@@ -31,30 +31,28 @@ class DatabaseStatsDefaults {
         Map.of(CatalogProperties.URI, uri, "auth-token", token, "trust-store", trustStore));
     defaults =
         Caffeine.newBuilder()
-            .maximumSize(4096)
+            .maximumWeight(4096)
+            .weigher(
+                (String database, Map<String, String> properties) -> Math.max(1, properties.size()))
             .expireAfterWrite(Duration.ofMinutes(1))
             .build(database -> load(catalog, database));
   }
 
-  boolean isEnabled(String database) {
+  Map<String, String> properties(String database) {
     return defaults.get(database);
   }
 
-  private static boolean load(OpenHouseCatalog catalog, String database) {
+  private static Map<String, String> load(OpenHouseCatalog catalog, String database) {
     try {
-      return "true"
-          .equals(
-              catalog
-                  .loadNamespaceMetadata(Namespace.of(database))
-                  .get(CadenceBasedStatsCollectionAnalyzer.STATS_ENABLED_PROPERTY));
+      return catalog.loadNamespaceMetadata(Namespace.of(database));
     } catch (NoSuchNamespaceException missing) {
-      return false;
+      return Map.of();
     } catch (RESTException | ValidationException failure) {
       log.warn(
           "Skipping inherited stats collection for database {}: namespace lookup failed",
           database,
           failure);
-      return false;
+      return Map.of();
     }
   }
 }

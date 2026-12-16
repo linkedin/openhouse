@@ -21,7 +21,9 @@ import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import okhttp3.mockwebserver.SocketPolicy;
 import org.apache.iceberg.CatalogProperties;
+import org.apache.iceberg.Table;
 import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.ForbiddenException;
@@ -59,6 +61,30 @@ class NamespaceMetadataTest {
   @AfterEach
   void teardown() throws IOException {
     tableService.shutdown();
+  }
+
+  @Test
+  void effectivePropertyUsesTheBoundTableAndItsDatabase() throws Exception {
+    OpenHouseCatalog catalogWithTable = spy(catalog);
+    TableIdentifier identifier = TableIdentifier.of("sales", "orders");
+    Table table = mock(Table.class);
+    doReturn(table).when(catalogWithTable).loadTable(identifier);
+    when(table.properties()).thenReturn(Collections.singletonMap("override", ""));
+
+    TablePropertyLookup orders = catalogWithTable.tableProperties(identifier);
+    assertEquals("", orders.getEffectiveTableProperty("override"));
+    assertEquals(0, tableService.getRequestCount());
+    respond(200, "{\"namespace\":[\"sales\"],\"properties\":{\"retention\":\"30d\"}}");
+    assertEquals("30d", orders.getEffectiveTableProperty("retention"));
+    assertEquals(
+        "/v1/catalog-openhouse.local/namespaces/sales",
+        tableService.takeRequest(1, TimeUnit.SECONDS).getPath());
+    respond(200, "{\"namespace\":[\"sales\"],\"properties\":{}}");
+    assertNull(orders.getEffectiveTableProperty("missing"));
+    respond(404, "{}");
+    assertNull(orders.getEffectiveTableProperty("retention"));
+    respond(403, "{}");
+    assertThrows(ForbiddenException.class, () -> orders.getEffectiveTableProperty("retention"));
   }
 
   @Test

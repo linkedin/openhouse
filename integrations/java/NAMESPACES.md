@@ -4,6 +4,17 @@ Use the Iceberg 1.5 `OpenHouseCatalog` to manage optional database-level propert
 Iceberg's `SupportsNamespaces` API. To read namespace properties, call `loadNamespaceMetadata`.
 Table properties are stored and read separately.
 
+To read a property with database inheritance, bind the lookup to a table once:
+
+```java
+TablePropertyLookup orders = catalog.tableProperties(TableIdentifier.of("sales", "orders"));
+String retention = orders.getEffectiveTableProperty("retention");
+```
+
+An explicit table value (including `""` or `"false"`) wins without a database read.
+Otherwise the client returns the database value, or `null` when the namespace or key
+is absent. Table load errors and database access failures propagate.
+
 ## Supported operations
 
 | Catalog operation | Behavior |

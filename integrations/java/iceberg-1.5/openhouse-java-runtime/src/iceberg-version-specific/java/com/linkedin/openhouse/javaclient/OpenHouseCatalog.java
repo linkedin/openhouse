@@ -527,6 +527,13 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     return loadNamespaceProperties(namespace);
   }
 
+  /** Binds property reads to this table. Database properties are loaded only for missing keys. */
+  public TablePropertyLookup tableProperties(TableIdentifier identifier) {
+    return new TablePropertyLookup(
+        () -> loadTable(identifier).properties(),
+        () -> loadNamespaceMetadata(identifier.namespace()));
+  }
+
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
   @Override
   public boolean dropNamespace(Namespace namespace) {
