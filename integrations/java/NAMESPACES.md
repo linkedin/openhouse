@@ -4,16 +4,29 @@ Use the Iceberg 1.5 `OpenHouseCatalog` to manage optional database-level propert
 Iceberg's `SupportsNamespaces` API. To read namespace properties, call `loadNamespaceMetadata`.
 Table properties are stored and read separately.
 
-To read a property with database inheritance:
+## Which value applies to a table?
+
+For each key, the table value wins. The database supplies a default only if the table
+does not set that key. An empty string is a value: remove the table key to inherit again.
 
 ```java
-Optional<String> retention =
-    catalog.getEffectiveTableProperty(TableIdentifier.of("sales", "orders"), "retention");
+Optional<String> value = catalog.getEffectiveTableProperty(tableId, key);
 ```
 
-An explicit table value (including `""` or `"false"`) wins without a database read.
-Otherwise the client returns the database value, or `Optional.empty()` when the namespace or key
-is absent. Table load errors and database access failures propagate.
+For example, when the stats analyzer is enabled, `maintenance.optimizer.stats.enabled`
+determines which tables are eligible for collection:
+
+| Table value | Database value | Effective value | Stats collection |
+|---|---|---|---|
+| `"false"` | `"true"` | `"false"` | Off for this table |
+| `"true"` | `"false"` or unset | `"true"` | On for this table |
+| Unset | `"true"` | `"true"` | On by inheritance |
+| Unset | `"false"` | `"false"` | Off by inheritance |
+| Unset | Unset | `Optional.empty()` | Off |
+
+A database without namespace metadata counts as unset. A failed read is an error, not
+an empty value. Changing a database default affects tables that inherit that key; tables
+with their own value keep it.
 
 ## Supported operations
 
@@ -67,19 +80,14 @@ may be absent from the list. `namespaceExists()` remains unsupported.
 
 ## Enable optimizer stats collection for a database
 
-Set `maintenance.optimizer.stats.enabled=true` in the database's namespace properties to opt
-its tables into scheduled stats collection. An explicit table value takes precedence: set
-`false` on a table to exclude it, or remove its override to inherit again. A missing database
-setting leaves collection off. Changing the default affects future analysis of tables already
-known to the optimizer; it does not discover tables, publish commit events, or cancel queued jobs.
+Set `maintenance.optimizer.stats.enabled=true` on the database to opt its tables into
+scheduled collection. Only the exact value `"true"` opts a table in. Changes apply to
+future scheduling decisions for tables already known to the optimizer, not to queued jobs.
 
-Configure `optimizer.namespace.uri` with the Tables Service URL in both the optimizer service
-and standalone analyzer. Without it, each uses only table settings. For authenticated endpoints,
-provide `optimizer.namespace.auth-token` through secret configuration and use HTTPS; configure
-`optimizer.namespace.trust-store` for the CA certificate as required. The identity needs
-`GET_TABLE_METADATA`. Database decisions are cached for up to one minute per process. If a
-lookup fails, inherited collection is skipped until the cache entry expires; explicit table
-settings still apply. The deployment-wide `analyzer.stats.enabled` switch still applies.
+Database defaults require `optimizer.namespace.uri` in both the optimizer service and the
+standalone analyzer, with `GET_TABLE_METADATA` access. Without a readable default, only
+explicit table settings apply. Allow up to one minute for a default change to become visible
+to the analyzer. If `analyzer.stats.enabled=false`, collection stays off regardless of either value.
 
 ## Version and deployment
 
