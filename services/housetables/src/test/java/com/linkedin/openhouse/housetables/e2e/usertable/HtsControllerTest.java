@@ -961,6 +961,10 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
         seen.add(key);
         assertThat(((Number) result.get("purgeAfterMs")).longValue()).isLessThanOrEqualTo(1002L);
         if (dbA.equals(result.get("databaseId")) || dbB.equals(result.get("databaseId"))) {
+          assertThat(result.get("metadataLocation")).isEqualTo(base.getMetadataLocation());
+          assertThat(result.get("storageType")).isEqualTo(base.getStorageType());
+          assertThat(((Number) result.get("creationTime")).longValue())
+              .isEqualTo(base.getCreationTime());
           mine.add(key);
         }
       }
@@ -968,6 +972,16 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
         break;
       }
       last = results.get(results.size() - 1);
+      // The purge job deletes rows while it pages. The next page must start after the deleted
+      // cursor row, with no skipped or repeated rows.
+      if (dbA.equals(last.get("databaseId")) || dbB.equals(last.get("databaseId"))) {
+        softDeletedHtsJdbcRepository.deleteById(
+            SoftDeletedUserTableRowPrimaryKey.builder()
+                .databaseId((String) last.get("databaseId"))
+                .tableId((String) last.get("tableId"))
+                .deletedAtMs(((Number) last.get("deletedAtMs")).longValue())
+                .build());
+      }
     }
 
     assertThat(pages).isGreaterThanOrEqualTo(3);

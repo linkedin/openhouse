@@ -414,7 +414,11 @@ public class UserHouseTablesController {
   @ApiResponses(
       value = {
         @ApiResponse(responseCode = "200", description = "User Table GET: OK"),
-        @ApiResponse(responseCode = "400", description = "User Table GET: BAD_REQUEST")
+        @ApiResponse(
+            responseCode = "400",
+            description =
+                "User Table GET: BAD_REQUEST. Use a size from 1 to 1000 and send all four cursor"
+                    + " values or none.")
       })
   @GetMapping(value = HTS_TABLES_QUERY_ENDPOINT_SOFT_DELETED_EXPIRED)
   public ResponseEntity<GetAllEntityResponseBody<UserTable>> getExpiredSoftDeletedUserTables(

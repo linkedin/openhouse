@@ -12,10 +12,12 @@ import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponse
 import com.linkedin.openhouse.housetables.api.validator.HouseTablesApiValidator;
 import com.linkedin.openhouse.housetables.dto.mapper.UserTablesMapper;
 import com.linkedin.openhouse.housetables.services.UserTablesService;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,19 +90,22 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
     if (!validationFailures.isEmpty()) {
       throw new RequestValidationFailureException(validationFailures);
     }
+    Optional<ExpiredTableCursor> cursor =
+        cursorValues == 0
+            ? Optional.empty()
+            : Optional.of(
+                ExpiredTableCursor.builder()
+                    .purgeAfterMs(afterPurgeAfterMs)
+                    .databaseId(afterDatabaseId)
+                    .tableId(afterTableId)
+                    .deletedAtMs(afterDeletedAtMs)
+                    .build());
     return ApiResponse.<GetAllEntityResponseBody<UserTable>>builder()
         .httpStatus(HttpStatus.OK)
         .responseBody(
             GetAllEntityResponseBody.<UserTable>builder()
                 .results(
-                    userTableService
-                        .getExpiredSoftDeletedTables(
-                            expiredAsOfMs,
-                            size,
-                            afterPurgeAfterMs,
-                            afterDatabaseId,
-                            afterTableId,
-                            afterDeletedAtMs)
+                    userTableService.getExpiredSoftDeletedTables(expiredAsOfMs, size, cursor)
                         .stream()
                         .map(userTablesMapper::toUserTable)
                         .collect(Collectors.toList()))

@@ -20,6 +20,7 @@ import com.linkedin.openhouse.housetables.model.UserTableRow;
 import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
@@ -359,21 +360,16 @@ public class UserTablesServiceImpl implements UserTablesService {
 
   @Override
   public List<UserTableDto> getExpiredSoftDeletedTables(
-      long expiredAsOfMs,
-      int size,
-      Long afterPurgeAfterMs,
-      String afterDatabaseId,
-      String afterTableId,
-      Long afterDeletedAtMs) {
+      long expiredAsOfMs, int size, Optional<ExpiredTableCursor> cursor) {
     Pageable pageable =
         PageRequest.of(0, size, Sort.by("purgeAfterMs", "databaseId", "tableId", "deletedAtMs"));
     return softDeletedHtsJdbcRepository
         .findExpiredAfter(
             expiredAsOfMs,
-            afterPurgeAfterMs,
-            afterDatabaseId,
-            afterTableId,
-            afterDeletedAtMs,
+            cursor.map(ExpiredTableCursor::getPurgeAfterMs).orElse(null),
+            cursor.map(ExpiredTableCursor::getDatabaseId).orElse(null),
+            cursor.map(ExpiredTableCursor::getTableId).orElse(null),
+            cursor.map(ExpiredTableCursor::getDeletedAtMs).orElse(null),
             pageable)
         .stream()
         .map(softDeletedUserTablesMapper::toUserTableDto)
