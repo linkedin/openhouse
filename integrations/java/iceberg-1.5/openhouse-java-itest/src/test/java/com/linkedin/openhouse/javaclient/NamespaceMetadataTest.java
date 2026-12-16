@@ -81,17 +81,14 @@ class NamespaceMetadataTest {
   }
 
   @Test
-  void overlengthNamespaceFailsBeforeRequests() {
+  void serviceRejectsOverlengthNamespace() throws Exception {
     Namespace namespace = Namespace.of(String.join("", Collections.nCopies(129, "a")));
+    respond(400, "{}");
     assertThrows(ValidationException.class, () -> catalog.createNamespace(namespace));
-    assertThrows(ValidationException.class, () -> catalog.loadNamespaceMetadata(namespace));
-    assertThrows(ValidationException.class, () -> catalog.dropNamespace(namespace));
-    assertThrows(
-        ValidationException.class, () -> catalog.setProperties(namespace, Collections.emptyMap()));
-    assertThrows(
-        ValidationException.class,
-        () -> catalog.removeProperties(namespace, Collections.emptySet()));
-    assertEquals(0, tableService.getRequestCount());
+    JsonNode body =
+        new ObjectMapper()
+            .readTree(tableService.takeRequest(5, TimeUnit.SECONDS).getBody().readUtf8());
+    assertEquals(namespace.level(0), body.path("namespace").get(0).asText());
   }
 
   @ParameterizedTest
@@ -107,14 +104,13 @@ class NamespaceMetadataTest {
   }
 
   @Test
-  void invalidNamespaceDiagnosticSurvivesCatalogTranslation() {
-    assertTrue(
-        assertThrows(
-                ValidationException.class,
-                () -> catalog.loadNamespaceMetadata(Namespace.of("foo.bar")))
-            .getMessage()
-            .contains("'foo.bar'"));
-    assertEquals(0, tableService.getRequestCount());
+  void loadAndUpdateRequireAResponseDocument() {
+    respond(200, "");
+    assertThrows(RESTException.class, () -> catalog.loadNamespaceMetadata(Namespace.of("db")));
+    respond(200, "");
+    assertThrows(
+        RESTException.class,
+        () -> catalog.setProperties(Namespace.of("db"), Collections.singletonMap("key", "value")));
   }
 
   @Test
@@ -288,19 +284,17 @@ class NamespaceMetadataTest {
   }
 
   @Test
-  void invalidPropertyValuesFailBeforeRequest() {
+  void serviceRejectsInvalidPropertyValues() throws Exception {
     Map<String, String> properties = new HashMap<>();
     properties.put("key", null);
-    assertThrows(
-        ValidationException.class,
-        () -> catalog.createNamespace(Namespace.of("namespace"), properties));
+    respond(422, "{}");
     assertThrows(
         ValidationException.class,
         () -> catalog.setProperties(Namespace.of("namespace"), properties));
-    assertThrows(
-        ValidationException.class,
-        () -> catalog.removeProperties(Namespace.of("namespace"), Collections.singleton(null)));
-    assertEquals(0, tableService.getRequestCount());
+    JsonNode body =
+        new ObjectMapper()
+            .readTree(tableService.takeRequest(5, TimeUnit.SECONDS).getBody().readUtf8());
+    assertTrue(body.path("updates").path("key").isNull());
   }
 
   @Test
@@ -327,7 +321,7 @@ class NamespaceMetadataTest {
   void invalidNamespaceFailsBeforeRequestAndExistenceRemainsUnsupported() {
     assertThrows(ValidationException.class, () -> catalog.loadNamespaceMetadata(Namespace.empty()));
     assertThrows(
-        ValidationException.class, () -> catalog.createNamespace(Namespace.of("parent", "child")));
+        ValidationException.class, () -> catalog.dropNamespace(Namespace.of("parent", "child")));
     assertThrows(
         ValidationException.class, () -> catalog.dropNamespace(Namespace.of("with/slash")));
     assertThrows(

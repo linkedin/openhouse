@@ -34,7 +34,6 @@ import com.linkedin.openhouse.tables.client.model.UpdateAclPoliciesRequestBody;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesRequest;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesResponse;
 import java.net.MalformedURLException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -42,7 +41,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -67,6 +65,7 @@ import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.SupportsNamespaces;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
+import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
@@ -83,7 +82,6 @@ import org.apache.iceberg.view.View;
 import org.apache.iceberg.view.ViewBuilder;
 import org.apache.iceberg.view.ViewOperations;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
@@ -166,17 +164,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   /** Catalog property that gates view support. Off by default. */
   private static final String VIEWS_ENABLED_PROPERTY = "iceberg-views-enabled";
-
-  private static final Duration NAMESPACE_READ_TIMEOUT = Duration.ofSeconds(30);
-
-  private static final Duration NAMESPACE_WRITE_TIMEOUT = Duration.ofSeconds(60);
-
-  enum NamespaceOperation {
-    CREATE,
-    LOAD,
-    DROP,
-    UPDATE
-  }
 
   /** Whether view operations are enabled for this catalog instance (set in {@link #initialize}). */
   private boolean viewsEnabled = false;
@@ -472,16 +459,22 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   @Override
   public void createNamespace(Namespace namespace, Map<String, String> properties) {
-    validateNamespace(namespace);
-    validateNamespaceProperties(properties);
-    executeNamespaceRequest(
-        namespaceApi.createNamespaceV1WithHttpInfo(
-            namespaceRoutePrefix,
-            new CreateNamespaceRequest()
-                .namespace(Arrays.asList(namespace.levels()))
-                .properties(properties)),
-        NAMESPACE_WRITE_TIMEOUT,
-        NamespaceOperation.CREATE);
+    try {
+      requireSuccess(
+          namespaceApi
+              .createNamespaceV1WithHttpInfo(
+                  namespaceRoutePrefix,
+                  new CreateNamespaceRequest()
+                      .namespace(Arrays.asList(namespace.levels()))
+                      .properties(properties))
+              .block());
+    } catch (WebClientResponseException.BadRequest failure) {
+      throw new ValidationException(failure, "Invalid namespace request");
+    } catch (WebClientResponseException.Conflict failure) {
+      throw new AlreadyExistsException(failure, "Namespace already exists");
+    } catch (RuntimeException failure) {
+      throw namespaceFailure(failure);
+    }
   }
 
   /**
@@ -530,15 +523,16 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
   @Override
   public boolean dropNamespace(Namespace namespace) {
-    validateNamespace(namespace);
+    String name = namespacePathSegment(namespace);
     try {
-      executeNamespaceRequest(
-          namespaceApi.dropNamespaceV1WithHttpInfo(namespaceRoutePrefix, namespace.level(0)),
-          NAMESPACE_WRITE_TIMEOUT,
-          NamespaceOperation.DROP);
+      requireSuccess(namespaceApi.dropNamespaceV1WithHttpInfo(namespaceRoutePrefix, name).block());
       return true;
-    } catch (NoSuchNamespaceException failure) {
+    } catch (WebClientResponseException.NotFound missing) {
       return false;
+    } catch (WebClientResponseException.Conflict failure) {
+      throw new CommitFailedException(failure, "Namespace was concurrently modified");
+    } catch (RuntimeException failure) {
+      throw namespaceFailure(failure);
     }
   }
 
@@ -553,14 +547,17 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   }
 
   private Map<String, String> loadNamespaceProperties(Namespace namespace) {
-    validateNamespace(namespace);
-    NamespaceResponse response =
-        executeNamespaceRequest(
-                namespaceApi.loadNamespaceMetadataV1WithHttpInfo(
-                    namespaceRoutePrefix, namespace.level(0)),
-                NAMESPACE_READ_TIMEOUT,
-                NamespaceOperation.LOAD)
-            .getBody();
+    String name = namespacePathSegment(namespace);
+    NamespaceResponse response;
+    try {
+      response =
+          requireBody(
+              namespaceApi.loadNamespaceMetadataV1WithHttpInfo(namespaceRoutePrefix, name).block());
+    } catch (WebClientResponseException.NotFound failure) {
+      throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
+    } catch (RuntimeException failure) {
+      throw namespaceFailure(failure);
+    }
     return Collections.unmodifiableMap(
         new HashMap<>(
             Optional.ofNullable(response.getProperties()).orElseGet(Collections::emptyMap)));
@@ -568,85 +565,71 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   private boolean updateNamespaceProperties(
       Namespace namespace, Map<String, String> updates, Set<String> removals) {
-    validateNamespace(namespace);
-    validateNamespaceProperties(updates);
-    if (removals.stream().anyMatch(Objects::isNull)) {
-      throw new ValidationException("Namespace removal keys must be strings");
-    }
-    ResponseEntity<UpdateNamespacePropertiesResponse> response =
-        executeNamespaceRequest(
-            namespaceApi.updateNamespacePropertiesV1WithHttpInfo(
-                namespaceRoutePrefix,
-                namespace.level(0),
-                new UpdateNamespacePropertiesRequest().updates(updates).removals(removals)),
-            NAMESPACE_WRITE_TIMEOUT,
-            NamespaceOperation.UPDATE);
-    return !response.getBody().getUpdated().isEmpty() || !response.getBody().getRemoved().isEmpty();
-  }
-
-  private static void validateNamespace(Namespace namespace) {
-    if (namespace.length() != 1 || !namespace.level(0).matches("[a-zA-Z0-9_]{1,128}")) {
-      throw new ValidationException(
-          String.format(
-              "Namespace '%s' must contain one name of 1 to 128 letters, digits, or underscores",
-              namespace));
-    }
-  }
-
-  private static void validateNamespaceProperties(Map<String, String> properties) {
-    if (properties.entrySet().stream()
-        .anyMatch(
-            entry ->
-                !Optional.ofNullable(entry.getKey()).isPresent()
-                    || !Optional.ofNullable(entry.getValue()).isPresent())) {
-      throw new ValidationException("Namespace properties must have string keys and values");
-    }
-  }
-
-  /** Blocks each generated namespace request for its timeout and translates expected failures. */
-  static <T> ResponseEntity<T> executeNamespaceRequest(
-      Mono<ResponseEntity<T>> request, Duration timeout, NamespaceOperation operation) {
-    ResponseEntity<T> response;
+    String name = namespacePathSegment(namespace);
     try {
-      response = request.block(timeout);
-    } catch (WebClientResponseException failure) {
-      HttpStatus status = failure.getStatusCode();
-      if ((status == HttpStatus.BAD_REQUEST
-              && (operation == NamespaceOperation.CREATE || operation == NamespaceOperation.UPDATE))
-          || (status == HttpStatus.UNPROCESSABLE_ENTITY
-              && operation == NamespaceOperation.UPDATE)) {
-        throw new ValidationException(failure, "Invalid namespace request");
-      }
-      if (status == HttpStatus.UNAUTHORIZED) {
-        throw new NotAuthorizedException(failure, "Namespace authentication required");
-      }
-      if (status == HttpStatus.FORBIDDEN) {
-        throw new ForbiddenException(failure, "Namespace access denied");
-      }
-      if (status == HttpStatus.NOT_FOUND && operation != NamespaceOperation.CREATE) {
-        throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
-      }
-      if (status == HttpStatus.CONFLICT && operation == NamespaceOperation.CREATE) {
-        throw new AlreadyExistsException(failure, "Namespace already exists");
-      }
-      if (status == HttpStatus.CONFLICT
-          && (operation == NamespaceOperation.UPDATE || operation == NamespaceOperation.DROP)) {
-        throw new org.apache.iceberg.exceptions.CommitFailedException(
-            failure, "Namespace was concurrently modified");
-      }
-      throw new RESTException(failure, "Namespace operation failed");
+      UpdateNamespacePropertiesResponse response =
+          requireBody(
+              namespaceApi
+                  .updateNamespacePropertiesV1WithHttpInfo(
+                      namespaceRoutePrefix,
+                      name,
+                      new UpdateNamespacePropertiesRequest().updates(updates).removals(removals))
+                  .block());
+      return !response.getUpdated().isEmpty() || !response.getRemoved().isEmpty();
+    } catch (WebClientResponseException.BadRequest
+        | WebClientResponseException.UnprocessableEntity failure) {
+      throw new ValidationException(failure, "Invalid namespace request");
+    } catch (WebClientResponseException.NotFound failure) {
+      throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
+    } catch (WebClientResponseException.Conflict failure) {
+      throw new CommitFailedException(failure, "Namespace was concurrently modified");
     } catch (RuntimeException failure) {
-      if (failure.getCause() instanceof InterruptedException) {
-        Thread.currentThread().interrupt();
-      }
-      throw new RESTException(failure, "Namespace operation failed");
+      throw namespaceFailure(failure);
     }
+  }
+
+  private static String namespacePathSegment(Namespace namespace) {
+    if (namespace.length() != 1) {
+      throw new ValidationException("Expected one namespace level, got '%s'", namespace);
+    }
+    String name = namespace.level(0);
+    if (name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/")) {
+      throw new ValidationException("Namespace '%s' is not a single path segment", name);
+    }
+    return name;
+  }
+
+  private static <T> ResponseEntity<T> requireSuccess(ResponseEntity<T> response) {
     if (response == null || !response.getStatusCode().is2xxSuccessful()) {
       throw new RESTException(
-          "Unexpected response for namespace %s: %s",
-          operation, response == null ? "no response" : response.getStatusCodeValue());
+          "Unexpected namespace response: %s",
+          response == null ? "no response" : response.getStatusCodeValue());
     }
     return response;
+  }
+
+  private static <T> T requireBody(ResponseEntity<T> response) {
+    T body = requireSuccess(response).getBody();
+    if (body == null) {
+      throw new RESTException("Namespace response is missing its body");
+    }
+    return body;
+  }
+
+  private static RuntimeException namespaceFailure(RuntimeException failure) {
+    if (failure instanceof WebClientResponseException.Unauthorized) {
+      return new NotAuthorizedException(failure, "Namespace authentication required");
+    }
+    if (failure instanceof WebClientResponseException.Forbidden) {
+      return new ForbiddenException(failure, "Namespace access denied");
+    }
+    if (failure instanceof RESTException) {
+      return failure;
+    }
+    if (failure.getCause() instanceof InterruptedException) {
+      Thread.currentThread().interrupt();
+    }
+    return new RESTException(failure, "Namespace operation failed");
   }
 
   @Override
