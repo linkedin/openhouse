@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
+import com.linkedin.openhouse.javaclient.OpenHouseCatalog;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
@@ -16,6 +17,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.exceptions.NoSuchNamespaceException;
+import org.apache.iceberg.exceptions.RESTException;
+import org.apache.iceberg.exceptions.ValidationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -52,6 +57,7 @@ public class AnalyzerRunner {
   private final TableStatsRepository statsRepo;
   private final TableOperationsRepository operationsRepo;
   private final TableOperationsHistoryRepository historyRepo;
+  private final Optional<OpenHouseCatalog> catalog;
 
   /**
    * Unified, filter-driven entry point. Every dimension of {@link AnalyzeRequest} is an optional
@@ -77,7 +83,9 @@ public class AnalyzerRunner {
       return;
     }
     if (request.getTable().isPresent()) {
-      analyzeTable(request.getTable().get(), selected);
+      TableDto table = request.getTable().get();
+      analyzeTable(
+          table.withDatabaseProperties(loadDatabaseProperties(table.getDatabaseName())), selected);
       return;
     }
     List<String> dbs =
@@ -87,12 +95,25 @@ public class AnalyzerRunner {
         request.getDatabaseName().orElse("<all databases>"),
         dbs.size(),
         selected.size());
-    selected.forEach(
-        analyzer ->
-            dbs.forEach(
-                db ->
-                    analyzeDatabase(analyzer, db, request.getTableName(), request.getTableUuid())));
+    dbs.forEach(
+        db -> analyzeDatabase(selected, db, request.getTableName(), request.getTableUuid()));
     log.info("Analysis complete for {}", request);
+  }
+
+  private Map<String, String> loadDatabaseProperties(String database) {
+    try {
+      return catalog
+          .map(client -> Map.copyOf(client.loadNamespaceMetadata(Namespace.of(database))))
+          .orElseGet(Map::of);
+    } catch (NoSuchNamespaceException missing) {
+      return Map.of();
+    } catch (RESTException | ValidationException failure) {
+      log.warn(
+          "Analyzing database {} with table properties only: namespace lookup failed",
+          database,
+          failure);
+      return Map.of();
+    }
   }
 
   /** Registered analyzers matching {@code operationTypes}; empty filter selects all of them. */
@@ -194,12 +215,30 @@ public class AnalyzerRunner {
 
   @Transactional
   void analyzeDatabase(
-      OperationAnalyzer analyzer,
+      List<OperationAnalyzer> selected,
       String databaseName,
       Optional<String> tableName,
       Optional<String> tableUuid) {
+    Map<String, String> databaseProperties = loadDatabaseProperties(databaseName);
+    List<TableDto> tables =
+        statsRepo.find(Optional.of(databaseName), tableName, tableUuid, Pageable.unpaged()).stream()
+            .filter(row -> row.getTableUuid() != null)
+            .map(TableDto::fromRow)
+            .map(table -> table.withDatabaseProperties(databaseProperties))
+            .collect(Collectors.toList());
+    selected.forEach(
+        analyzer -> analyzeTables(analyzer, databaseName, tableName, tableUuid, tables));
+  }
 
-    // Load the three join inputs unbounded for this database. Aligned page-by-page pagination on
+  private void analyzeTables(
+      OperationAnalyzer analyzer,
+      String databaseName,
+      Optional<String> tableName,
+      Optional<String> tableUuid,
+      List<TableDto> tables) {
+
+    // Load the operation and history maps for the entire table batch. Aligned page-by-page
+    // pagination on
     // these maps would leave keys in one map's page mismatched with the others' — a table whose
     // op/history happens to fall in a different page would be misread as "no current op / no
     // history" and trigger duplicate scheduling. Correctness requires the maps to be complete
@@ -232,12 +271,6 @@ public class AnalyzerRunner {
                     TableOperationsHistoryDto::getTableUuid,
                     h -> h,
                     TableOperationsHistoryDto::after));
-
-    List<TableDto> tables =
-        statsRepo.find(Optional.of(databaseName), tableName, tableUuid, Pageable.unpaged()).stream()
-            .filter(row -> row.getTableUuid() != null)
-            .map(TableDto::fromRow)
-            .collect(Collectors.toList());
 
     /*
      * Process phase: for each table in this database, run the shared decision via analyze(...)

@@ -13,16 +13,9 @@ does not set that key. An empty string is a value: remove the table key to inher
 Optional<String> value = catalog.getEffectiveTableProperty(tableId, key);
 ```
 
-This overload accepts ordinary table identifiers such as `sales.orders`. It rejects identifiers
+This method accepts ordinary table identifiers such as `sales.orders`. It rejects identifiers
 without a one-level database namespace, including `sales.orders.snapshots`, with a
 `ValidationException` before loading table or namespace metadata.
-
-If you already have both property maps, use the same rule without making a request:
-
-```java
-Optional<String> value =
-    OpenHouseCatalog.getEffectiveTableProperty(tableProperties, databaseProperties, key);
-```
 
 For example, when the stats analyzer is enabled, `maintenance.optimizer.stats.enabled`
 determines which tables are eligible for collection:
@@ -100,8 +93,9 @@ Configure `optimizer.catalog.uri` in both the optimizer service and the standalo
 It is the catalog's Tables Service URL for both table and namespace requests. Use
 `optimizer.catalog.auth-token` and `optimizer.catalog.trust-store` when needed. The catalog
 identity needs `GET_TABLE_METADATA` to read database defaults. Without a readable default, only
-explicit table settings apply. Allow up to one minute for a default change to become visible
-to the analyzer. The analyzer caches only the stats setting, with at most 4,096 database entries.
+explicit table settings apply. Each scan reads the defaults once per database and shares
+them across its tables. Commit-driven analysis reads the defaults for the committed table's
+database. Neither path writes inherited values back to the table.
 If `analyzer.stats.enabled=false`, collection stays off regardless of either value.
 
 ## Version and deployment

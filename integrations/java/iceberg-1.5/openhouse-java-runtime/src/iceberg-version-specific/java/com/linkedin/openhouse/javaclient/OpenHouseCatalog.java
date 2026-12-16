@@ -538,18 +538,11 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
       throw new ValidationException(
           "Expected an ordinary table identifier with a one-level database namespace: %s", tableId);
     }
-    Map<String, String> tableProperties = loadTable(tableId).properties();
-    Map<String, String> databaseProperties =
-        tableProperties.containsKey(key)
-            ? Collections.emptyMap()
-            : namespaceDefaults(tableId.namespace());
-    return getEffectiveTableProperty(tableProperties, databaseProperties, key);
-  }
-
-  /** Resolves the key from the supplied properties without loading table or namespace metadata. */
-  public static Optional<String> getEffectiveTableProperty(
-      Map<String, String> tableProperties, Map<String, String> databaseProperties, String key) {
-    return Optional.ofNullable(tableProperties.getOrDefault(key, databaseProperties.get(key)));
+    Map<String, String> properties = loadTable(tableId).properties();
+    return Optional.ofNullable(
+        properties.containsKey(key)
+            ? properties.get(key)
+            : namespaceDefaults(tableId.namespace()).get(key));
   }
 
   private Map<String, String> namespaceDefaults(Namespace namespace) {

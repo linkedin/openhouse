@@ -65,16 +65,6 @@ class NamespaceMetadataTest {
   }
 
   @Test
-  void explicitTableValueWinsWhenBothMapsContainTheKey() {
-    assertEquals(
-        Optional.of(""),
-        OpenHouseCatalog.getEffectiveTableProperty(
-            Collections.singletonMap("retention", ""),
-            Collections.singletonMap("retention", "30d"),
-            "retention"));
-  }
-
-  @Test
   void effectivePropertyUsesTheSpecifiedTableAndItsDatabase() throws Exception {
     OpenHouseCatalog catalogWithTable = spy(catalog);
     TableIdentifier identifier = TableIdentifier.of("sales", "orders");

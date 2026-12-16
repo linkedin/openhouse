@@ -1,13 +1,17 @@
 package com.linkedin.openhouse.optimizer.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
+import lombok.With;
 
 /**
  * An OpenHouse table enriched with stats and properties, built by combining data sources. Consumed
@@ -46,11 +50,20 @@ public class TableDto {
   /** Current table-property map (e.g. maintenance opt-in flags). Never null. */
   @Builder.Default private Map<String, String> tableProperties = Collections.emptyMap();
 
+  /** Shared by tables in one analysis batch; never persisted as a table override. */
+  @JsonIgnore @ToString.Exclude @With @Builder.Default
+  private Map<String, String> databaseProperties = Map.of();
+
   /** Latest snapshot stats for this table. Delta is null when read from the current-state row. */
   private TableStatsDto stats;
 
   /** When the current snapshot was last written. Stamped server-side on every upsert. */
   private Instant updatedAt;
+
+  public Optional<String> effectiveProperty(String key) {
+    return Optional.ofNullable(tableProperties.get(key))
+        .or(() -> Optional.ofNullable(databaseProperties.get(key)));
+  }
 
   /**
    * Whether this is a primary table (as opposed to a replica). Derived from the canonical {@code

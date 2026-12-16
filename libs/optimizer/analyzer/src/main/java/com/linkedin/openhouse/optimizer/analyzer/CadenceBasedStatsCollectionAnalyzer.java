@@ -1,23 +1,13 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
-import static com.linkedin.openhouse.javaclient.OpenHouseCatalog.getEffectiveTableProperty;
-
-import com.github.benmanes.caffeine.cache.Caffeine;
-import com.github.benmanes.caffeine.cache.LoadingCache;
-import com.linkedin.openhouse.javaclient.OpenHouseCatalog;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.iceberg.catalog.Namespace;
-import org.apache.iceberg.exceptions.NoSuchNamespaceException;
-import org.apache.iceberg.exceptions.RESTException;
-import org.apache.iceberg.exceptions.ValidationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -67,15 +57,13 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
   static final String STATS_ENABLED_PROPERTY = "maintenance.optimizer.stats.enabled";
 
   private final CadencePolicy cadencePolicy;
-  private final Optional<LoadingCache<String, Map<String, String>>> databaseDefaults;
 
   public CadenceBasedStatsCollectionAnalyzer(
       @Value("${stats.success-retry-hours:24}") long successRetryHours,
       @Value("${stats.failure-retry-hours:1}") long failureRetryHours,
       @Value("${stats.stale-timeout-hours:3}") long staleTimeoutHours,
       @Value("${stats.failure-streak-threshold:3}") int failureStreakThreshold,
-      @Value("${stats.failure-backoff-max-hours:24}") long failureBackoffMaxHours,
-      Optional<OpenHouseCatalog> catalog) {
+      @Value("${stats.failure-backoff-max-hours:24}") long failureBackoffMaxHours) {
     // Stats collection is idempotent and does not mutate the table, so it biases toward an "extra
     // job": a short active-op deadline reschedules a stuck SCHEDULED job sooner — see
     // CadencePolicy. After failureStreakThreshold consecutive failures the per-table retry backoff
@@ -88,33 +76,6 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
             Duration.ofHours(staleTimeoutHours),
             failureStreakThreshold,
             Duration.ofHours(failureBackoffMaxHours));
-    this.databaseDefaults = catalog.map(CadenceBasedStatsCollectionAnalyzer::databaseStatsCache);
-  }
-
-  private static LoadingCache<String, Map<String, String>> databaseStatsCache(
-      OpenHouseCatalog catalog) {
-    return Caffeine.newBuilder()
-        .maximumSize(4096)
-        .expireAfterWrite(Duration.ofMinutes(1))
-        .build(database -> loadDatabaseStatsSetting(catalog, database));
-  }
-
-  private static Map<String, String> loadDatabaseStatsSetting(
-      OpenHouseCatalog catalog, String database) {
-    try {
-      return Optional.ofNullable(
-              catalog.loadNamespaceMetadata(Namespace.of(database)).get(STATS_ENABLED_PROPERTY))
-          .map(value -> Map.of(STATS_ENABLED_PROPERTY, value))
-          .orElseGet(Map::of);
-    } catch (NoSuchNamespaceException missing) {
-      return Map.of();
-    } catch (RESTException | ValidationException failure) {
-      log.warn(
-          "Skipping inherited stats collection for database {}: namespace lookup failed",
-          database,
-          failure);
-      return Map.of();
-    }
   }
 
   @Override
@@ -133,14 +94,7 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
 
   @Override
   public boolean isEnabled(TableDto table) {
-    Map<String, String> tableProperties = table.getTableProperties();
-    Map<String, String> databaseProperties =
-        tableProperties.containsKey(STATS_ENABLED_PROPERTY)
-            ? Map.of()
-            : databaseDefaults.map(cache -> cache.get(table.getDatabaseName())).orElseGet(Map::of);
-    return getEffectiveTableProperty(tableProperties, databaseProperties, STATS_ENABLED_PROPERTY)
-        .map(Boolean::parseBoolean)
-        .orElse(false);
+    return table.effectiveProperty(STATS_ENABLED_PROPERTY).map(Boolean::parseBoolean).orElse(false);
   }
 
   @Override
