@@ -1,6 +1,6 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
-import static com.linkedin.openhouse.javaclient.OpenHouseCatalog.resolveTableProperty;
+import static com.linkedin.openhouse.javaclient.EffectiveTableProperties.resolveTableProperty;
 
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;

@@ -77,7 +77,11 @@ class NamespaceMetadataTest {
     assertEquals(0, tableService.getRequestCount());
     respond(200, "{\"namespace\":[\"sales\"],\"properties\":{\"retention\":\"30d\"}}");
     assertEquals(
-        Optional.of("30d"), catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
+        Optional.of("30d"),
+        EffectiveTableProperties.getEffectiveTableProperty(
+            table, catalogWithTable, identifier.namespace(), "retention"));
+    verify(catalogWithTable, times(1)).loadTable(identifier);
+    verify(table, never()).name();
     assertEquals(
         "/v1/catalog-openhouse.local/namespaces/sales",
         tableService.takeRequest(1, TimeUnit.SECONDS).getPath());

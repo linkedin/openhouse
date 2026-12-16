@@ -45,7 +45,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.net.ssl.SSLException;
 import lombok.extern.slf4j.Slf4j;
@@ -530,24 +529,8 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   /** Returns the table override or its database default, or empty when neither defines the key. */
   public Optional<String> getEffectiveTableProperty(TableIdentifier tableId, String key) {
-    return resolveTableProperty(
-        key, loadTable(tableId).properties(), () -> loadNamespaceMetadata(tableId.namespace()));
-  }
-
-  /** Applies the same precedence to an existing table snapshot without reloading the table. */
-  public static Optional<String> resolveTableProperty(
-      String key,
-      Map<String, String> tableProperties,
-      Supplier<Map<String, String>> databaseProperties) {
-    Optional<String> override = Optional.ofNullable(tableProperties.get(key));
-    if (override.isPresent()) {
-      return override;
-    }
-    try {
-      return Optional.ofNullable(databaseProperties.get().get(key));
-    } catch (NoSuchNamespaceException missing) {
-      return Optional.empty();
-    }
+    return EffectiveTableProperties.getEffectiveTableProperty(
+        loadTable(tableId), this, tableId.namespace(), key);
   }
 
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
