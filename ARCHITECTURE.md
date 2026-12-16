@@ -51,6 +51,11 @@ file on storage. In case of Iceberg tables, the service writes all the Openhouse
 table's root metadata json file. The service then writes the location of this root metadata to the House Table Service
 through an atomic compare version and swap version and file location.
 
+Replica creation can carry intermediate schemas alongside snapshots. The service assembles that schema history
+before binding the current partition spec and sort order to the final schema, since their columns may not exist
+in the oldest schema. Both layouts are selected as the defaults, and the column ID high-water mark never decreases
+while replaying the history.
+
 ### House Table Service
 
 House Table Service is a RESTful service designed to provide a key-value API for storing and retrieving
