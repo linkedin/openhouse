@@ -275,6 +275,19 @@ public class HtsRepositoryTest extends HtsDatabaseTestBase {
   }
 
   @Test
+  public void testDeleteUserTableByVersionDeletesOnlyTheExpectedVersion() {
+    userTableRawSeeder.seedLegacyRow(TEST_TUPLE_1_1.get_userTableRow());
+    UserTableRowPrimaryKey key = key(TEST_TUPLE_1_1.getDatabaseId(), TEST_TUPLE_1_1.getTableId());
+    Long storedVersion = htsRepository.findById(key).get().getVersion();
+
+    assertThat(htsRepository.deleteTableByIdAndVersion(key, storedVersion + 1)).isEqualTo(0);
+    assertThat(htsRepository.existsById(key)).isTrue();
+
+    assertThat(htsRepository.deleteTableByIdAndVersion(key, storedVersion)).isEqualTo(1);
+    assertThat(htsRepository.existsById(key)).isFalse();
+  }
+
+  @Test
   public void testSaveUserTableWithConflict() {
     UserTableRow testUserTableRow =
         new TestHouseTableModelConstants.TestTuple(0)

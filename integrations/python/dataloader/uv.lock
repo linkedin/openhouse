@@ -799,7 +799,7 @@ requires-dist = [
     { name = "datafusion", specifier = "==53.0.0" },
     { name = "li-pyiceberg", specifier = "==0.11.5", index = "https://linkedin.jfrog.io/artifactory/api/pypi/openhouse-pypi/simple/" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.14.0" },
-    { name = "opentelemetry-api", specifier = ">=1.38.0" },
+    { name = "opentelemetry-api", specifier = ">=1.38.0,<1.39" },
     { name = "opentelemetry-sdk", marker = "extra == 'dev'", specifier = ">=1.38.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
     { name = "requests", specifier = ">=2.31.0" },

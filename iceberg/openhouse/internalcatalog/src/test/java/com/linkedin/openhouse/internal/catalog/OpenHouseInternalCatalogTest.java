@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 
 public class OpenHouseInternalCatalogTest {
 
@@ -112,6 +113,42 @@ public class OpenHouseInternalCatalogTest {
   }
 
   @Test
+  void dropTableDelegatesToActingPrincipalOverloadWithNull() {
+    HouseTableRepository repo = mock(HouseTableRepository.class);
+    HouseTable row =
+        HouseTable.builder().databaseId(DB).tableId(TABLE).tableLocation(METADATA_LOCATION).build();
+    when(repo.findById(any(HouseTablePrimaryKey.class))).thenReturn(Optional.of(row));
+    FileIO fileIO =
+        mock(FileIO.class, withSettings().extraInterfaces(SupportsPrefixOperations.class));
+    RecordingPrincipalCatalog catalog = new RecordingPrincipalCatalog(fileIO);
+    catalog.houseTableRepository = repo;
+
+    Assertions.assertTrue(catalog.dropTable(IDENTIFIER, true));
+
+    Assertions.assertEquals(1, catalog.invocations);
+    Assertions.assertNull(catalog.lastActingPrincipal);
+  }
+
+  @Test
+  void dropTableWithActingPrincipalPassesItThrough() {
+    HouseTableRepository repo = mock(HouseTableRepository.class);
+    HouseTable row =
+        HouseTable.builder().databaseId(DB).tableId(TABLE).tableLocation(METADATA_LOCATION).build();
+    when(repo.findById(any(HouseTablePrimaryKey.class))).thenReturn(Optional.of(row));
+    FileIO fileIO =
+        mock(FileIO.class, withSettings().extraInterfaces(SupportsPrefixOperations.class));
+    RecordingPrincipalCatalog catalog = new RecordingPrincipalCatalog(fileIO);
+    catalog.houseTableRepository = repo;
+
+    Assertions.assertTrue(catalog.dropTable(IDENTIFIER, true, "urn:li:gridUser:dropper"));
+
+    Assertions.assertEquals(1, catalog.invocations);
+    Assertions.assertEquals("urn:li:gridUser:dropper", catalog.lastActingPrincipal);
+    verify(repo).deleteById(any(HouseTablePrimaryKey.class), eq(true));
+    verify((SupportsPrefixOperations) fileIO).deletePrefix(EXPECTED_BASE);
+  }
+
+  @Test
   void dropTableRefusesWhenMetadataLocationIsNotAMetadataJsonFile() {
     // Defensive: if metadata_location somehow points at a directory (bad migration, manual
     // MySQL edit, future regression), the derived parent would be a level too high — e.g. the
@@ -132,6 +169,59 @@ public class OpenHouseInternalCatalogTest {
     Assertions.assertThrows(IllegalStateException.class, () -> catalog.dropTable(IDENTIFIER, true));
     verify(repo, never()).deleteById(any(), anyBoolean());
     verify((SupportsPrefixOperations) fileIO, never()).deletePrefix(any());
+  }
+
+  @Test
+  void dropTableDispatchesDropThroughPostCommitPathWithTableUuid() {
+    HouseTableRepository repo = mock(HouseTableRepository.class);
+    HouseTable row =
+        HouseTable.builder()
+            .databaseId(DB)
+            .tableId(TABLE)
+            .tableUUID("uuid-123")
+            .tableLocation(METADATA_LOCATION)
+            .build();
+    when(repo.findById(any(HouseTablePrimaryKey.class))).thenReturn(Optional.of(row));
+    FileIO fileIO =
+        mock(FileIO.class, withSettings().extraInterfaces(SupportsPrefixOperations.class));
+    PostCommitOperationRunner runner = mock(PostCommitOperationRunner.class);
+    when(runner.isEnabled()).thenReturn(true);
+    OpenHouseInternalCatalog catalog = new FixedFileIOCatalog(fileIO);
+    catalog.houseTableRepository = repo;
+    catalog.postCommitOperationRunner = runner;
+
+    Assertions.assertTrue(catalog.dropTable(IDENTIFIER, true));
+
+    ArgumentCaptor<PostCommitContext> captor = ArgumentCaptor.forClass(PostCommitContext.class);
+    verify(runner).runAll(captor.capture());
+    Assertions.assertEquals(CommitType.DROP, captor.getValue().getCommitType());
+    Assertions.assertEquals("uuid-123", captor.getValue().getTableUuid());
+    Assertions.assertEquals(IDENTIFIER, captor.getValue().getTableIdentifier());
+    Assertions.assertNull(captor.getValue().getCommittedMetadata());
+  }
+
+  @Test
+  void dropTableSwallowsPostCommitDispatchFailure() {
+    HouseTableRepository repo = mock(HouseTableRepository.class);
+    HouseTable row =
+        HouseTable.builder()
+            .databaseId(DB)
+            .tableId(TABLE)
+            .tableUUID("uuid-123")
+            .tableLocation(METADATA_LOCATION)
+            .build();
+    when(repo.findById(any(HouseTablePrimaryKey.class))).thenReturn(Optional.of(row));
+    FileIO fileIO =
+        mock(FileIO.class, withSettings().extraInterfaces(SupportsPrefixOperations.class));
+    PostCommitOperationRunner runner = mock(PostCommitOperationRunner.class);
+    when(runner.isEnabled()).thenReturn(true);
+    // A failure dispatching post-drop work must never fail the (already durable) drop.
+    org.mockito.Mockito.doThrow(new RuntimeException("boom")).when(runner).runAll(any());
+    OpenHouseInternalCatalog catalog = new FixedFileIOCatalog(fileIO);
+    catalog.houseTableRepository = repo;
+    catalog.postCommitOperationRunner = runner;
+
+    Assertions.assertTrue(catalog.dropTable(IDENTIFIER, true));
   }
 
   @Test
@@ -263,6 +353,23 @@ public class OpenHouseInternalCatalogTest {
     @Override
     protected FileIO resolveFileIO(TableIdentifier identifier) {
       return fileIO;
+    }
+  }
+
+  /** Captures the acting principal a subclass would use to impersonate while purging storage. */
+  private static class RecordingPrincipalCatalog extends FixedFileIOCatalog {
+    private String lastActingPrincipal;
+    private int invocations;
+
+    RecordingPrincipalCatalog(FileIO fileIO) {
+      super(fileIO);
+    }
+
+    @Override
+    public boolean dropTable(TableIdentifier identifier, boolean purge, String actingPrincipal) {
+      this.lastActingPrincipal = actingPrincipal;
+      this.invocations++;
+      return super.dropTable(identifier, purge, actingPrincipal);
     }
   }
 

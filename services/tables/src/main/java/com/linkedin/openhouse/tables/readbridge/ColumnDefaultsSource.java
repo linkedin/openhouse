@@ -12,9 +12,11 @@ import java.util.Map;
 public interface ColumnDefaultsSource {
 
   /**
-   * Field-id → Iceberg single-value JSON. Empty/null stamps nothing. Throw {@link
-   * ColumnDefaultException} if a declared default cannot be applied: omitting it would read as
-   * NULL. Any other exception is a bug and propagates as itself.
+   * Field-id → Iceberg single-value JSON. Empty/null stamps nothing. Must be a pure function of
+   * {@code tableDto} (its schema and properties) so {@link ReadBridgeStripProtection} can compare
+   * the base and incoming versions deterministically; out-of-band default changes bypass Type 1.
+   * Throw {@link ColumnDefaultException} if a declared default cannot be applied: omitting it would
+   * read as NULL. Any other exception is a bug and propagates as itself.
    */
   Map<Integer, JsonNode> defaults(TableDto tableDto) throws ColumnDefaultException;
 }

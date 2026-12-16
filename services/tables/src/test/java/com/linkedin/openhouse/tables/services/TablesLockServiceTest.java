@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockState;
@@ -19,6 +21,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.security.access.AccessDeniedException;
@@ -39,6 +42,8 @@ class TablesLockServiceTest {
             .tableId("table")
             .tableUri("db.table")
             .tableLocation("metadata-v1")
+            .tableUUID("original-uuid")
+            .creationTime(123L)
             .tableType(TableType.PRIMARY_TABLE)
             .build();
     when(service.openHouseInternalRepository.findById(any()))
@@ -77,8 +82,50 @@ class TablesLockServiceTest {
     TableDto saved = savedTable();
     assertEquals(LockReason.SYSTEM_ONLY, saved.getPolicies().getLockState().getReason());
     assertEquals("metadata-v1", saved.getTableVersion());
+    assertFalse(saved.isConditionalLock());
     verify(service.authorizationUtils).checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
     verifyNoMoreInteractions(service.authorizationUtils);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"original-uuid,", ",123", "original-uuid,123"})
+  void conditionalLockUsesTheCheckedMetadataVersion(String uuid, Long created) {
+    service.createLock("db", "table", conditionalRequest(uuid, created), OWNER);
+    TableDto saved = savedTable();
+    assertEquals("metadata-v1", saved.getTableVersion());
+    assertTrue(saved.isConditionalLock());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"replacement-uuid,123", "original-uuid,124", "replacement-uuid,", ",124"})
+  void conditionalLockRejectsChangedIdentityBeforeIdempotentSuccess(String uuid, Long created) {
+    withLock(systemOnlyLock());
+    assertThrows(
+        EntityConcurrentModificationException.class,
+        () -> service.createLock("db", "table", conditionalRequest(uuid, created), OWNER));
+    verify(service.openHouseInternalRepository, never()).save(any());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"replacement,124", "' ',0"})
+  void conditionalLockChecksAuthorizationBeforeIdentity(String uuid, Long created) {
+    withLock(systemOnlyLock());
+    doThrow(new AccessDeniedException("denied"))
+        .when(service.authorizationUtils)
+        .checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
+    assertThrows(
+        AccessDeniedException.class,
+        () -> service.createLock("db", "table", conditionalRequest(uuid, created), OWNER));
+    verify(service.openHouseInternalRepository, never()).save(any());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"' ',", ",0", "original-uuid,-1"})
+  void invalidLockPreconditionsCannotBecomeAnUnconditionalLock(String uuid, Long created) {
+    assertThrows(
+        RequestValidationFailureException.class,
+        () -> service.createLock("db", "table", conditionalRequest(uuid, created), OWNER));
+    verify(service.openHouseInternalRepository, never()).save(any());
   }
 
   @Test
@@ -216,6 +263,15 @@ class TablesLockServiceTest {
         .message("updated message")
         .creationTime(456L)
         .expirationInDays(3)
+        .build();
+  }
+
+  private CreateUpdateLockRequestBody conditionalRequest(String uuid, Long creationTime) {
+    return CreateUpdateLockRequestBody.builder()
+        .locked(true)
+        .reason(LockReason.SYSTEM_ONLY)
+        .expectedTableUUID(uuid)
+        .expectedCreationTime(creationTime)
         .build();
   }
 

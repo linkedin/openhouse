@@ -158,8 +158,13 @@ public class HouseTableRepositoryImpl implements HouseTableRepository {
       justification = "Handled in switchIfEmpty")
   @Override
   public HouseTable save(HouseTable entity) {
+    UserTable userTable = houseTableMapper.toUserTable(entity);
+    if (entity.isConditionalLock()) {
+      // Older HouseTables cannot accept this as an ordinary update without tableVersion.
+      userTable.expectedMetadataLocation(userTable.getTableVersion()).tableVersion(null);
+    }
     CreateUpdateEntityRequestBodyUserTable requestBody =
-        new CreateUpdateEntityRequestBodyUserTable().entity(houseTableMapper.toUserTable(entity));
+        new CreateUpdateEntityRequestBodyUserTable().entity(userTable);
 
     return apiInstance
         .putUserTable(requestBody)

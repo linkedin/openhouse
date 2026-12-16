@@ -34,6 +34,8 @@ public class HouseTable {
 
   private String tableVersion;
 
+  private transient boolean conditionalLock;
+
   private String tableCreator;
 
   private long lastModifiedTime;

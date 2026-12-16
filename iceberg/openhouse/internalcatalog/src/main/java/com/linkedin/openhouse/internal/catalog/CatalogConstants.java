@@ -30,6 +30,8 @@ public final class CatalogConstants {
   /** Used to uniquely identify an update towards a table from user side. */
   public static final String COMMIT_KEY = "commitKey";
 
+  public static final String CONDITIONAL_LOCK_KEY = "openhouse.internal.conditional-lock";
+
   public static final String EVOLVED_SCHEMA_KEY = "evolved.table.schema";
 
   public static final String RTAS_ENABLED_TABLE_PROP = "replace.enabled";
