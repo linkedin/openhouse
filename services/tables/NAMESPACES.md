@@ -37,6 +37,8 @@ Both limits apply to the complete document after removals and updates, not to th
 operations in a request. At capacity, an administrator can replace a value or remove one key
 and add another in the same edit. Exceeding either limit returns 400 without changing the
 stored metadata. Existing records remain readable and can be edited back within the limits.
+Finish rolling out Tables Service before upgrading HouseTables. Otherwise an older Tables
+Service instance can return 500 to the caller when HouseTables rejects an oversized write.
 
 ## Access and recovery
 
