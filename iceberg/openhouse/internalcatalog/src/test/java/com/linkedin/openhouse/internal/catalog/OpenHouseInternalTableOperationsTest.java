@@ -54,8 +54,10 @@ import org.apache.hadoop.fs.FSDataOutputStream;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.iceberg.BaseMetastoreTableOperations;
+import org.apache.iceberg.NullOrder;
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.Schema;
+import org.apache.iceberg.SchemaParser;
 import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.SnapshotRef;
 import org.apache.iceberg.SnapshotRefParser;
@@ -902,6 +904,57 @@ public class OpenHouseInternalTableOperationsTest {
             .hiddenImpl(BaseMetastoreTableOperations.class, "shouldRefresh")
             .<Boolean>build(openHouseInternalTableOperations)
             .get());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void testCreateBindsLayoutToFinalSchema(boolean withHistory) {
+    Schema s0 =
+        new Schema(
+            0,
+            Collections.singletonList(Types.NestedField.optional(7, "id", Types.LongType.get())));
+    Schema s1 =
+        new Schema(
+            1,
+            Arrays.asList(
+                s0.columns().get(0),
+                Types.NestedField.optional(42, "layout_key", Types.TimestampType.withoutZone())));
+    Schema s2 =
+        new Schema(
+            2,
+            Arrays.asList(
+                s1.columns().get(0),
+                s1.columns().get(1),
+                Types.NestedField.optional(99, "payload", Types.StringType.get())));
+    PartitionSpec spec = PartitionSpec.builderFor(s2).day("layout_key").build();
+    SortOrder sortOrder = SortOrder.builderFor(s2).desc("layout_key", NullOrder.NULLS_LAST).build();
+    Map<String, String> properties = new HashMap<>();
+    properties.put(CatalogConstants.CLIENT_TABLE_SCHEMA, SchemaParser.toJson(s2));
+    if (withHistory) {
+      properties.put(
+          CatalogConstants.INTERMEDIATE_SCHEMAS_KEY,
+          SnapshotsUtil.serializeList(
+              Arrays.asList(SchemaParser.toJson(s0), SchemaParser.toJson(s1))));
+    }
+    TableMetadata metadata =
+        TableMetadata.newTableMetadata(s2, spec, sortOrder, getTempLocation(), properties);
+
+    openHouseInternalTableOperations.doCommit(null, metadata);
+
+    verify(mockHouseTableMapper).toHouseTable(tblMetadataCaptor.capture(), any());
+    TableMetadata stored = tblMetadataCaptor.getValue();
+    Assertions.assertTrue(s2.sameSchema(stored.schema()));
+    Assertions.assertEquals(withHistory ? 2 : 0, stored.currentSchemaId());
+    Assertions.assertEquals(withHistory ? 3 : 1, stored.schemas().size());
+    if (withHistory) {
+      Assertions.assertTrue(s0.sameSchema(stored.schemasById().get(0)));
+      Assertions.assertTrue(s1.sameSchema(stored.schemasById().get(1)));
+    }
+    Assertions.assertTrue(spec.compatibleWith(stored.spec()));
+    Assertions.assertTrue(sortOrder.sameOrder(stored.sortOrder()));
+    Assertions.assertEquals(42, stored.spec().fields().get(0).sourceId());
+    Assertions.assertEquals(42, stored.sortOrder().fields().get(0).sourceId());
+    Assertions.assertEquals(99, stored.lastColumnId());
   }
 
   /**
