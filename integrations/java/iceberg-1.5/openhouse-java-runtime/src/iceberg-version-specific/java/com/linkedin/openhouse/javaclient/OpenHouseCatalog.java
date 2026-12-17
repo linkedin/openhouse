@@ -131,8 +131,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   private NamespaceApi namespaceApi;
 
-  private String namespaceRoutePrefix;
-
   private FileIO fileIO;
 
   private Configuration conf;
@@ -165,14 +163,14 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   /** Catalog property that gates view support. Off by default. */
   private static final String VIEWS_ENABLED_PROPERTY = "iceberg-views-enabled";
 
+  private static final String NAMESPACE_ROUTE_PREFIX = "openhouse";
+
   /** Whether view operations are enabled for this catalog instance (set in {@link #initialize}). */
   private boolean viewsEnabled = false;
 
   @Override
   public void initialize(String name, Map<String, String> properties) {
     this.name = name;
-    // Keep catalog names such as "databases" out of the legacy /v1/databases routes.
-    this.namespaceRoutePrefix = "catalog-" + name;
     this.properties = properties;
     String uri = properties.get(CatalogProperties.URI);
     Preconditions.checkNotNull(uri, "OpenHouse Table Service URI is required");
@@ -187,7 +185,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
         actionType == null || ACTION_TYPE_SYSTEM.equalsIgnoreCase(actionType),
         "action-type must be SYSTEM when supplied");
     HttpHeaders headers = CatalogRequestHeaders.from(properties, capabilities());
-    ApiClient namespaceClient;
     try {
       TablesApiClientFactory tablesApiClientFactory = TablesApiClientFactory.getInstance();
       tablesApiClientFactory.setStrategy(HttpConnectionStrategy.fromString(httpConnectionStrategy));
@@ -197,24 +194,22 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
         tablesApiClientFactory.setSessionId(properties.get(CatalogProperties.APP_ID));
       }
       this.apiClient = tablesApiClientFactory.createApiClient(uri, token, truststore);
-      namespaceClient = tablesApiClientFactory.createNamespaceApiClient(uri, token, truststore);
+      // Namespace writes must not be replayed on a connection reset.
+      this.namespaceApi =
+          new NamespaceApi(tablesApiClientFactory.createNamespaceApiClient(uri, token, truststore));
     } catch (MalformedURLException | SSLException e) {
       throw new RuntimeException(
           "OpenHouse Catalog initialization failed: Failure while initializing ApiClient", e);
     }
     if (actionType != null) {
-      this.apiClient.addDefaultHeader(HTTP_HEADER_ACTION_TYPE, actionType.toUpperCase(Locale.ROOT));
-      namespaceClient.addDefaultHeader(
-          HTTP_HEADER_ACTION_TYPE, actionType.toUpperCase(Locale.ROOT));
+      setCatalogHeader(HTTP_HEADER_ACTION_TYPE, actionType.toUpperCase(Locale.ROOT));
     }
-    headers.toSingleValueMap().forEach(this.apiClient::addDefaultHeader);
-    headers.toSingleValueMap().forEach(namespaceClient::addDefaultHeader);
+    headers.toSingleValueMap().forEach(this::setCatalogHeader);
     log.info("Catalog {} sends configured headers {}", name, headers.keySet());
     this.tableApi = new TableApi(apiClient);
     this.viewApi = new ViewApi(apiClient);
     this.snapshotApi = new SnapshotApi(apiClient);
     this.databaseApi = new DatabaseApi(apiClient);
-    this.namespaceApi = new NamespaceApi(namespaceClient);
 
     this.fileIO = loadFileIO(properties);
 
@@ -255,11 +250,13 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   protected void updateAuthToken(String token) {
     if (token != null && !token.isEmpty()) {
       this.properties.put(AUTH_TOKEN, token);
-      this.apiClient.addDefaultHeader(HttpHeaders.AUTHORIZATION, String.format("Bearer %s", token));
-      this.namespaceApi
-          .getApiClient()
-          .addDefaultHeader(HttpHeaders.AUTHORIZATION, String.format("Bearer %s", token));
+      setCatalogHeader(HttpHeaders.AUTHORIZATION, String.format("Bearer %s", token));
     }
+  }
+
+  private void setCatalogHeader(String name, String value) {
+    apiClient.addDefaultHeader(name, value);
+    namespaceApi.getApiClient().addDefaultHeader(name, value);
   }
 
   /**
@@ -463,7 +460,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
       requireSuccess(
           namespaceApi
               .createNamespaceV1WithHttpInfo(
-                  namespaceRoutePrefix,
+                  NAMESPACE_ROUTE_PREFIX,
                   new CreateNamespaceRequest()
                       .namespace(Arrays.asList(namespace.levels()))
                       .properties(properties))
@@ -525,7 +522,8 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   public boolean dropNamespace(Namespace namespace) {
     String name = namespacePathSegment(namespace);
     try {
-      requireSuccess(namespaceApi.dropNamespaceV1WithHttpInfo(namespaceRoutePrefix, name).block());
+      requireSuccess(
+          namespaceApi.dropNamespaceV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name).block());
       return true;
     } catch (WebClientResponseException.NotFound missing) {
       return false;
@@ -552,7 +550,9 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     try {
       response =
           requireBody(
-              namespaceApi.loadNamespaceMetadataV1WithHttpInfo(namespaceRoutePrefix, name).block());
+              namespaceApi
+                  .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name)
+                  .block());
     } catch (WebClientResponseException.NotFound failure) {
       throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
     } catch (RuntimeException failure) {
@@ -571,7 +571,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
           requireBody(
               namespaceApi
                   .updateNamespacePropertiesV1WithHttpInfo(
-                      namespaceRoutePrefix,
+                      NAMESPACE_ROUTE_PREFIX,
                       name,
                       new UpdateNamespacePropertiesRequest().updates(updates).removals(removals))
                   .block());

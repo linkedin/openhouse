@@ -114,14 +114,14 @@ class NamespaceMetadataTest {
   }
 
   @Test
-  void prefixIsEncodedAsOnePathSegment() throws Exception {
+  void namespaceRouteIsIndependentOfTheLocalCatalogAlias() throws Exception {
     catalog.initialize(
         "catalog/with space",
         Collections.singletonMap(CatalogProperties.URI, tableService.url("/").toString()));
     respond(200, "{\"namespace\":[\"namespace\"],\"properties\":{}}");
     catalog.loadNamespaceMetadata(Namespace.of("namespace"));
     assertEquals(
-        "/v1/catalog-catalog%2Fwith%20space/namespaces/namespace",
+        "/v1/openhouse/namespaces/namespace",
         tableService.takeRequest(5, TimeUnit.SECONDS).getPath());
     assertEquals(1, tableService.getRequestCount());
   }
@@ -135,7 +135,7 @@ class NamespaceMetadataTest {
     assertEquals(
         Map.of("key", "value"), catalog.loadNamespaceMetadata(Namespace.of("aclPolicies")));
     assertEquals(
-        "/v1/catalog-databases/namespaces/aclPolicies",
+        "/v1/openhouse/namespaces/aclPolicies",
         tableService.takeRequest(5, TimeUnit.SECONDS).getPath());
   }
 
@@ -146,7 +146,7 @@ class NamespaceMetadataTest {
     catalog.createNamespace(namespace, Collections.singletonMap("key", "value"));
     RecordedRequest create = tableService.takeRequest(5, TimeUnit.SECONDS);
     assertEquals("POST", create.getMethod());
-    assertEquals("/v1/catalog-openhouse.local/namespaces", create.getPath());
+    assertEquals("/v1/openhouse/namespaces", create.getPath());
     JsonNode createBody = new ObjectMapper().readTree(create.getBody().readUtf8());
     assertEquals("namespace", createBody.path("namespace").get(0).asText());
     assertEquals("value", createBody.path("properties").path("key").asText());
@@ -161,7 +161,7 @@ class NamespaceMetadataTest {
     assertTrue(catalog.setProperties(namespace, Collections.singletonMap("key", "changed")));
     RecordedRequest update = tableService.takeRequest(5, TimeUnit.SECONDS);
     assertEquals("POST", update.getMethod());
-    assertEquals("/v1/catalog-openhouse.local/namespaces/namespace/properties", update.getPath());
+    assertEquals("/v1/openhouse/namespaces/namespace/properties", update.getPath());
     JsonNode updateBody = new ObjectMapper().readTree(update.getBody().readUtf8());
     assertEquals("changed", updateBody.path("updates").path("key").asText());
     assertTrue(updateBody.path("removals").isEmpty());
@@ -185,7 +185,7 @@ class NamespaceMetadataTest {
     assertTrue(catalog.dropNamespace(namespace));
     RecordedRequest drop = tableService.takeRequest(5, TimeUnit.SECONDS);
     assertEquals("DELETE", drop.getMethod());
-    assertEquals("/v1/catalog-openhouse.local/namespaces/namespace", drop.getPath());
+    assertEquals("/v1/openhouse/namespaces/namespace", drop.getPath());
     respond(404, "{}");
     assertFalse(catalog.dropNamespace(namespace));
     assertEquals(8, tableService.getRequestCount());
