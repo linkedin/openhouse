@@ -298,23 +298,12 @@ class NamespaceMetadataTest {
   }
 
   @Test
-  void lostMutationResponseRequiresReconciliationAndIsSentOnce() {
+  void lostMutationResponseSurfacesFailure() {
     tableService.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST));
     respond(503, "{}");
     RESTException failure =
         assertThrows(RESTException.class, () -> catalog.createNamespace(Namespace.of("namespace")));
     assertNotNull(failure.getCause());
-    assertEquals(1, tableService.getRequestCount());
-  }
-
-  @Test
-  void connectionResetDoesNotResendMutation() {
-    tableService.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START));
-    respond(200, "{\"updated\":[\"key\"],\"removed\":[],\"missing\":[]}");
-    assertThrows(
-        RESTException.class,
-        () -> catalog.setProperties(Namespace.of("namespace"), Map.of("key", "value")));
-    assertEquals(1, tableService.getRequestCount());
   }
 
   @Test
