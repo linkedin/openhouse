@@ -194,22 +194,20 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
         tablesApiClientFactory.setSessionId(properties.get(CatalogProperties.APP_ID));
       }
       this.apiClient = tablesApiClientFactory.createApiClient(uri, token, truststore);
-      // Namespace writes must not be replayed on a connection reset.
-      this.namespaceApi =
-          new NamespaceApi(tablesApiClientFactory.createNamespaceApiClient(uri, token, truststore));
     } catch (MalformedURLException | SSLException e) {
       throw new RuntimeException(
           "OpenHouse Catalog initialization failed: Failure while initializing ApiClient", e);
     }
     if (actionType != null) {
-      setCatalogHeader(HTTP_HEADER_ACTION_TYPE, actionType.toUpperCase(Locale.ROOT));
+      apiClient.addDefaultHeader(HTTP_HEADER_ACTION_TYPE, actionType.toUpperCase(Locale.ROOT));
     }
-    headers.toSingleValueMap().forEach(this::setCatalogHeader);
+    headers.toSingleValueMap().forEach(apiClient::addDefaultHeader);
     log.info("Catalog {} sends configured headers {}", name, headers.keySet());
     this.tableApi = new TableApi(apiClient);
     this.viewApi = new ViewApi(apiClient);
     this.snapshotApi = new SnapshotApi(apiClient);
     this.databaseApi = new DatabaseApi(apiClient);
+    this.namespaceApi = new NamespaceApi(apiClient);
 
     this.fileIO = loadFileIO(properties);
 
@@ -250,13 +248,8 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   protected void updateAuthToken(String token) {
     if (token != null && !token.isEmpty()) {
       this.properties.put(AUTH_TOKEN, token);
-      setCatalogHeader(HttpHeaders.AUTHORIZATION, String.format("Bearer %s", token));
+      apiClient.addDefaultHeader(HttpHeaders.AUTHORIZATION, String.format("Bearer %s", token));
     }
-  }
-
-  private void setCatalogHeader(String name, String value) {
-    apiClient.addDefaultHeader(name, value);
-    namespaceApi.getApiClient().addDefaultHeader(name, value);
   }
 
   /**
