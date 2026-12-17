@@ -701,12 +701,16 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
         TEST_TUPLE_1_0.get_userTableRow().toBuilder().metadataLocation("replacement").build();
     CountDownLatch archiving = new CountDownLatch(1);
     CountDownLatch proceed = new CountDownLatch(1);
-    // Pauses the delete after its read and before its guarded delete.
+    // Pauses the delete after its read and before its guarded delete. The repository is a JDK
+    // proxy, so the real save is reached through the spy's delegating default answer.
     doAnswer(
             invocation -> {
               archiving.countDown();
               assertThat(proceed.await(30, TimeUnit.SECONDS)).isTrue();
-              return invocation.callRealMethod();
+              return Mockito.mockingDetails(softDeletedHtsJdbcRepository)
+                  .getMockCreationSettings()
+                  .getDefaultAnswer()
+                  .answer(invocation);
             })
         .when(softDeletedHtsJdbcRepository)
         .save(any());
@@ -1707,8 +1711,9 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 
     Mockito.verify(htsRepository)
-        .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
-            TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId());
+        .findTableForUpdate(TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId());
+    Mockito.verify(htsRepository, Mockito.never())
+        .findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(any(), any());
     Mockito.verify(htsRepository, Mockito.never()).findById(any());
   }
 
