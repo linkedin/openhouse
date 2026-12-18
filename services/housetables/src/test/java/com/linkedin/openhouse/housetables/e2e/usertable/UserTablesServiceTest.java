@@ -52,6 +52,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.util.Pair;
@@ -634,6 +635,36 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
     Mockito.reset(htsRepository);
     Assertions.assertEquals(occupant, userTablesService.getUserTable(databaseId, tableId));
+    Assertions.assertEquals(
+        1,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  /**
+   * Only a key collision is a conflict. Any other integrity failure of the insert must surface as
+   * itself, and the claim on the soft-deleted version must roll back.
+   */
+  @Test
+  public void testUserTableRestoreDoesNotReportAnotherIntegrityFailureAsAConflict() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    userTablesService.deleteUserTable(databaseId, tableId, true);
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    UserTableDto softDeletedTable =
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 1, null).getContent().get(0);
+    doThrow(new DataIntegrityViolationException("Mocked non-key integrity failure"))
+        .when(htsRepository)
+        .insertTable(any());
+
+    Assertions.assertThrows(
+        DataIntegrityViolationException.class,
+        () ->
+            userTablesService.restoreUserTable(
+                databaseId, tableId, softDeletedTable.getDeletedAtMs()));
+
+    Mockito.reset(htsRepository);
+    Assertions.assertThrows(
+        NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
     Assertions.assertEquals(
         1,
         userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());

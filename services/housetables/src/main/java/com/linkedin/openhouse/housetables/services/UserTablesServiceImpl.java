@@ -30,6 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.util.Pair;
@@ -261,7 +262,7 @@ public class UserTablesServiceImpl implements UserTablesService {
   @Override
   @Transactional
   public UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAt) {
-    // Fails fast with the occupant's type; the insert below is the guard against a row created
+    // Fails fast when the key is already occupied; the insert below guards against a row created
     // after this read.
     Optional<UserTableDto> existingUserTable =
         htsJdbcRepository
@@ -306,8 +307,8 @@ public class UserTablesServiceImpl implements UserTablesService {
     try {
       return userTablesMapper.toUserTableDto(
           htsJdbcRepository.insertTable(userTablesMapper.toUserTableRow(existingSoftDeletedTable)));
-    } catch (DataIntegrityViolationException e) {
-      throw new AlreadyExistsException("Table", existingSoftDeletedTable.getTableId());
+    } catch (DuplicateKeyException e) {
+      throw new AlreadyExistsException("Table", existingSoftDeletedTable.getTableId(), e);
     }
   }
 
