@@ -13,14 +13,14 @@ import com.linkedin.openhouse.housetables.api.validator.HouseTablesApiValidator;
 import com.linkedin.openhouse.housetables.dto.mapper.UserTablesMapper;
 import com.linkedin.openhouse.housetables.services.UserTablesService;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTablesPage;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -29,6 +29,8 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
     implements SoftDeletedUserTableHtsApiHandler {
 
   static final int MAX_EXPIRED_PAGE_SIZE = 1000;
+
+  public static final String NEXT_PAGE_TOKEN_HEADER = "X-OpenHouse-Next-Page-Token";
 
   @Autowired private HouseTablesApiValidator<UserTableKey, UserTable> userTablesHtsApiValidator;
 
@@ -66,47 +68,38 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
 
   @Override
   public ApiResponse<GetAllEntityResponseBody<UserTable>> getExpiredEntities(
-      long expiredAsOfMs,
-      int size,
-      Long afterPurgeAfterMs,
-      String afterDatabaseId,
-      String afterTableId,
-      Long afterDeletedAtMs) {
+      long expiredAsOfMs, int size, String pageToken) {
     List<String> validationFailures = new ArrayList<>();
     if (size <= 0 || size > MAX_EXPIRED_PAGE_SIZE) {
       validationFailures.add(
           String.format(
               "size : provided %s, must be between 1 and %s", size, MAX_EXPIRED_PAGE_SIZE));
     }
-    long cursorValues =
-        Stream.of(afterPurgeAfterMs, afterDatabaseId, afterTableId, afterDeletedAtMs)
-            .filter(Objects::nonNull)
-            .count();
-    if (cursorValues != 0 && cursorValues != 4) {
-      validationFailures.add(
-          "afterPurgeAfterMs, afterDatabaseId, afterTableId, and afterDeletedAtMs must be given"
-              + " together");
+    Optional<ExpiredTableCursor> cursor = Optional.empty();
+    if (pageToken != null) {
+      try {
+        cursor = Optional.of(ExpiredTablesPageToken.decode(pageToken));
+      } catch (IllegalArgumentException e) {
+        validationFailures.add(
+            "pageToken : must be the " + NEXT_PAGE_TOKEN_HEADER + " of a previous response");
+      }
     }
     if (!validationFailures.isEmpty()) {
       throw new RequestValidationFailureException(validationFailures);
     }
-    Optional<ExpiredTableCursor> cursor =
-        cursorValues == 0
-            ? Optional.empty()
-            : Optional.of(
-                ExpiredTableCursor.builder()
-                    .purgeAfterMs(afterPurgeAfterMs)
-                    .databaseId(afterDatabaseId)
-                    .tableId(afterTableId)
-                    .deletedAtMs(afterDeletedAtMs)
-                    .build());
+    ExpiredTablesPage page =
+        userTableService.getExpiredSoftDeletedTables(expiredAsOfMs, size, cursor);
+    HttpHeaders headers = new HttpHeaders();
+    page.getNext()
+        .ifPresent(
+            next -> headers.set(NEXT_PAGE_TOKEN_HEADER, ExpiredTablesPageToken.encode(next)));
     return ApiResponse.<GetAllEntityResponseBody<UserTable>>builder()
         .httpStatus(HttpStatus.OK)
+        .httpHeaders(headers)
         .responseBody(
             GetAllEntityResponseBody.<UserTable>builder()
                 .results(
-                    userTableService.getExpiredSoftDeletedTables(expiredAsOfMs, size, cursor)
-                        .stream()
+                    page.getResults().stream()
                         .map(userTablesMapper::toUserTable)
                         .collect(Collectors.toList()))
                 .build())

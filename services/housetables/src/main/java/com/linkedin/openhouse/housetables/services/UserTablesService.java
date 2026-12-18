@@ -3,6 +3,7 @@ package com.linkedin.openhouse.housetables.services;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTablesPage;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
@@ -136,21 +137,21 @@ public interface UserTablesService {
   PurgeResult purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs);
 
   /**
-   * List soft deleted versions of all databases that are expired at expiredAsOfMs, that is, with a
-   * purgeAfterMs at or before it. The order is purgeAfterMs, databaseId, tableId, and deletedAtMs.
-   * To get the next page, give the four values of the last result as the cursor. An empty cursor
-   * starts at the first version.
+   * List soft deleted versions of all databases that are expired, in pages. The order is
+   * purgeAfterMs, databaseId, tableId, and deletedAtMs.
    *
-   * <p>A purge job that deletes data files before it purges the row should send an expiredAsOfMs
-   * that is a safety margin before its current time. Restore and purge compare purgeAfterMs with
-   * different clocks, and the margin keeps a restore from succeeding after the files are gone.
+   * <p>HTS sets the cutoff of the scan on the first page: the earlier of expiredAsOfMs and the HTS
+   * clock minus a safety margin. Each page uses the cutoff from the cursor, so the scan stays
+   * fixed. Restore and purge compare purgeAfterMs with the clocks of different HTS hosts. The
+   * margin makes sure that no host can still restore a version that this method returns, so a purge
+   * job can delete its files first.
    *
-   * @param expiredAsOfMs
+   * @param expiredAsOfMs the latest cutoff that the caller accepts
    * @param size the maximum number of results
-   * @param cursor the sort key of the last result of the previous page, or empty for the first page
-   * @return
+   * @param cursor the cursor of the previous page, or empty for the first page
+   * @return the results, and the cursor of the next page if more versions follow
    */
-  List<UserTableDto> getExpiredSoftDeletedTables(
+  ExpiredTablesPage getExpiredSoftDeletedTables(
       long expiredAsOfMs, int size, Optional<ExpiredTableCursor> cursor);
 
   /**
