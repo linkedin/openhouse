@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linkedin.openhouse.HouseTablesSpringApplication;
 import com.linkedin.openhouse.housetables.client.api.NamespaceApi;
 import com.linkedin.openhouse.housetables.client.invoker.ApiClient;
@@ -19,7 +20,10 @@ import com.linkedin.openhouse.tables.exception.NamespaceExceptionHandler;
 import com.linkedin.openhouse.tables.model.DatabaseDto;
 import com.linkedin.openhouse.tables.services.NamespacesServiceImpl;
 import com.linkedin.openhouse.tables.utils.AuthorizationUtils;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +39,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -114,6 +119,61 @@ class IcebergNamespacesH2Test {
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.error.code").value(404))
         .andExpect(jsonPath("$.error.type").value("NoSuchNamespaceException"));
+  }
+
+  @Test
+  void createAndSparseUpdateLimitValueBytesNotCharacters() throws Exception {
+    String atLimit = "😀".repeat(1024);
+    String oversized = atLimit + "a";
+    String root = "/v1/foo/namespaces";
+    Map<String, Object> create =
+        Map.of("namespace", List.of("value_limit"), "properties", Map.of("key", oversized));
+    String message = "Each namespace property value may contain at most 4096 UTF-8 bytes";
+    postJson(root, create)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.message").value(message));
+    postJson(
+            root, Map.of("namespace", List.of("value_limit"), "properties", Map.of("key", atLimit)))
+        .andExpect(status().isOk());
+    postJson(root + "/value_limit/properties", Map.of("updates", Map.of("key", oversized)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.message").value(message));
+    mvc.perform(get(root + "/value_limit"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.properties.key").value(atLimit));
+  }
+
+  @Test
+  void sparseEditsCountOnlyPropertiesInTheResult() throws Exception {
+    String root = "/v1/foo/namespaces";
+    String edits = root + "/count_limit/properties";
+    Map<String, String> properties =
+        IntStream.range(0, 100).boxed().collect(Collectors.toMap(Object::toString, key -> "v"));
+    postJson(root, Map.of("namespace", List.of("count_limit"), "properties", properties))
+        .andExpect(status().isOk());
+    postJson(edits, Map.of("updates", Map.of("extra", "v"), "removals", List.of("absent")))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.error.message").value("A namespace may contain at most 100 properties"));
+    mvc.perform(get(root + "/count_limit"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.properties").value(properties));
+    postJson(
+            edits,
+            Map.of("updates", Map.of("extra", "new", "1", "changed"), "removals", List.of("0")))
+        .andExpect(status().isOk());
+    mvc.perform(get(root + "/count_limit"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.properties.extra").value("new"))
+        .andExpect(jsonPath("$.properties['1']").value("changed"))
+        .andExpect(jsonPath("$.properties['0']").doesNotExist());
+  }
+
+  private ResultActions postJson(String route, Map<String, ?> body) throws Exception {
+    return mvc.perform(
+        post(route)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(new ObjectMapper().writeValueAsBytes(body)));
   }
 
   @Test

@@ -58,7 +58,7 @@ Recognized service rejections map to the Iceberg exceptions callers already use:
 
 | Result | Exception |
 |---|---|
-| Invalid namespace or property request | `ValidationException` |
+| Namespace cannot be represented as one path segment; HTTP 400 on create or property update; HTTP 422 on property update | `ValidationException` |
 | Missing metadata during load or update | `NoSuchNamespaceException` |
 | Duplicate create | `AlreadyExistsException` |
 | Concurrent update or drop | `CommitFailedException` |
@@ -72,8 +72,8 @@ requests reach the matching Tables Service and HouseTables namespace routes befo
 
 ## Operational behavior
 
-Loading namespace metadata waits up to 30 seconds. Creating or dropping metadata and setting or
-removing properties wait up to 60 seconds. Each of these operations makes one request.
+Namespace metadata operations share the Tables Service client, including its timeouts and
+connection-reset retry behavior.
 Interruption cancels the pending request and restores the thread's interrupted status.
 
 A failed mutation may have committed even when the response was lost. Load the current metadata

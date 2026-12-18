@@ -34,7 +34,6 @@ import com.linkedin.openhouse.tables.client.model.UpdateAclPoliciesRequestBody;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesRequest;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesResponse;
 import java.net.MalformedURLException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -42,7 +41,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -67,6 +65,7 @@ import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.SupportsNamespaces;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
+import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
@@ -83,7 +82,6 @@ import org.apache.iceberg.view.View;
 import org.apache.iceberg.view.ViewBuilder;
 import org.apache.iceberg.view.ViewOperations;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
@@ -102,8 +100,9 @@ import reactor.core.publisher.Mono;
  * {@code spark.sql.catalog.<name>.iceberg-views-enabled=true}. Create and read ({@code buildView},
  * {@code loadView}) are served by the OpenHouse Views service through {@link
  * OpenHouseViewOperations} (the service returns {@code 404} until it is implemented), as are {@code
- * listViews} (via {@code getAllViewsV1}) and {@code dropView} (via {@code deleteViewV1}). {@code
- * renameView} is unsupported because the Views service exposes no rename endpoint.
+ * listViews} (via {@code getAllViewsV1}), {@code dropView} (via {@code deleteViewV1}) and {@code
+ * viewExists} (via {@code getViewV1}, without reading view metadata). {@code renameView} is
+ * unsupported because the Views service exposes no rename endpoint.
  *
  * <p>Because extending {@link BaseMetastoreViewCatalog} makes this an Iceberg {@code ViewCatalog},
  * Spark's {@code SparkCatalog} routes view probes to this instance instead of short-circuiting them
@@ -113,9 +112,9 @@ import reactor.core.publisher.Mono;
  * how {@code SparkCatalog} behaves for a non-{@code ViewCatalog} (table-only) catalog, making the
  * default state indistinguishable from {@code extends BaseMetastoreCatalog}: {@code loadView}
  * throws {@link NoSuchViewException} (so Spark falls back to table resolution rather than
- * hard-failing), {@code listViews} returns empty, and {@code dropView} returns {@code false}, while
- * the create/modify operations {@code buildView} and {@code renameView} throw {@link
- * UnsupportedOperationException}.
+ * hard-failing), {@code listViews} returns empty, and {@code dropView} and {@code viewExists}
+ * return {@code false}, while the create/modify operations {@code buildView} and {@code renameView}
+ * throw {@link UnsupportedOperationException}.
  */
 @Slf4j
 public class OpenHouseCatalog extends BaseMetastoreViewCatalog
@@ -132,8 +131,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   private DatabaseApi databaseApi;
 
   private NamespaceApi namespaceApi;
-
-  private String namespaceRoutePrefix;
 
   private FileIO fileIO;
 
@@ -167,16 +164,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   /** Catalog property that gates view support. Off by default. */
   private static final String VIEWS_ENABLED_PROPERTY = "iceberg-views-enabled";
 
-  private static final Duration NAMESPACE_READ_TIMEOUT = Duration.ofSeconds(30);
-
-  private static final Duration NAMESPACE_WRITE_TIMEOUT = Duration.ofSeconds(60);
-
-  enum NamespaceOperation {
-    CREATE,
-    LOAD,
-    DROP,
-    UPDATE
-  }
+  private static final String NAMESPACE_ROUTE_PREFIX = "openhouse";
 
   /** Whether view operations are enabled for this catalog instance (set in {@link #initialize}). */
   private boolean viewsEnabled = false;
@@ -184,8 +172,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   @Override
   public void initialize(String name, Map<String, String> properties) {
     this.name = name;
-    // Keep catalog names such as "databases" out of the legacy /v1/databases routes.
-    this.namespaceRoutePrefix = "catalog-" + name;
     this.properties = properties;
     String uri = properties.get(CatalogProperties.URI);
     Preconditions.checkNotNull(uri, "OpenHouse Table Service URI is required");
@@ -200,7 +186,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
         actionType == null || ACTION_TYPE_SYSTEM.equalsIgnoreCase(actionType),
         "action-type must be SYSTEM when supplied");
     HttpHeaders headers = CatalogRequestHeaders.from(properties, capabilities());
-    ApiClient namespaceClient;
     try {
       TablesApiClientFactory tablesApiClientFactory = TablesApiClientFactory.getInstance();
       tablesApiClientFactory.setStrategy(HttpConnectionStrategy.fromString(httpConnectionStrategy));
@@ -210,24 +195,20 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
         tablesApiClientFactory.setSessionId(properties.get(CatalogProperties.APP_ID));
       }
       this.apiClient = tablesApiClientFactory.createApiClient(uri, token, truststore);
-      namespaceClient = tablesApiClientFactory.createNamespaceApiClient(uri, token, truststore);
     } catch (MalformedURLException | SSLException e) {
       throw new RuntimeException(
           "OpenHouse Catalog initialization failed: Failure while initializing ApiClient", e);
     }
     if (actionType != null) {
-      this.apiClient.addDefaultHeader(HTTP_HEADER_ACTION_TYPE, actionType.toUpperCase(Locale.ROOT));
-      namespaceClient.addDefaultHeader(
-          HTTP_HEADER_ACTION_TYPE, actionType.toUpperCase(Locale.ROOT));
+      apiClient.addDefaultHeader(HTTP_HEADER_ACTION_TYPE, actionType.toUpperCase(Locale.ROOT));
     }
-    headers.toSingleValueMap().forEach(this.apiClient::addDefaultHeader);
-    headers.toSingleValueMap().forEach(namespaceClient::addDefaultHeader);
+    headers.toSingleValueMap().forEach(apiClient::addDefaultHeader);
     log.info("Catalog {} sends configured headers {}", name, headers.keySet());
     this.tableApi = new TableApi(apiClient);
     this.viewApi = new ViewApi(apiClient);
     this.snapshotApi = new SnapshotApi(apiClient);
     this.databaseApi = new DatabaseApi(apiClient);
-    this.namespaceApi = new NamespaceApi(namespaceClient);
+    this.namespaceApi = new NamespaceApi(apiClient);
 
     this.fileIO = loadFileIO(properties);
 
@@ -268,10 +249,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   protected void updateAuthToken(String token) {
     if (token != null && !token.isEmpty()) {
       this.properties.put(AUTH_TOKEN, token);
-      this.apiClient.addDefaultHeader(HttpHeaders.AUTHORIZATION, String.format("Bearer %s", token));
-      this.namespaceApi
-          .getApiClient()
-          .addDefaultHeader(HttpHeaders.AUTHORIZATION, String.format("Bearer %s", token));
+      apiClient.addDefaultHeader(HttpHeaders.AUTHORIZATION, String.format("Bearer %s", token));
     }
   }
 
@@ -472,16 +450,22 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   @Override
   public void createNamespace(Namespace namespace, Map<String, String> properties) {
-    validateNamespace(namespace);
-    validateNamespaceProperties(properties);
-    executeNamespaceRequest(
-        namespaceApi.createNamespaceV1WithHttpInfo(
-            namespaceRoutePrefix,
-            new CreateNamespaceRequest()
-                .namespace(Arrays.asList(namespace.levels()))
-                .properties(properties)),
-        NAMESPACE_WRITE_TIMEOUT,
-        NamespaceOperation.CREATE);
+    try {
+      requireSuccess(
+          namespaceApi
+              .createNamespaceV1WithHttpInfo(
+                  NAMESPACE_ROUTE_PREFIX,
+                  new CreateNamespaceRequest()
+                      .namespace(Arrays.asList(namespace.levels()))
+                      .properties(properties))
+              .block());
+    } catch (WebClientResponseException.BadRequest failure) {
+      throw new ValidationException(failure, "Invalid namespace request");
+    } catch (WebClientResponseException.Conflict failure) {
+      throw new AlreadyExistsException(failure, "Namespace already exists");
+    } catch (RuntimeException failure) {
+      throw namespaceFailure(failure);
+    }
   }
 
   /**
@@ -556,15 +540,17 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
   @Override
   public boolean dropNamespace(Namespace namespace) {
-    validateNamespace(namespace);
+    String name = namespacePathSegment(namespace);
     try {
-      executeNamespaceRequest(
-          namespaceApi.dropNamespaceV1WithHttpInfo(namespaceRoutePrefix, namespace.level(0)),
-          NAMESPACE_WRITE_TIMEOUT,
-          NamespaceOperation.DROP);
+      requireSuccess(
+          namespaceApi.dropNamespaceV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name).block());
       return true;
-    } catch (NoSuchNamespaceException failure) {
+    } catch (WebClientResponseException.NotFound missing) {
       return false;
+    } catch (WebClientResponseException.Conflict failure) {
+      throw new CommitFailedException(failure, "Namespace was concurrently modified");
+    } catch (RuntimeException failure) {
+      throw namespaceFailure(failure);
     }
   }
 
@@ -579,14 +565,19 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   }
 
   private Map<String, String> loadNamespaceProperties(Namespace namespace) {
-    validateNamespace(namespace);
-    NamespaceResponse response =
-        executeNamespaceRequest(
-                namespaceApi.loadNamespaceMetadataV1WithHttpInfo(
-                    namespaceRoutePrefix, namespace.level(0)),
-                NAMESPACE_READ_TIMEOUT,
-                NamespaceOperation.LOAD)
-            .getBody();
+    String name = namespacePathSegment(namespace);
+    NamespaceResponse response;
+    try {
+      response =
+          requireBody(
+              namespaceApi
+                  .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name)
+                  .block());
+    } catch (WebClientResponseException.NotFound failure) {
+      throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
+    } catch (RuntimeException failure) {
+      throw namespaceFailure(failure);
+    }
     return Collections.unmodifiableMap(
         new HashMap<>(
             Optional.ofNullable(response.getProperties()).orElseGet(Collections::emptyMap)));
@@ -594,85 +585,71 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   private boolean updateNamespaceProperties(
       Namespace namespace, Map<String, String> updates, Set<String> removals) {
-    validateNamespace(namespace);
-    validateNamespaceProperties(updates);
-    if (removals.stream().anyMatch(Objects::isNull)) {
-      throw new ValidationException("Namespace removal keys must be strings");
-    }
-    ResponseEntity<UpdateNamespacePropertiesResponse> response =
-        executeNamespaceRequest(
-            namespaceApi.updateNamespacePropertiesV1WithHttpInfo(
-                namespaceRoutePrefix,
-                namespace.level(0),
-                new UpdateNamespacePropertiesRequest().updates(updates).removals(removals)),
-            NAMESPACE_WRITE_TIMEOUT,
-            NamespaceOperation.UPDATE);
-    return !response.getBody().getUpdated().isEmpty() || !response.getBody().getRemoved().isEmpty();
-  }
-
-  private static void validateNamespace(Namespace namespace) {
-    if (namespace.length() != 1 || !namespace.level(0).matches("[a-zA-Z0-9_]{1,128}")) {
-      throw new ValidationException(
-          String.format(
-              "Namespace '%s' must contain one name of 1 to 128 letters, digits, or underscores",
-              namespace));
-    }
-  }
-
-  private static void validateNamespaceProperties(Map<String, String> properties) {
-    if (properties.entrySet().stream()
-        .anyMatch(
-            entry ->
-                !Optional.ofNullable(entry.getKey()).isPresent()
-                    || !Optional.ofNullable(entry.getValue()).isPresent())) {
-      throw new ValidationException("Namespace properties must have string keys and values");
-    }
-  }
-
-  /** Blocks each generated namespace request for its timeout and translates expected failures. */
-  static <T> ResponseEntity<T> executeNamespaceRequest(
-      Mono<ResponseEntity<T>> request, Duration timeout, NamespaceOperation operation) {
-    ResponseEntity<T> response;
+    String name = namespacePathSegment(namespace);
     try {
-      response = request.block(timeout);
-    } catch (WebClientResponseException failure) {
-      HttpStatus status = failure.getStatusCode();
-      if ((status == HttpStatus.BAD_REQUEST
-              && (operation == NamespaceOperation.CREATE || operation == NamespaceOperation.UPDATE))
-          || (status == HttpStatus.UNPROCESSABLE_ENTITY
-              && operation == NamespaceOperation.UPDATE)) {
-        throw new ValidationException(failure, "Invalid namespace request");
-      }
-      if (status == HttpStatus.UNAUTHORIZED) {
-        throw new NotAuthorizedException(failure, "Namespace authentication required");
-      }
-      if (status == HttpStatus.FORBIDDEN) {
-        throw new ForbiddenException(failure, "Namespace access denied");
-      }
-      if (status == HttpStatus.NOT_FOUND && operation != NamespaceOperation.CREATE) {
-        throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
-      }
-      if (status == HttpStatus.CONFLICT && operation == NamespaceOperation.CREATE) {
-        throw new AlreadyExistsException(failure, "Namespace already exists");
-      }
-      if (status == HttpStatus.CONFLICT
-          && (operation == NamespaceOperation.UPDATE || operation == NamespaceOperation.DROP)) {
-        throw new org.apache.iceberg.exceptions.CommitFailedException(
-            failure, "Namespace was concurrently modified");
-      }
-      throw new RESTException(failure, "Namespace operation failed");
+      UpdateNamespacePropertiesResponse response =
+          requireBody(
+              namespaceApi
+                  .updateNamespacePropertiesV1WithHttpInfo(
+                      NAMESPACE_ROUTE_PREFIX,
+                      name,
+                      new UpdateNamespacePropertiesRequest().updates(updates).removals(removals))
+                  .block());
+      return !response.getUpdated().isEmpty() || !response.getRemoved().isEmpty();
+    } catch (WebClientResponseException.BadRequest
+        | WebClientResponseException.UnprocessableEntity failure) {
+      throw new ValidationException(failure, "Invalid namespace request");
+    } catch (WebClientResponseException.NotFound failure) {
+      throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
+    } catch (WebClientResponseException.Conflict failure) {
+      throw new CommitFailedException(failure, "Namespace was concurrently modified");
     } catch (RuntimeException failure) {
-      if (failure.getCause() instanceof InterruptedException) {
-        Thread.currentThread().interrupt();
-      }
-      throw new RESTException(failure, "Namespace operation failed");
+      throw namespaceFailure(failure);
     }
+  }
+
+  private static String namespacePathSegment(Namespace namespace) {
+    if (namespace.length() != 1) {
+      throw new ValidationException("Expected one namespace level, got '%s'", namespace);
+    }
+    String name = namespace.level(0);
+    if (name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/")) {
+      throw new ValidationException("Namespace '%s' is not a single path segment", name);
+    }
+    return name;
+  }
+
+  private static <T> ResponseEntity<T> requireSuccess(ResponseEntity<T> response) {
     if (response == null || !response.getStatusCode().is2xxSuccessful()) {
       throw new RESTException(
-          "Unexpected response for namespace %s: %s",
-          operation, response == null ? "no response" : response.getStatusCodeValue());
+          "Unexpected namespace response: %s",
+          response == null ? "no response" : response.getStatusCodeValue());
     }
     return response;
+  }
+
+  private static <T> T requireBody(ResponseEntity<T> response) {
+    T body = requireSuccess(response).getBody();
+    if (body == null) {
+      throw new RESTException("Namespace response is missing its body");
+    }
+    return body;
+  }
+
+  private static RuntimeException namespaceFailure(RuntimeException failure) {
+    if (failure instanceof WebClientResponseException.Unauthorized) {
+      return new NotAuthorizedException(failure, "Namespace authentication required");
+    }
+    if (failure instanceof WebClientResponseException.Forbidden) {
+      return new ForbiddenException(failure, "Namespace access denied");
+    }
+    if (failure instanceof RESTException) {
+      return failure;
+    }
+    if (failure.getCause() instanceof InterruptedException) {
+      Thread.currentThread().interrupt();
+    }
+    return new RESTException(failure, "Namespace operation failed");
   }
 
   @Override
@@ -838,14 +815,15 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   // =============================
   // Gated by VIEWS_ENABLED_PROPERTY. loadView/buildView reuse the BaseMetastoreViewCatalog
   // machinery via newViewOps, which is backed by the OpenHouse Views service (ViewApi).
-  // listViews (getAllViewsV1) and dropView (deleteViewV1) call the Views service directly;
-  // renameView is unsupported because the service exposes no rename endpoint.
+  // listViews (getAllViewsV1), dropView (deleteViewV1) and viewExists (getViewV1) call the Views
+  // service directly; renameView is unsupported because the service exposes no rename endpoint.
   //
   // Each operation gates inline on viewsEnabled, choosing the disabled-state signal that makes
   // SparkCatalog fall back to table-only (non-ViewCatalog) behavior:
   //   loadView   -> NoSuchViewException (catches only this, then resolves a table)
   //   buildView  -> NoSuchNamespaceException (normalizes CREATE VIEW to AnalysisException)
   //   listViews  -> empty list; dropView -> false (SHOW/DROP VIEW behave as no-ops)
+  //   viewExists -> false (no view, as loadView reports)
   //   renameView -> UnsupportedOperationException (ALTER VIEW ... RENAME unsupported)
 
   @Override
@@ -874,6 +852,39 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     }
     log.info("Calling loadView with identifier: {}", identifier);
     return super.loadView(identifier);
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Iceberg's default implementation loads the view, which makes this client read the view's
+   * metadata file from storage. Callers that only check existence, such as a query engine's catalog
+   * router, may have no storage access and need none, so this answers from the Views service
+   * response alone. The service reads the metadata file itself, so a view it cannot read fails the
+   * call rather than returning {@code true}.
+   *
+   * <p>A 2xx response means the view exists and a 404 means it does not; any other failure throws
+   * rather than reading as absent. Returns {@code false} without a request when views are disabled
+   * or the identifier is not {@code db.view}.
+   */
+  @Override
+  public boolean viewExists(TableIdentifier identifier) {
+    if (!viewsEnabled || !isValidIdentifier(identifier)) {
+      return false;
+    }
+    log.info("Calling viewExists with identifier: {}", identifier);
+    return viewApi
+        .getViewV1(identifier.namespace().toString(), identifier.name())
+        // The status alone decides; the response body is not inspected.
+        .thenReturn(true)
+        .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.just(false))
+        .onErrorResume(
+            WebClientResponseException.class,
+            e -> Mono.error(new WebClientResponseWithMessageException(e)))
+        .onErrorResume(
+            WebClientRequestException.class,
+            e -> Mono.error(new WebClientRequestWithMessageException(e)))
+        .block();
   }
 
   /**

@@ -14,6 +14,7 @@ import com.linkedin.openhouse.housetables.e2e.HtsDatabaseTestBase;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.NamespaceHtsJdbcRepository;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -162,6 +163,47 @@ class NamespacesControllerTest extends HtsDatabaseTestBase {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.properties").exists())
         .andExpect(jsonPath("$.properties").isEmpty());
+  }
+
+  @Test
+  void directWritesCheckPropertyLimitsWithoutAdvancingRevision() throws Exception {
+    ObjectNode create = objectMapper.createObjectNode().put("namespaceName", "limits");
+    ObjectNode properties = create.putObject("properties");
+    IntStream.rangeClosed(0, 100).forEach(key -> properties.put(String.valueOf(key), "value"));
+    mockMvc
+        .perform(
+            post("/hts/namespaces")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(create)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("A namespace may contain at most 100 properties"));
+    properties.remove("100");
+    JsonNode original =
+        objectMapper.readTree(
+            mockMvc
+                .perform(
+                    post("/hts/namespaces")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(create)))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray());
+    ObjectNode replacement = original.deepCopy();
+    ((ObjectNode) replacement.get("properties")).put("0", "é".repeat(2048) + "a");
+    mockMvc
+        .perform(
+            put("/hts/namespaces/limits")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsBytes(replacement)))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message")
+                .value("Each namespace property value may contain at most 4096 UTF-8 bytes"));
+    mockMvc
+        .perform(get("/hts/namespaces/limits"))
+        .andExpect(status().isOk())
+        .andExpect(content().json(original.toString(), true));
   }
 
   @Test

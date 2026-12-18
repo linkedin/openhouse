@@ -34,7 +34,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The prefix identifies the client catalog; namespaces contain exactly one name. */
+/** Iceberg namespace metadata routes for single-level namespaces. */
 @RestController
 @Validated
 @RequiredArgsConstructor
