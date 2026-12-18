@@ -223,6 +223,16 @@ public class OpenHouseViewEnabledTestSpark3_5 {
     assertFalse(repository.findViewById(viewKey()).isPresent());
   }
 
+  @Test
+  void testViewExistsAgainstService() {
+    spark.sql("CREATE VIEW " + VIEW + " AS SELECT id FROM " + TABLE);
+    assertTrue(views.viewExists(VIEW_ID));
+    // The service answers 404 for a table at the key and for a database with views gated off, so
+    // both read as absent rather than failing the call.
+    assertFalse(views.viewExists(TableIdentifier.of(NAMESPACE, "base_table")));
+    assertFalse(views.viewExists(TableIdentifier.of("views_off_db", "v")));
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"CREATE VIEW", "CREATE OR REPLACE VIEW"})
   void testSqlReplaceMergesUserProperties(String createCommand) {
