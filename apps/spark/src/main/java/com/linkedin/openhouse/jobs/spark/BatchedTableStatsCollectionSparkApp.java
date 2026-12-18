@@ -215,6 +215,7 @@ public class BatchedTableStatsCollectionSparkApp extends BaseSparkApp {
               .tableName(entry.getTableName())
               .operationType(UpdateOperationRequest.OperationTypeEnum.TABLE_STATS_COLLECTION)
               .failureReason(result.failureReason().orElse(null))
+              .failureStackTrace(result.failureStackTrace().orElse(null))
               .metrics(result.metrics().isEmpty() ? null : result.metrics());
       if (!client.get().updateOperation(entry.getOperationId().orElse(null), body).isPresent()) {
         log.error(

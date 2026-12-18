@@ -12,6 +12,7 @@ class TableOperationResultTest {
 
     assertThat(result.isSuccess()).isTrue();
     assertThat(result.failureReason()).isEmpty();
+    assertThat(result.failureStackTrace()).isEmpty();
   }
 
   @Test
@@ -21,6 +22,10 @@ class TableOperationResultTest {
 
     assertThat(result.isSuccess()).isFalse();
     assertThat(result.failureReason()).hasValue("java.lang.OutOfMemoryError: Java heap space");
+    assertThat(result.failureStackTrace()).isPresent();
+    assertThat(result.failureStackTrace().get())
+        .contains("java.lang.OutOfMemoryError: Java heap space")
+        .contains("TableOperationResultTest");
   }
 
   @Test
@@ -38,5 +43,7 @@ class TableOperationResultTest {
 
     assertThat(result.failureReason().orElseThrow().length())
         .isEqualTo(TableOperationResult.MAX_FAILURE_REASON_LENGTH);
+    assertThat(result.failureStackTrace().orElseThrow().length())
+        .isLessThanOrEqualTo(TableOperationResult.MAX_FAILURE_STACK_TRACE_LENGTH);
   }
 }

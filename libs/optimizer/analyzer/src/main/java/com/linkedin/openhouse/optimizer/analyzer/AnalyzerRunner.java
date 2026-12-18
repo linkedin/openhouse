@@ -1,6 +1,8 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
+import com.linkedin.openhouse.optimizer.metrics.OperationEventPublisher;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
@@ -14,8 +16,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -35,7 +39,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class AnalyzerRunner {
 
   /**
@@ -52,6 +55,49 @@ public class AnalyzerRunner {
   private final TableStatsRepository statsRepo;
   private final TableOperationsRepository operationsRepo;
   private final TableOperationsHistoryRepository historyRepo;
+  private final OperationEventPublisher eventPublisher;
+  private final String clusterId;
+
+  @Autowired
+  public AnalyzerRunner(
+      List<OperationAnalyzer> analyzers,
+      TableStatsRepository statsRepo,
+      TableOperationsRepository operationsRepo,
+      TableOperationsHistoryRepository historyRepo,
+      ObjectProvider<OperationEventPublisher> eventPublisherProvider,
+      @Value("${cluster.name:unknown}") String clusterName) {
+    this(
+        analyzers,
+        statsRepo,
+        operationsRepo,
+        historyRepo,
+        eventPublisherProvider.getIfAvailable(() -> OperationEventPublisher.NOOP),
+        clusterName);
+  }
+
+  public AnalyzerRunner(
+      List<OperationAnalyzer> analyzers,
+      TableStatsRepository statsRepo,
+      TableOperationsRepository operationsRepo,
+      TableOperationsHistoryRepository historyRepo) {
+    this(
+        analyzers, statsRepo, operationsRepo, historyRepo, OperationEventPublisher.NOOP, "default");
+  }
+
+  public AnalyzerRunner(
+      List<OperationAnalyzer> analyzers,
+      TableStatsRepository statsRepo,
+      TableOperationsRepository operationsRepo,
+      TableOperationsHistoryRepository historyRepo,
+      OperationEventPublisher eventPublisher,
+      String clusterId) {
+    this.analyzers = analyzers;
+    this.statsRepo = statsRepo;
+    this.operationsRepo = operationsRepo;
+    this.historyRepo = historyRepo;
+    this.eventPublisher = eventPublisher != null ? eventPublisher : OperationEventPublisher.NOOP;
+    this.clusterId = clusterId != null ? clusterId : "default";
+  }
 
   /**
    * Unified, filter-driven entry point. Every dimension of {@link AnalyzeRequest} is an optional
@@ -322,7 +368,8 @@ public class AnalyzerRunner {
     if (op.getNextEligibleAt() != null || !analyzer.isActiveOpTimedOut(op)) {
       return false;
     }
-    Instant nextEligibleAt = analyzer.nextEligibleAt(Instant.now(), false, op.getAttempts());
+    Instant timedOutAt = Instant.now();
+    Instant nextEligibleAt = analyzer.nextEligibleAt(timedOutAt, false, op.getAttempts());
     operationsRepo.save(op.toRow().toBuilder().nextEligibleAt(nextEligibleAt).build());
     log.info(
         "Operation {} for table {}.{} timed out without reporting; backing off retry until {}",
@@ -330,6 +377,20 @@ public class AnalyzerRunner {
         op.getDatabaseName(),
         op.getTableName(),
         nextEligibleAt);
+    eventPublisher.publish(
+        OperationEventDto.builder()
+            .cluster(clusterId)
+            .operationId(op.getId())
+            .tableUuid(op.getTableUuid())
+            .databaseName(op.getDatabaseName())
+            .tableName(op.getTableName())
+            .operationType(op.getOperationType().name())
+            .eventType(OperationEventDto.EventType.TIMED_OUT)
+            .eventTime(timedOutAt)
+            .jobId(op.getJobId())
+            .attempts(op.getAttempts())
+            .failureReason("Operation timed out without callback after stale deadline")
+            .build());
     return true;
   }
 
