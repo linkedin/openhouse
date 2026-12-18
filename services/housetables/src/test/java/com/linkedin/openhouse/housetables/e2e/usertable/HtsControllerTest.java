@@ -793,14 +793,20 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
             .purgeAfterMs(purgeAfterMs)
             .build();
     softDeletedHtsJdbcRepository.save(softDeletedEntry);
+    // An expired soft delete.
     softDeletedHtsJdbcRepository.save(
-        softDeletedEntry.toBuilder().deletedAtMs(deletedAtMs + 1).purgeAfterMs(0L).build());
+        softDeletedEntry.toBuilder().deletedAtMs(1L).purgeAfterMs(2L).build());
     softDeletedHtsJdbcRepository.save(
         softDeletedEntry
             .toBuilder()
             .deletedAtMs(deletedAtMs + 2)
             .purgeAfterMs(purgeAfterMs + 1)
             .build());
+    // A hard-delete copy (purgeAfterMs equal to deletedAtMs). This purge does not clean files, so
+    // it keeps the copy for the purge job.
+    long hardDeleteMs = deletedAtMs + 3;
+    softDeletedHtsJdbcRepository.save(
+        softDeletedEntry.toBuilder().deletedAtMs(hardDeleteMs).purgeAfterMs(hardDeleteMs).build());
 
     // Get the soft deleted table to obtain deletedAtMs
     Map<String, List<String>> queryParams = new HashMap<>();
@@ -815,13 +821,14 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
                 .param("tableId", TEST_TABLE_ID))
         .andExpect(status().isNoContent());
 
-    // Verify it's no longer in soft deleted tables
+    // Verify only the hard-delete copy is left in soft deleted tables
     mvc.perform(
             MockMvcRequestBuilders.get("/hts/tables/querySoftDeleted")
                 .params(params)
                 .accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.pageResults.content", hasSize(0)));
+        .andExpect(jsonPath("$.pageResults.content", hasSize(1)))
+        .andExpect(jsonPath("$.pageResults.content[0].deletedAtMs").value(hardDeleteMs));
   }
 
   @Test

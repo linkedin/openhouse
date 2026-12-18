@@ -131,18 +131,20 @@ public class UserHouseTablesOpenApiContractTest extends HtsDatabaseTestBase {
             .getResponse()
             .getContentAsString();
     JsonObject paths = JsonParser.parseString(document).getAsJsonObject().getAsJsonObject("paths");
-    for (String path : Arrays.asList("/hts/tables", "/v1/hts/tables")) {
-      JsonObject schema =
-          paths
-              .getAsJsonObject(path)
-              .getAsJsonObject("delete")
-              .getAsJsonObject("responses")
-              .getAsJsonObject("204")
-              .getAsJsonObject("headers")
-              .getAsJsonObject(OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER)
-              .getAsJsonObject("schema");
-      assertThat(schema.get("type").getAsString()).as(path).isEqualTo("integer");
-      assertThat(schema.get("format").getAsString()).as(path).isEqualTo("int64");
-    }
+    assertThat(Arrays.asList("/hts/tables", "/v1/hts/tables"))
+        .allSatisfy(
+            path -> {
+              JsonObject schema =
+                  paths
+                      .getAsJsonObject(path)
+                      .getAsJsonObject("delete")
+                      .getAsJsonObject("responses")
+                      .getAsJsonObject("204")
+                      .getAsJsonObject("headers")
+                      .getAsJsonObject(OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER)
+                      .getAsJsonObject("schema");
+              assertThat(schema.get("type").getAsString()).as(path).isEqualTo("integer");
+              assertThat(schema.get("format").getAsString()).as(path).isEqualTo("int64");
+            });
   }
 }

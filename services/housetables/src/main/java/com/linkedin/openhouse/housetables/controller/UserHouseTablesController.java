@@ -506,7 +506,9 @@ public class UserHouseTablesController {
       summary = "Purge Soft Deleted User Tables older than purgeAfterMs",
       description =
           "Permanently deletes existing Soft Deleted User Tables older than purgeAfterMs that match "
-              + "databaseId and tableId. If purgeAfterMs is not provided, it will delete all soft deleted tables for the given table id",
+              + "databaseId and tableId. If purgeAfterMs is not provided, it will delete all soft deleted tables for the given table id. "
+              + "It keeps the copies of hard deletes (purgeAfterMs equal to deletedAtMs), because it does not clean their files. "
+              + "Use DELETE /hts/tables/purge/version for them.",
       tags = {"UserTable"})
   @ApiResponses(
       value = {

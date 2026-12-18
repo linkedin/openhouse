@@ -128,7 +128,7 @@ public interface SoftDeletedUserTableHtsJdbcRepository
 
   /**
    * Delete all soft deleted table rows for a given databaseId and tableId that have a purgeAfterMs
-   * that is before purgeAfterMs
+   * that is before purgeAfterMs. Hard-delete copies (purgeAfterMs <= deletedAtMs) are kept.
    *
    * @param databaseId
    * @param tableId
@@ -139,7 +139,8 @@ public interface SoftDeletedUserTableHtsJdbcRepository
       "DELETE FROM SoftDeletedUserTableRow u"
           + " WHERE lower(u.databaseId) = lower(:databaseId)"
           + " AND lower(u.tableId) = lower(:tableId)"
-          + " AND u.purgeAfterMs < :purgeAfterMs")
+          + " AND u.purgeAfterMs < :purgeAfterMs"
+          + " AND u.purgeAfterMs > u.deletedAtMs")
   @Modifying
   void deleteByDatabaseIdTableIdPurgeAfterMs(String databaseId, String tableId, Long purgeAfterMs);
 
@@ -156,6 +157,22 @@ public interface SoftDeletedUserTableHtsJdbcRepository
           + " AND lower(u.tableId) = lower(:tableId)")
   @Modifying
   void deleteAllByDatabaseIdTableId(String databaseId, String tableId);
+
+  /**
+   * Delete all soft deleted table rows for a given databaseId and tableId, except hard-delete
+   * copies (purgeAfterMs <= deletedAtMs).
+   *
+   * @param databaseId
+   * @param tableId
+   */
+  @Transactional
+  @Query(
+      "DELETE FROM SoftDeletedUserTableRow u"
+          + " WHERE lower(u.databaseId) = lower(:databaseId)"
+          + " AND lower(u.tableId) = lower(:tableId)"
+          + " AND (u.purgeAfterMs IS NULL OR u.purgeAfterMs > u.deletedAtMs)")
+  @Modifying
+  void deleteAllButHardDeleteCopiesByDatabaseIdTableId(String databaseId, String tableId);
 
   /**
    * Check if a soft deleted table row exists uniquely identified by databaseId, tableId, and
