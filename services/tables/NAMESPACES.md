@@ -6,7 +6,9 @@ Namespace properties are stored independently of tables. This stack does not res
 table properties or apply namespace defaults to table operations. Creating or changing namespace
 properties does not rewrite tables, and table operations continue to work without namespace metadata.
 
-The `prefix` is the client catalog name. A namespace contains exactly one name using 1 to 128
+The OpenHouse Java client uses `openhouse` for the route prefix, regardless of its local
+catalog name. The service does not use the prefix to select namespace metadata.
+A namespace contains exactly one name using 1 to 128
 letters, digits, or underscores. Lookup is case-insensitive, while responses retain the spelling
 submitted at creation. Creating `Finance` makes `FINANCE` refer to the same record.
 
