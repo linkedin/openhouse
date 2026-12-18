@@ -4,6 +4,9 @@ import com.linkedin.openhouse.common.metrics.OtelEmitter;
 import com.linkedin.openhouse.jobs.util.AppConstants;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -38,16 +41,16 @@ import scala.collection.JavaConverters;
  *   <li>Accumulates logical I/O ({@code bytesRead}, {@code bytesWritten}, {@code shuffleReadBytes},
  *       {@code shuffleWriteBytes}) only on {@link Success$} tasks so speculative/failed retries do
  *       not double-count table I/O, and excludes {@link TaskKilled} from {@code tasksFailed}.
- *   <li>Emits low-cardinality fleet counters to OTEL/MDM keyed only by {@code (scope, status)} —
- *       never {@code table_name} or {@code table_uuid} — while logging exact per-table numbers for
- *       per-table debugging and TCO pipelines.
+ *   <li>Emits low-cardinality fleet counters to OTEL/MDM keyed only by {@code (operation_type,
+ *       status)} — never {@code table_name} or {@code table_uuid} — while logging exact per-table
+ *       numbers for per-table debugging and TCO pipelines.
  * </ul>
  */
 @Slf4j
 public class PerTableTaskMetricsListener extends SparkListener {
 
   static final String JOB_GROUP_ID_PROP = "spark.jobGroup.id";
-  static final String ATTR_SCOPE = "scope";
+  static final String ATTR_OPERATION_TYPE = "operation_type";
 
   public static final String METRIC_EXEC_RUN_TIME_MS = "optimizer_table_exec_run_time_ms";
   public static final String METRIC_EST_MB_SEC = "optimizer_table_est_mb_sec";
@@ -180,13 +183,14 @@ public class PerTableTaskMetricsListener extends SparkListener {
   }
 
   /**
-   * Emits low-cardinality fleet counters to OTEL/MDM (keyed only by {@code scope} and {@code
-   * status}, never by table) and logs the full per-table breakdown for InLogs/TCO correlation.
+   * Emits low-cardinality fleet counters to OTEL/MDM (keyed only by {@code operation_type} and
+   * {@code status}, never by table) and logs the full per-table breakdown for InLogs/TCO
+   * correlation.
    */
   public static void emit(
       OtelEmitter otelEmitter,
       String metricsScope,
-      String operationScope,
+      String operationType,
       String status,
       String fqtn,
       @Nullable String operationId,
@@ -194,8 +198,8 @@ public class PerTableTaskMetricsListener extends SparkListener {
       TableTaskMetrics metrics) {
     Attributes fleetAttrs =
         Attributes.of(
-            AttributeKey.stringKey(ATTR_SCOPE),
-            operationScope,
+            AttributeKey.stringKey(ATTR_OPERATION_TYPE),
+            operationType,
             AttributeKey.stringKey(AppConstants.STATUS),
             status);
     otelEmitter.time(metricsScope, METRIC_WALL_TIME_MS, metrics.getWallTimeMs(), fleetAttrs);
@@ -217,11 +221,11 @@ public class PerTableTaskMetricsListener extends SparkListener {
           metricsScope, METRIC_SHUFFLE_WRITE_BYTES, metrics.getShuffleWriteBytes(), fleetAttrs);
     }
     log.info(
-        "Table task metrics: scope={} status={} fqtn={} operationId={} tableUuid={} "
+        "Table task metrics: operationType={} status={} fqtn={} operationId={} tableUuid={} "
             + "wallMs={} tasks={} tasksFailed={} execRunMs={} cpuMs={} gcMs={} "
             + "bytesRead={} bytesWritten={} shuffleReadBytes={} shuffleWriteBytes={} "
             + "peakExecMemBytes={} estMbSec={} estGbHr={}",
-        operationScope,
+        operationType,
         status,
         fqtn,
         operationId != null ? operationId : "",
@@ -287,5 +291,39 @@ public class PerTableTaskMetricsListener extends SparkListener {
     long peakExecutionMemoryBytes;
     long estMbSec;
     double estGbHr;
+
+    /**
+     * Converts this per-table run snapshot into append-only {@code run.*} {@link TableMetricRecord}
+     * entries for the optimizer callback (published to Kafka for per-table cost/TCO aggregation,
+     * skipped by state-table upserts).
+     */
+    public List<TableMetricRecord> toObservations() {
+      List<TableMetricRecord> obs = new ArrayList<>(12);
+      obs.add(GenericMetric.of("run.wall_time_ms", (double) wallTimeMs, "ms"));
+      obs.add(GenericMetric.of("run.tasks_total", (double) tasksTotal, "count"));
+      obs.add(GenericMetric.of("run.tasks_failed", (double) tasksFailed, "count"));
+      obs.add(GenericMetric.of("run.executor_run_time_ms", (double) executorRunTimeMs, "ms"));
+      obs.add(GenericMetric.of("run.executor_cpu_time_ms", (double) executorCpuTimeMs, "ms"));
+      obs.add(GenericMetric.of("run.jvm_gc_time_ms", (double) jvmGcTimeMs, "ms"));
+      obs.add(GenericMetric.of("run.est_mb_sec", (double) estMbSec, "mb_sec"));
+      if (bytesRead > 0) {
+        obs.add(GenericMetric.of("run.bytes_read", (double) bytesRead, "bytes"));
+      }
+      if (bytesWritten > 0) {
+        obs.add(GenericMetric.of("run.bytes_written", (double) bytesWritten, "bytes"));
+      }
+      if (shuffleReadBytes > 0) {
+        obs.add(GenericMetric.of("run.shuffle_read_bytes", (double) shuffleReadBytes, "bytes"));
+      }
+      if (shuffleWriteBytes > 0) {
+        obs.add(GenericMetric.of("run.shuffle_write_bytes", (double) shuffleWriteBytes, "bytes"));
+      }
+      if (peakExecutionMemoryBytes > 0) {
+        obs.add(
+            GenericMetric.of(
+                "run.peak_exec_mem_bytes", (double) peakExecutionMemoryBytes, "bytes"));
+      }
+      return Collections.unmodifiableList(obs);
+    }
   }
 }
