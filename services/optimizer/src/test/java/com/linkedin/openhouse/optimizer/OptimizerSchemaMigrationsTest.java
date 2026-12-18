@@ -56,6 +56,7 @@ class OptimizerSchemaMigrationsTest {
 
   private static final String[] OPTIMIZER_TABLES = {
     "optimizer_schema_history",
+    "table_metrics",
     "table_operations",
     "table_operations_history",
     "table_stats",
@@ -180,14 +181,30 @@ class OptimizerSchemaMigrationsTest {
 
   /**
    * Every line of every table's SHOW CREATE TABLE, prefixed with the table's name. The test ignores
-   * column order. MySQL ends every line but the last with a comma, so the commas are dropped.
+   * column order (and composite PRIMARY KEY column order, which Hibernate sorts alphabetically
+   * while Flyway chooses the clustered-index order). MySQL ends every line but the last with a
+   * comma, so the commas are dropped.
    */
   private static List<String> definitionLines(Map<String, List<String>> tables) {
     List<String> lines = new ArrayList<>();
     tables.forEach(
         (table, definition) ->
-            definition.forEach(line -> lines.add(table + ": " + line.trim().replaceAll(",$", ""))));
+            definition.forEach(
+                line ->
+                    lines.add(
+                        table
+                            + ": "
+                            + normalizePrimaryKeyOrder(line.trim().replaceAll(",$", "")))));
     return lines;
+  }
+
+  private static String normalizePrimaryKeyOrder(String line) {
+    if (!line.startsWith("PRIMARY KEY (") || !line.endsWith(")")) {
+      return line;
+    }
+    String[] cols = line.substring("PRIMARY KEY (".length(), line.length() - 1).split(",\\s*");
+    Arrays.sort(cols);
+    return "PRIMARY KEY (" + String.join(",", cols) + ")";
   }
 
   private static List<List<String>> rows(String database, String table) throws SQLException {
