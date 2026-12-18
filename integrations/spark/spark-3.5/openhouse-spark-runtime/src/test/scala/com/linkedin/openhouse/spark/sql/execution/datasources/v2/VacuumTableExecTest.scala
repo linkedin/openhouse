@@ -4,7 +4,7 @@ import java.util.Collections
 
 import scala.collection.JavaConverters._
 
-import org.junit.jupiter.api.Assertions.{assertEquals, assertThrows}
+import org.junit.jupiter.api.Assertions.{assertEquals, assertThrows, assertTrue}
 import org.junit.jupiter.api.Test
 
 import com.linkedin.openhouse.spark.sql.execution.datasources.v2.VacuumTableExec._
@@ -59,8 +59,27 @@ class VacuumTableExecTest {
   }
 
   @Test
-  def parseHistoryRetentionFallsBackOnMalformedJson(): Unit = {
-    assertEquals(HistoryRetention(3, "DAY", 0), parseHistoryRetention("not json"))
+  def parseHistoryRetentionRejectsMalformedJson(): Unit = {
+    val error = assertThrows(
+      classOf[IllegalArgumentException],
+      () => parseHistoryRetention("not json"))
+    assertTrue(error.getMessage.contains("policies JSON"))
+  }
+
+  @Test
+  def parseHistoryRetentionRejectsInvalidConfiguredValues(): Unit = {
+    assertThrows(
+      classOf[IllegalArgumentException],
+      () => parseHistoryRetention("""{"history":{"maxAge":"3","granularity":"DAY"}}"""))
+    assertThrows(
+      classOf[IllegalArgumentException],
+      () => parseHistoryRetention("""{"history":{"maxAge":3}}"""))
+    assertThrows(
+      classOf[IllegalArgumentException],
+      () => parseHistoryRetention("""{"history":{"maxAge":3,"granularity":"WEEK"}}"""))
+    assertThrows(
+      classOf[IllegalArgumentException],
+      () => parseHistoryRetention("""{"history":{"versions":-1}}"""))
   }
 
   @Test
@@ -69,6 +88,6 @@ class VacuumTableExecTest {
     assertEquals(java.time.temporal.ChronoUnit.DAYS, granularityToChrono("day"))
     assertEquals(java.time.temporal.ChronoUnit.MONTHS, granularityToChrono("MONTH"))
     assertEquals(java.time.temporal.ChronoUnit.YEARS, granularityToChrono("YEAR"))
-    assertEquals(java.time.temporal.ChronoUnit.DAYS, granularityToChrono("unknown"))
+    assertThrows(classOf[IllegalArgumentException], () => granularityToChrono("unknown"))
   }
 }

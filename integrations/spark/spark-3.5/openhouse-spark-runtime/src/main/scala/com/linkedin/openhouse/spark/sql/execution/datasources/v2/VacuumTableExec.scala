@@ -3,9 +3,12 @@ package com.linkedin.openhouse.spark.sql.execution.datasources.v2
 import java.time.{Instant, ZoneId}
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 import scala.collection.JavaConverters._
 
+import com.fasterxml.jackson.core.JsonProcessingException
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.iceberg.spark.source.SparkTable
 import org.apache.spark.sql.SparkSession
@@ -74,6 +77,12 @@ case class VacuumTableExec(
           s", older_than => TIMESTAMP '${formatter.format(instant)}'"
         }
 
+        val history = retainHours match {
+          case Some(_) => None
+          case None =>
+            Some(VacuumTableExec.parseHistoryRetention(props.get(VacuumTableExec.POLICIES_PROP)))
+        }
+
         if (removeOrphanFiles) {
           // Runs BEFORE expiration. Snapshot expiration commits table metadata, so it cannot run on
           // a table that is out of quota; orphan-file deletion only removes unreferenced files from
@@ -101,16 +110,16 @@ case class VacuumTableExec(
         retainHours match {
           case Some(hours) => expireSnapshots(olderThanClause(now.minus(hours.toLong, ChronoUnit.HOURS)))
           case None =>
-            val history = VacuumTableExec.parseHistoryRetention(props.get(VacuumTableExec.POLICIES_PROP))
-            val ageMillis = VacuumTableExec.granularityToChrono(history.granularity)
-              .getDuration.multipliedBy(history.maxAge.toLong).toMillis
+            val retention = history.get
+            val ageMillis = VacuumTableExec.granularityToChrono(retention.granularity)
+              .getDuration.multipliedBy(retention.maxAge.toLong).toMillis
             expireSnapshots(olderThanClause(now.minusMillis(ageMillis)))
 
-            if (history.versions > 0) {
+            if (retention.versions > 0) {
               val table = iceberg.table()
               table.refresh()
-              if (table.snapshots().asScala.size > history.versions) {
-                expireSnapshots(olderThanClause(Instant.now()) + s", retain_last => ${history.versions}")
+              if (table.snapshots().asScala.size > retention.versions) {
+                expireSnapshots(olderThanClause(Instant.now()) + s", retain_last => ${retention.versions}")
               }
             }
         }
@@ -170,42 +179,86 @@ object VacuumTableExec {
 
   /**
    * Parse the history block of the OpenHouse `policies` JSON into the snapshot-retention values.
-   * Absent property, absent history block, or unparseable JSON all fall back to the OpenHouse
-   * defaults (maxAge=3, granularity=DAY, versions=0). Exposed for testing.
+   * An absent property or history block falls back to the OpenHouse defaults (maxAge=3,
+   * granularity=DAY, versions=0). Invalid configured values fail before VACUUM performs either
+   * maintenance operation. Exposed for testing.
    */
   def parseHistoryRetention(policiesJson: String): HistoryRetention = {
     val default = HistoryRetention(
       DEFAULT_HISTORY_MAX_AGE, DEFAULT_HISTORY_GRANULARITY, DEFAULT_HISTORY_VERSIONS)
     if (policiesJson == null || policiesJson.trim.isEmpty) return default
-    try {
-      val history = mapper.readTree(policiesJson).path("history")
-      if (history.isMissingNode || history.isNull) return default
-      // Like the scheduled expiration job, a maxAge of 0 means unset and falls back to the default
-      // age and granularity.
-      val maxAge = if (history.hasNonNull("maxAge")) history.get("maxAge").asInt(0) else 0
-      val ageSet = maxAge > 0
-      HistoryRetention(
-        maxAge = if (ageSet) maxAge else DEFAULT_HISTORY_MAX_AGE,
-        granularity = if (ageSet && history.hasNonNull("granularity")) {
-          history.get("granularity").asText(DEFAULT_HISTORY_GRANULARITY)
-        } else DEFAULT_HISTORY_GRANULARITY,
-        versions = if (history.hasNonNull("versions")) history.get("versions").asInt(DEFAULT_HISTORY_VERSIONS)
-          else DEFAULT_HISTORY_VERSIONS)
+
+    val root = try {
+      mapper.readTree(policiesJson)
     } catch {
-      case _: Exception => default
+      case e: JsonProcessingException =>
+        throw new IllegalArgumentException("Invalid OpenHouse policies JSON for VACUUM.", e)
     }
+
+    if (root == null || root.isNull) {
+      throw new IllegalArgumentException("Invalid OpenHouse policies JSON for VACUUM.")
+    }
+    if (!root.isObject) {
+      throw new IllegalArgumentException("OpenHouse policies must be a JSON object.")
+    }
+
+    val history = root.path("history")
+    if (history.isMissingNode || history.isNull) return default
+    if (!history.isObject) {
+      throw new IllegalArgumentException("OpenHouse history policy must be a JSON object.")
+    }
+
+    val maxAge = nonNegativeInt(history, "maxAge", 0)
+    val versions = nonNegativeInt(history, "versions", DEFAULT_HISTORY_VERSIONS)
+    val ageSet = maxAge > 0
+    val granularity =
+      if (ageSet) {
+        requiredText(history, "granularity")
+      } else {
+        DEFAULT_HISTORY_GRANULARITY
+      }
+
+    granularityToChrono(granularity)
+    HistoryRetention(
+      maxAge = if (ageSet) maxAge else DEFAULT_HISTORY_MAX_AGE,
+      granularity = granularity,
+      versions = versions)
+  }
+
+  private def nonNegativeInt(node: JsonNode, field: String, default: Int): Int = {
+    val value = node.get(field)
+    if (value == null || value.isNull) return default
+    if (!value.isIntegralNumber || !value.canConvertToInt || value.intValue() < 0) {
+      throw new IllegalArgumentException(
+        s"OpenHouse history policy '$field' must be a non-negative integer.")
+    }
+    value.intValue()
+  }
+
+  private def requiredText(node: JsonNode, field: String): String = {
+    val value = node.get(field)
+    if (value == null || !value.isTextual || value.asText().trim.isEmpty) {
+      throw new IllegalArgumentException(
+        s"OpenHouse history policy '$field' must be set when maxAge is positive.")
+    }
+    value.asText()
   }
 
   /**
    * Convert an OpenHouse history-policy granularity to the ChronoUnit used to compute the age cutoff,
-   * matching the OpenHouse expiration job. Unknown values fall back to DAYS. Exposed for testing.
+   * matching the OpenHouse expiration job. Invalid configured values fail instead of silently
+   * changing the retention policy. Exposed for testing.
    */
-  def granularityToChrono(granularity: String): ChronoUnit =
-    granularity.toUpperCase match {
+  def granularityToChrono(granularity: String): ChronoUnit = {
+    val normalized = Option(granularity).map(_.toUpperCase(Locale.ROOT)).getOrElse("")
+    normalized match {
       case "HOUR" => ChronoUnit.HOURS
       case "DAY" => ChronoUnit.DAYS
       case "MONTH" => ChronoUnit.MONTHS
       case "YEAR" => ChronoUnit.YEARS
-      case _ => ChronoUnit.DAYS
+      case other =>
+        throw new IllegalArgumentException(
+          s"Unsupported OpenHouse history policy granularity '$other'.")
     }
+  }
 }

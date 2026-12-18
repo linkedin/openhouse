@@ -1,6 +1,6 @@
 # VACUUM
 
-**Status: Alpha.** `VACUUM` is opt-in per table. Please See [Enabling VACUUM](#enabling-vacuum)).
+**Status: Alpha.** `VACUUM` is opt-in per table. See [Enabling VACUUM](#enabling-vacuum).
 
 `VACUUM` is an OpenHouse Spark SQL extension that reclaims storage for an OpenHouse
 Iceberg table by removing files that are no longer needed. It is thin, ergonomic sugar
@@ -12,15 +12,15 @@ over the underlying Iceberg maintenance stored procedures.
 VACUUM <table> [REMOVE ORPHAN FILES] [RETAIN <n> HOURS]
 ```
 
-- `<table>` — an OpenHouse table identifier (e.g. `openhouse.db.table`).
-- `REMOVE ORPHAN FILES` — *(optional)* also delete orphaned files (see below). Off by default.
-- `RETAIN <n> HOURS` — *(optional)* retention window in whole hours. When omitted, the
+- `<table>`: an OpenHouse table identifier (for example, `openhouse.db.table`).
+- `REMOVE ORPHAN FILES`: *(optional)* also delete orphaned files. Off by default.
+- `RETAIN <n> HOURS`: *(optional)* retention window in whole hours. When omitted, the
   table's configured retention applies (see Behavior).
 
 ## Behavior
 
-Running `VACUUM` reclaims files beyond the retention window that are no longer referenced
-by the current version of the table.
+Running `VACUUM` reclaims files beyond the retention window that are no longer needed by
+the table's retained metadata.
 
 1. **Orphan-file deletion** (`REMOVE ORPHAN FILES`, opt-in). Orphan files are files under the table's location that are not referenced by any table metadata typically left behind by failed or aborted writes. This step only deletes files from storage; it does not commit table metadata, so it succeeds even when the table is out of write quota. 
 
@@ -79,7 +79,10 @@ VACUUM openhouse.db.table REMOVE ORPHAN FILES RETAIN 168 HOURS;
   location to find unreferenced files. On tables with very large file counts this can be
   slow and memory-intensive, and may require a larger Spark driver to avoid running out of
   memory.
-- **Low Retention causes in-flight operations to fail** A query sees the same snapshot of the table they start with, and expiring a snapshot that is in-use will cause transactions to fail. Deleting orphans of in-flight transactions can cause failure.  24 hours is the suggested minimum but can be lowered to mitigate emergency scenarios. 
+- **Low retention can make in-flight operations fail.** A query reads the snapshot it
+  started with. Expiring that snapshot or deleting files from an in-flight transaction can
+  make the operation fail. The suggested minimum is 24 hours, but emergency cleanup may use
+  a shorter window.
 - **Snapshot expiration requires write quota**; orphan-file deletion does not. This is why
-  orphan-file deletion runs first — on a table that is out of quota, orphan cleanup still
+  orphan-file deletion runs first: on a table that is out of quota, orphan cleanup still
   proceeds even though expiration cannot commit.

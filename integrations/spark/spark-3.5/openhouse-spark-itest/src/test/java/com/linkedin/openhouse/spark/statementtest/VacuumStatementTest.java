@@ -2,8 +2,13 @@ package com.linkedin.openhouse.spark.statementtest;
 
 import com.linkedin.openhouse.spark.sql.catalyst.parser.extensions.OpenhouseParseException;
 import java.nio.file.Files;
+import java.util.concurrent.TimeUnit;
 import lombok.SneakyThrows;
+import org.apache.hadoop.fs.FSDataOutputStream;
+import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
+import org.apache.iceberg.Table;
+import org.apache.iceberg.spark.Spark3Util;
 import org.apache.spark.sql.SparkSession;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -73,9 +78,33 @@ public class VacuumStatementTest {
   @Test
   public void testVacuumRemoveOrphanFilesPreservesLiveData() {
     // A 24-hour window is safely above Iceberg's orphan-file removal floor and must not delete any
-    // file the table references, so all rows survive.
+    // file the table references, so all rows remain.
     spark.sql("VACUUM openhouse.db.table REMOVE ORPHAN FILES RETAIN 24 HOURS").collect();
     Assertions.assertEquals(3, rowCount("openhouse.db.table"));
+  }
+
+  @Test
+  public void testVacuumRemoveOrphanFilesUsesThreeDayDefault() {
+    Path expiredOrphan = createOrphanFile("expired-orphan", 4);
+    Path retainedOrphan = createOrphanFile("retained-orphan", 2);
+
+    spark.sql("VACUUM openhouse.db.table REMOVE ORPHAN FILES").collect();
+
+    Assertions.assertFalse(exists(expiredOrphan));
+    Assertions.assertTrue(exists(retainedOrphan));
+    Assertions.assertEquals(3, rowCount("openhouse.db.table"));
+  }
+
+  @Test
+  public void testVacuumRejectsMalformedPolicyBeforeDeletingOrphans() {
+    Path orphan = createOrphanFile("orphan-before-invalid-policy", 4);
+    spark.sql("ALTER TABLE openhouse.db.table SET TBLPROPERTIES ('policies' = 'not json')").show();
+
+    Assertions.assertThrows(
+        IllegalArgumentException.class,
+        () -> spark.sql("VACUUM openhouse.db.table REMOVE ORPHAN FILES").collect());
+
+    Assertions.assertTrue(exists(orphan));
   }
 
   @Test
@@ -92,6 +121,7 @@ public class VacuumStatementTest {
 
   @Test
   public void testVacuumHcrEnabledThrows() {
+    Path orphan = createOrphanFile("hcr-orphan", 4);
     spark
         .sql(
             "ALTER TABLE openhouse.db.table SET TBLPROPERTIES ('retention.backup.enabled' = 'true')")
@@ -99,8 +129,9 @@ public class VacuumStatementTest {
 
     Assertions.assertThrows(
         UnsupportedOperationException.class,
-        () -> spark.sql("VACUUM openhouse.db.table RETAIN 0 HOURS").collect());
+        () -> spark.sql("VACUUM openhouse.db.table REMOVE ORPHAN FILES RETAIN 0 HOURS").collect());
     Assertions.assertEquals(3, snapshotCount("openhouse.db.table"));
+    Assertions.assertTrue(exists(orphan));
   }
 
   @Test
@@ -127,6 +158,23 @@ public class VacuumStatementTest {
                     + "'{\"history\":{\"maxAge\":%d,\"granularity\":\"DAY\",\"versions\":%d}}')",
                 maxAgeDays, versions))
         .show();
+  }
+
+  @SneakyThrows
+  private Path createOrphanFile(String name, int daysOld) {
+    Table table = Spark3Util.loadIcebergTable(spark, "openhouse.db.table");
+    Path orphan = new Path(table.location(), "data/" + name);
+    FileSystem fileSystem = orphan.getFileSystem(spark.sparkContext().hadoopConfiguration());
+    try (FSDataOutputStream output = fileSystem.create(orphan, true)) {
+      output.writeUTF("orphan");
+    }
+    fileSystem.setTimes(orphan, System.currentTimeMillis() - TimeUnit.DAYS.toMillis(daysOld), -1);
+    return orphan;
+  }
+
+  @SneakyThrows
+  private boolean exists(Path path) {
+    return path.getFileSystem(spark.sparkContext().hadoopConfiguration()).exists(path);
   }
 
   @SneakyThrows
