@@ -238,12 +238,11 @@ public class AnalyzerRunner {
       List<TableDto> tables) {
 
     // Load the operation and history maps for the entire table batch. Aligned page-by-page
-    // pagination on
-    // these maps would leave keys in one map's page mismatched with the others' — a table whose
-    // op/history happens to fall in a different page would be misread as "no current op / no
-    // history" and trigger duplicate scheduling. Correctness requires the maps to be complete
-    // relative to the tables being processed; the working set is bounded by tables-in-db, not by
-    // any per-cycle cap.
+    // pagination on these maps would leave keys in one map's page mismatched with the others' — a
+    // table whose op/history happens to fall in a different page would be misread as "no current
+    // op / no history" and trigger duplicate scheduling. Correctness requires the maps to be
+    // complete relative to the tables being processed; the working set is bounded by tables-in-db,
+    // not by any per-cycle cap.
     Map<String, TableOperationDto> currentOps =
         operationsRepo
             .find(

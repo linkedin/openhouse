@@ -523,10 +523,21 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
           "Expected an ordinary table identifier with a one-level database namespace: %s", tableId);
     }
     Map<String, String> properties = loadTable(tableId).properties();
-    return Optional.ofNullable(
+    Map<String, String> defaults =
         properties.containsKey(key)
-            ? properties.get(key)
-            : namespaceDefaults(tableId.namespace()).get(key));
+            ? Collections.emptyMap()
+            : namespaceDefaults(tableId.namespace());
+    return effectiveTableProperty(properties, defaults, key);
+  }
+
+  /**
+   * Returns the table value for {@code key}, otherwise the database default, or empty when neither
+   * map defines it. An empty table value is a value and does not fall back. Performs no I/O.
+   */
+  public static Optional<String> effectiveTableProperty(
+      Map<String, String> tableProperties, Map<String, String> databaseProperties, String key) {
+    return Optional.ofNullable(
+        tableProperties.containsKey(key) ? tableProperties.get(key) : databaseProperties.get(key));
   }
 
   private Map<String, String> namespaceDefaults(Namespace namespace) {

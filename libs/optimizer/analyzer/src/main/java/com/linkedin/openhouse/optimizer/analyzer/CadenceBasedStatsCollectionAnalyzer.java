@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
+import com.linkedin.openhouse.javaclient.OpenHouseCatalog;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
@@ -94,7 +95,10 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
 
   @Override
   public boolean isEnabled(TableDto table) {
-    return table.effectiveProperty(STATS_ENABLED_PROPERTY).map(Boolean::parseBoolean).orElse(false);
+    return OpenHouseCatalog.effectiveTableProperty(
+            table.getTableProperties(), table.getDatabaseProperties(), STATS_ENABLED_PROPERTY)
+        .map(Boolean::parseBoolean)
+        .orElse(false);
   }
 
   @Override

@@ -13,6 +13,14 @@ does not set that key. An empty string is a value: remove the table key to inher
 Optional<String> value = catalog.getEffectiveTableProperty(tableId, key);
 ```
 
+Callers that already hold both property maps, such as the optimizer, apply the same rule
+without I/O:
+
+```java
+Optional<String> value =
+    OpenHouseCatalog.effectiveTableProperty(tableProperties, databaseProperties, key);
+```
+
 This method accepts ordinary table identifiers such as `sales.orders`. It rejects identifiers
 without a one-level database namespace, including `sales.orders.snapshots`, with a
 `ValidationException` before loading table or namespace metadata.

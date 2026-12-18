@@ -5,7 +5,6 @@ import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Map;
-import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -59,11 +58,6 @@ public class TableDto {
 
   /** When the current snapshot was last written. Stamped server-side on every upsert. */
   private Instant updatedAt;
-
-  public Optional<String> effectiveProperty(String key) {
-    return Optional.ofNullable(tableProperties.get(key))
-        .or(() -> Optional.ofNullable(databaseProperties.get(key)));
-  }
 
   /**
    * Whether this is a primary table (as opposed to a replica). Derived from the canonical {@code
