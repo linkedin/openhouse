@@ -21,6 +21,7 @@ import com.linkedin.openhouse.housetables.model.UserTableRow;
 import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
+import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -31,6 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.util.Pair;
@@ -297,9 +299,8 @@ public class UserTablesServiceImpl implements UserTablesService {
   @Override
   @Transactional
   public UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAt) {
-    // TODO: this occupancy check is a read-then-write, so a row created at the key between it and
-    // the save below slips past it. The DataIntegrityViolationException catch further down is the
-    // backstop rather than the guard; a conditional insert would make the check atomic.
+    // Fails fast when the key is already occupied; the insert below guards against a row created
+    // after this read.
     Optional<UserTableDto> existingUserTable =
         htsJdbcRepository
             .findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
@@ -320,12 +321,31 @@ public class UserTablesServiceImpl implements UserTablesService {
             .orElseThrow(
                 () -> new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAt));
 
+    // An expired version may already be partly purged, so it is never brought back.
+    Long purgeAfterMs = existingSoftDeletedTable.getPurgeAfterMs();
+    if (purgeAfterMs != null && purgeAfterMs <= System.currentTimeMillis()) {
+      throw new NoSuchSoftDeletedUserTableException(
+          databaseId,
+          tableId,
+          deletedAt,
+          String.format(
+              "Soft deleted user table %s.%s with deletedAtMs %d expired at purgeAfterMs %d and"
+                  + " cannot be restored",
+              databaseId, tableId, deletedAt, purgeAfterMs),
+          null);
+    }
+
+    // Claims the version before the insert: a concurrent restore or purge of it deletes 0 rows.
+    if (softDeletedHtsJdbcRepository.deleteByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedAt)
+        == 0) {
+      throw new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAt);
+    }
     try {
-      softDeletedHtsJdbcRepository.deleteById(softDeletedTableKey);
       return userTablesMapper.toUserTableDto(
-          htsJdbcRepository.save(userTablesMapper.toUserTableRow(existingSoftDeletedTable)));
-    } catch (DataIntegrityViolationException e) {
-      throw new AlreadyExistsException("Table", existingSoftDeletedTable.getTableId());
+          htsJdbcRepository.insertTable(userTablesMapper.toUserTableRow(existingSoftDeletedTable)));
+    } catch (DuplicateKeyException e) {
+      throw new AlreadyExistsException("Table", existingSoftDeletedTable.getTableId(), e);
     }
   }
 
@@ -347,6 +367,28 @@ public class UserTablesServiceImpl implements UserTablesService {
       softDeletedHtsJdbcRepository.deleteByDatabaseIdTableIdPurgeAfterMs(
           databaseId, tableId, purgeAfterMs);
     }
+  }
+
+  /**
+   * Deletes one expired version. Purge and restore must each delete the same archived row to
+   * succeed, so only one can claim it.
+   */
+  @Override
+  public PurgeResult purgeSoftDeletedUserTable(
+      String databaseId, String tableId, long deletedAtMs) {
+    if (softDeletedHtsJdbcRepository.deleteExpiredByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedAtMs, System.currentTimeMillis())
+        == 1) {
+      return PurgeResult.DELETED;
+    }
+    boolean exists =
+        softDeletedHtsJdbcRepository.existsById(
+            SoftDeletedUserTableRowPrimaryKey.builder()
+                .databaseId(databaseId)
+                .tableId(tableId)
+                .deletedAtMs(deletedAtMs)
+                .build());
+    return exists ? PurgeResult.NOT_EXPIRED : PurgeResult.NOT_FOUND;
   }
 
   @Override

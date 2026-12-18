@@ -9,6 +9,7 @@ import com.linkedin.openhouse.housetables.model.SoftDeletedUserTableRow;
 import com.linkedin.openhouse.housetables.model.SoftDeletedUserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTableHtsJdbcRepository;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -124,6 +125,47 @@ public class SoftDeletedHtsRepositoryTest extends HtsDatabaseTestBase {
         softDeletedUserTableHtsJdbcRepository
             .findAllByFilters(TEST_TUPLE_1_1.getDatabaseId(), null, null, Pageable.ofSize(10))
             .getTotalElements());
+  }
+
+  /**
+   * The conditional purge deletes only the row that matches every key part, and a version whose
+   * purgeAfterMs equals now has expired. Each sibling is expired and differs in one key part.
+   */
+  @Test
+  public void testDeleteExpiredMatchesTheWholeKeyAndIncludesTheExpiryInstant() {
+    String databaseId = TEST_TUPLE_1_1.getDatabaseId();
+    String tableId = TEST_TUPLE_1_1.getTableId();
+    long purgeAfterMs = softDeletedUserTableRowTestTuple1_1.getPurgeAfterMs();
+    SoftDeletedUserTableRow target = softDeletedUserTableRowTestTuple1_1;
+    List<SoftDeletedUserTableRow> siblings =
+        List.of(
+            target.toBuilder().databaseId(databaseId + "_2").build(),
+            target.toBuilder().tableId(tableId + "_2").build(),
+            target.toBuilder().deletedAtMs(deletedTimestamp + 1).build());
+    softDeletedUserTableHtsJdbcRepository.save(target);
+    siblings.forEach(softDeletedUserTableHtsJdbcRepository::save);
+
+    Assertions.assertEquals(
+        0,
+        softDeletedUserTableHtsJdbcRepository.deleteExpiredByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedTimestamp, purgeAfterMs - 1));
+    Assertions.assertEquals(
+        1,
+        softDeletedUserTableHtsJdbcRepository.deleteExpiredByDatabaseIdTableIdDeletedAt(
+            databaseId.toUpperCase(), tableId.toUpperCase(), deletedTimestamp, purgeAfterMs));
+
+    assertThat(softDeletedUserTableHtsJdbcRepository.existsById(primaryKeyOf(target))).isFalse();
+    for (SoftDeletedUserTableRow sibling : siblings) {
+      assertThat(softDeletedUserTableHtsJdbcRepository.existsById(primaryKeyOf(sibling))).isTrue();
+    }
+  }
+
+  private static SoftDeletedUserTableRowPrimaryKey primaryKeyOf(SoftDeletedUserTableRow row) {
+    return SoftDeletedUserTableRowPrimaryKey.builder()
+        .databaseId(row.getDatabaseId())
+        .tableId(row.getTableId())
+        .deletedAtMs(row.getDeletedAtMs())
+        .build();
   }
 
   @Test

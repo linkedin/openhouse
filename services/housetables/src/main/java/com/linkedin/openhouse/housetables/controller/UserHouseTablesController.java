@@ -43,6 +43,7 @@ public class UserHouseTablesController {
   private static final String HTS_TABLES_RENAME_ENDPOINT = "/hts/tables/rename";
   private static final String HTS_TABLES_RESTORE_ENDPOINT = "/hts/tables/restore";
   private static final String HTS_TABLES_PURGE_ENDPOINT = "/hts/tables/purge";
+  private static final String HTS_TABLES_PURGE_VERSION_ENDPOINT = "/hts/tables/purge/version";
   private static final String HTS_ENTITIES_GENERAL_ENDPOINT = "/hts/entities";
   private static final String HTS_VIEWS_GENERAL_ENDPOINT = "/hts/views";
   private static final String HTS_VIEWS_QUERY_ENDPOINT_V1 = "/v1/hts/views/query";
@@ -448,6 +449,40 @@ public class UserHouseTablesController {
       @RequestParam(value = "purgeAfterMs", required = false) Long purgeAfterMs) {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse = softDeletedTablesHtsApiHandler.deleteEntities(databaseId, tableId, purgeAfterMs);
+    return new ResponseEntity<>(
+        apiResponse.getResponseBody(), apiResponse.getHttpHeaders(), apiResponse.getHttpStatus());
+  }
+
+  @Operation(
+      summary = "Purge one expired Soft Deleted User Table version",
+      description =
+          "Permanently deletes the Soft Deleted User Table version identified by databaseId, tableId, and "
+              + "deletedAtMs, only if the version has expired (purgeAfterMs <= now). A version that has not "
+              + "expired is kept because it can still be restored.",
+      tags = {"UserTable"})
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "204", description = "User Table PURGE VERSION: NO_CONTENT"),
+        @ApiResponse(responseCode = "400", description = "User Table PURGE VERSION: BAD_REQUEST"),
+        @ApiResponse(
+            responseCode = "404",
+            description = "User Table PURGE VERSION: the version does not exist"),
+        @ApiResponse(
+            responseCode = "422",
+            description = "User Table PURGE VERSION: the version has not expired")
+      })
+  @DeleteMapping(value = HTS_TABLES_PURGE_VERSION_ENDPOINT)
+  public ResponseEntity<Void> purgeSoftDeletedUserTableVersion(
+      @RequestParam(value = "databaseId") String databaseId,
+      @RequestParam(value = "tableId") String tableId,
+      @RequestParam(value = "deletedAtMs") long deletedAtMs) {
+    com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
+        softDeletedTablesHtsApiHandler.deleteEntity(
+            SoftDeletedUserTableKey.builder()
+                .databaseId(databaseId)
+                .tableId(tableId)
+                .deletedAtMs(deletedAtMs)
+                .build());
     return new ResponseEntity<>(
         apiResponse.getResponseBody(), apiResponse.getHttpHeaders(), apiResponse.getHttpStatus());
   }
