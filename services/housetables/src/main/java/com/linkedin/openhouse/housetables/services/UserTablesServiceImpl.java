@@ -21,6 +21,7 @@ import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTablesPage;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
@@ -31,6 +32,7 @@ import java.util.stream.StreamSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Page;
@@ -53,6 +55,13 @@ public class UserTablesServiceImpl implements UserTablesService {
   @Autowired SoftDeletedUserTableHtsJdbcRepository softDeletedHtsJdbcRepository;
 
   @Autowired SoftDeletedUserTablesMapper softDeletedUserTablesMapper;
+
+  /**
+   * The expired list never uses a cutoff later than the HTS clock minus this margin. It must be
+   * larger than the clock difference between HTS hosts. Default 1 hour.
+   */
+  @Value("${housetables.soft-delete.expired-list-safety-margin-ms:3600000}")
+  long expiredListSafetyMarginMs;
 
   private static final MetricsReporter METRICS_REPORTER =
       MetricsReporter.of(MetricsConstant.HOUSETABLES_SERVICE);
@@ -359,21 +368,46 @@ public class UserTablesServiceImpl implements UserTablesService {
   }
 
   @Override
-  public List<UserTableDto> getExpiredSoftDeletedTables(
+  public ExpiredTablesPage getExpiredSoftDeletedTables(
       long expiredAsOfMs, int size, Optional<ExpiredTableCursor> cursor) {
+    // The clock bound applies to every page, so a cursor cannot move the cutoff past it.
+    long cutoff = Math.min(expiredAsOfMs, System.currentTimeMillis() - expiredListSafetyMarginMs);
+    if (cursor.isPresent()) {
+      cutoff = Math.min(cutoff, cursor.get().getExpiredAsOfMs());
+    }
+    // One row more than the page shows if a next page exists.
     Pageable pageable =
-        PageRequest.of(0, size, Sort.by("purgeAfterMs", "databaseId", "tableId", "deletedAtMs"));
-    return softDeletedHtsJdbcRepository
-        .findExpiredAfter(
-            expiredAsOfMs,
+        PageRequest.of(
+            0, size + 1, Sort.by("purgeAfterMs", "databaseId", "tableId", "deletedAtMs"));
+    List<SoftDeletedUserTableRow> rows =
+        softDeletedHtsJdbcRepository.findExpiredAfter(
+            cutoff,
             cursor.map(ExpiredTableCursor::getPurgeAfterMs).orElse(null),
             cursor.map(ExpiredTableCursor::getDatabaseId).orElse(null),
             cursor.map(ExpiredTableCursor::getTableId).orElse(null),
             cursor.map(ExpiredTableCursor::getDeletedAtMs).orElse(null),
-            pageable)
-        .stream()
-        .map(softDeletedUserTablesMapper::toUserTableDto)
-        .collect(Collectors.toList());
+            pageable);
+    Optional<ExpiredTableCursor> next = Optional.empty();
+    if (rows.size() > size) {
+      rows = rows.subList(0, size);
+      SoftDeletedUserTableRow last = rows.get(size - 1);
+      next =
+          Optional.of(
+              ExpiredTableCursor.builder()
+                  .expiredAsOfMs(cutoff)
+                  .purgeAfterMs(last.getPurgeAfterMs())
+                  .databaseId(last.getDatabaseId())
+                  .tableId(last.getTableId())
+                  .deletedAtMs(last.getDeletedAtMs())
+                  .build());
+    }
+    return ExpiredTablesPage.builder()
+        .results(
+            rows.stream()
+                .map(softDeletedUserTablesMapper::toUserTableDto)
+                .collect(Collectors.toList()))
+        .next(next)
+        .build();
   }
 
   @Override
