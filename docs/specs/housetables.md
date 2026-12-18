@@ -303,6 +303,13 @@ Delete a User House Table entry identified by databaseID and tableId. Soft delet
 |204|[No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5)|User Table DELETE: NO_CONTENT|None|
 |400|[Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)|User Table DELETE: BAD_REQUEST|None|
 |404|[Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)|User Table DELETE: TBL_DB_NOT_FOUND|None|
+|409|[Conflict](https://tools.ietf.org/html/rfc7231#section-6.5.8)|User Table DELETE: CONFLICT. The table changed during the delete.|None|
+
+### Response Headers
+
+|Status|Header|Type|Format|Description|
+|---|---|---|---|---|
+|204|X-OpenHouse-Deleted-At-Ms|integer|int64|deletedAtMs of the soft-deleted copy. Absent if HTS kept no copy.|
 
 <aside class="success">
 This operation does not require authentication
@@ -691,7 +698,7 @@ This operation does not require authentication
 
 `DELETE /hts/tables/purge`
 
-Permanently deletes existing Soft Deleted User Tables older than purgeAfterMs that match databaseId and tableId. If purgeAfterMs is not provided, it will delete all soft deleted tables for the given table id
+Permanently deletes existing Soft Deleted User Tables older than purgeAfterMs that match databaseId and tableId. If purgeAfterMs is not provided, it will delete all soft deleted tables for the given table id. It keeps the copies of hard deletes (purgeAfterMs equal to deletedAtMs), because it does not clean their files. Use DELETE /hts/tables/purge/version for them.
 
 <h3 id="purge-soft-deleted-user-tables-older-than-purgeafterms-parameters">Parameters</h3>
 
