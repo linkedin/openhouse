@@ -12,14 +12,14 @@ import org.springframework.jdbc.support.SQLErrorCodeSQLExceptionTranslator;
 import org.springframework.jdbc.support.SQLExceptionTranslator;
 import org.springframework.transaction.annotation.Transactional;
 
-class UserTableRowInsertImpl implements UserTableRowInsert {
+class UserTableRepositoryImpl implements UserTableRepository {
 
   @PersistenceContext private EntityManager entityManager;
 
   /** Classifies by the vendor error code of the configured database, not by SQLSTATE alone. */
   private final SQLExceptionTranslator sqlExceptionTranslator;
 
-  UserTableRowInsertImpl(DataSource dataSource) {
+  UserTableRepositoryImpl(DataSource dataSource) {
     this.sqlExceptionTranslator = new SQLErrorCodeSQLExceptionTranslator(dataSource);
   }
 

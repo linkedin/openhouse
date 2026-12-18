@@ -2,8 +2,8 @@ package com.linkedin.openhouse.housetables.repository.impl.jdbc;
 
 import com.linkedin.openhouse.housetables.model.UserTableRow;
 
-/** Spring Data fragment for an insert that never merges into an existing row. */
-public interface UserTableRowInsert {
+/** User table repository operations that Spring Data cannot derive from a query method. */
+public interface UserTableRepository {
 
   /**
    * Inserts the row as new and flushes, so a row already at the key fails this call instead of
