@@ -4,6 +4,42 @@ Use the Iceberg 1.5 `OpenHouseCatalog` to manage optional database-level propert
 Iceberg's `SupportsNamespaces` API. To read namespace properties, call `loadNamespaceMetadata`.
 Table properties are stored and read separately.
 
+## Which value applies to a table?
+
+For each key, the table value wins. The database supplies a default only if the table
+does not set that key. An empty string is a value: remove the table key to inherit again.
+
+```java
+Optional<String> value = catalog.getEffectiveTableProperty(tableId, key);
+```
+
+Callers that already hold both property maps, such as the optimizer, apply the same rule
+without I/O:
+
+```java
+Optional<String> value =
+    OpenHouseCatalog.effectiveTableProperty(tableProperties, databaseProperties, key);
+```
+
+This method accepts ordinary table identifiers such as `sales.orders`. It rejects identifiers
+without a one-level database namespace, including `sales.orders.snapshots`, with a
+`ValidationException` before loading table or namespace metadata.
+
+For example, when the stats analyzer is enabled, `maintenance.optimizer.stats.enabled`
+determines which tables are eligible for collection:
+
+| Table value | Database value | Effective value | Stats collection |
+|---|---|---|---|
+| `"false"` | `"true"` | `"false"` | Off for this table |
+| `"true"` | `"false"` or unset | `"true"` | On for this table |
+| Unset | `"true"` | `"true"` | On by inheritance |
+| Unset | `"false"` | `"false"` | Off by inheritance |
+| Unset | Unset | `Optional.empty()` | Off |
+
+A database without namespace metadata counts as unset. A failed read is an error, not
+an empty value. Changing a database default affects tables that inherit that key; tables
+with their own value keep it.
+
 ## Supported operations
 
 | Catalog operation | Behavior |
@@ -53,6 +89,22 @@ and compare it with the intended change before submitting another write.
 
 `listNamespaces()` lists namespaces derived from tables, so an empty namespace with metadata
 may be absent from the list. `namespaceExists()` remains unsupported.
+
+## Enable optimizer stats collection for a database
+
+Set `maintenance.optimizer.stats.enabled=true` on the database to opt its tables into
+scheduled collection. The optimizer treats `"true"` in any letter case as enabled;
+all other values are off. Changes apply to
+future scheduling decisions for tables already known to the optimizer, not to queued jobs.
+
+Configure `optimizer.catalog.uri` in both the optimizer service and the standalone analyzer.
+It is the catalog's Tables Service URL for both table and namespace requests. Use
+`optimizer.catalog.auth-token` and `optimizer.catalog.trust-store` when needed. The catalog
+identity needs `GET_TABLE_METADATA` to read database defaults. Without a readable default, only
+explicit table settings apply. Each scan reads the defaults once per database and shares
+them across its tables. Commit-driven analysis reads the defaults for the committed table's
+database. Neither path writes inherited values back to the table.
+If `analyzer.stats.enabled=false`, collection stays off regardless of either value.
 
 ## Version and deployment
 

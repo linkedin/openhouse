@@ -27,9 +27,7 @@ class CadenceBasedStatsCollectionAnalyzerTest {
 
   @BeforeEach
   void setUp() {
-    analyzer =
-        new CadenceBasedStatsCollectionAnalyzer(
-            new CadencePolicy(SUCCESS_INTERVAL, FAILURE_INTERVAL, STALE_TIMEOUT));
+    analyzer = new CadenceBasedStatsCollectionAnalyzer(24, 1, 3, 3, 24);
   }
 
   @Test

@@ -46,7 +46,9 @@ class AnalyzerRunnerTest {
 
   @BeforeEach
   void setUp() {
-    runner = new AnalyzerRunner(List.of(analyzer), statsRepo, operationsRepo, historyRepo);
+    runner =
+        new AnalyzerRunner(
+            List.of(analyzer), statsRepo, operationsRepo, historyRepo, Optional.empty());
     // Lenient: the triggersOnCommit pre-filter can short-circuit analyzeTable before the type is
     // read (see analyzeTable_skipsLoadAndSave_whenNoAnalyzerTriggersOnCommit).
     lenient().when(analyzer.getOperationType()).thenReturn(OFD_TYPE);

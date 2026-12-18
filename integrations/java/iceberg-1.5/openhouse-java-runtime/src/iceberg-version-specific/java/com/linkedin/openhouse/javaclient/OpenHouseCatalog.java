@@ -511,6 +511,43 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     return loadNamespaceProperties(namespace);
   }
 
+  /**
+   * Returns the table override or its database default, or empty when neither defines the key.
+   *
+   * @throws ValidationException if {@code tableId} does not name an ordinary table in a one-level
+   *     database namespace. Metadata table identifiers are rejected before any metadata is loaded.
+   */
+  public Optional<String> getEffectiveTableProperty(TableIdentifier tableId, String key) {
+    if (!isValidIdentifier(tableId)) {
+      throw new ValidationException(
+          "Expected an ordinary table identifier with a one-level database namespace: %s", tableId);
+    }
+    Map<String, String> properties = loadTable(tableId).properties();
+    Map<String, String> defaults =
+        properties.containsKey(key)
+            ? Collections.emptyMap()
+            : namespaceDefaults(tableId.namespace());
+    return effectiveTableProperty(properties, defaults, key);
+  }
+
+  /**
+   * Returns the table value for {@code key}, otherwise the database default, or empty when neither
+   * map defines it. An empty table value is a value and does not fall back. Performs no I/O.
+   */
+  public static Optional<String> effectiveTableProperty(
+      Map<String, String> tableProperties, Map<String, String> databaseProperties, String key) {
+    return Optional.ofNullable(
+        tableProperties.containsKey(key) ? tableProperties.get(key) : databaseProperties.get(key));
+  }
+
+  private Map<String, String> namespaceDefaults(Namespace namespace) {
+    try {
+      return loadNamespaceMetadata(namespace);
+    } catch (NoSuchNamespaceException missing) {
+      return Collections.emptyMap();
+    }
+  }
+
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
   @Override
   public boolean dropNamespace(Namespace namespace) {

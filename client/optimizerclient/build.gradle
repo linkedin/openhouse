@@ -8,4 +8,8 @@ ext {
     codeGenForService = ":services:optimizer"
 }
 
+dependencies {
+    api project(':client:secureclient')
+}
+
 apply from: "${project(':client:common').file("codegen.build.gradle")}"
