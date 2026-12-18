@@ -10,9 +10,10 @@
 --
 -- Functional key parts need MySQL 8.0.13 or later. MySQL builds them as hidden virtual columns,
 -- and it rejects LOCK=NONE for an index on a virtual column. LOCK=SHARED keeps reads available
--- and blocks writes until the build ends; the table holds only soft-deleted versions, so the
--- build is short. ALGORITHM=INPLACE makes the statement fail instead of falling back to a table
--- copy.
+-- and blocks writes until the build ends, and the build time grows with the row count. Soft
+-- deletes, restores and purges all write this table, so check its size and apply the change when
+-- those writes can wait. ALGORITHM=INPLACE makes the statement fail instead of falling back to a
+-- table copy.
 
 ALTER TABLE soft_deleted_user_table_row
     ADD INDEX idx_soft_deleted_user_table_lower_db_table ((lower(database_id)), (lower(table_id)), deleted_at_ms),

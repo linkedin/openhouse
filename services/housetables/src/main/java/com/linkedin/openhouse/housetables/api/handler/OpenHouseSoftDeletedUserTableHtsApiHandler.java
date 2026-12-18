@@ -63,7 +63,7 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
             .build());
     String databaseId = softDeletedUserTableKey.getDatabaseId();
     String tableId = softDeletedUserTableKey.getTableId();
-    Long deletedAtMs = softDeletedUserTableKey.getDeletedAtMs();
+    long deletedAtMs = softDeletedUserTableKey.getDeletedAtMs();
     PurgeResult result =
         userTableService.purgeSoftDeletedUserTable(databaseId, tableId, deletedAtMs);
     switch (result) {
