@@ -21,6 +21,9 @@ import com.linkedin.openhouse.housetables.model.UserTableRow;
 import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTablesPage;
+import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -30,9 +33,13 @@ import java.util.stream.StreamSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.util.Pair;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
@@ -49,6 +56,13 @@ public class UserTablesServiceImpl implements UserTablesService {
   @Autowired SoftDeletedUserTableHtsJdbcRepository softDeletedHtsJdbcRepository;
 
   @Autowired SoftDeletedUserTablesMapper softDeletedUserTablesMapper;
+
+  /**
+   * The expired list never uses a cutoff later than the HTS clock minus this margin. It must be
+   * larger than the clock difference between HTS hosts. Default 1 hour.
+   */
+  @Value("${housetables.soft-delete.expired-list-safety-margin-ms:3600000}")
+  long expiredListSafetyMarginMs;
 
   private static final MetricsReporter METRICS_REPORTER =
       MetricsReporter.of(MetricsConstant.HOUSETABLES_SERVICE);
@@ -297,9 +311,8 @@ public class UserTablesServiceImpl implements UserTablesService {
   @Override
   @Transactional
   public UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAt) {
-    // TODO: this occupancy check is a read-then-write, so a row created at the key between it and
-    // the save below slips past it. The DataIntegrityViolationException catch further down is the
-    // backstop rather than the guard; a conditional insert would make the check atomic.
+    // Fails fast when the key is already occupied; the insert below guards against a row created
+    // after this read.
     Optional<UserTableDto> existingUserTable =
         htsJdbcRepository
             .findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
@@ -320,12 +333,31 @@ public class UserTablesServiceImpl implements UserTablesService {
             .orElseThrow(
                 () -> new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAt));
 
+    // An expired version may already be partly purged, so it is never brought back.
+    Long purgeAfterMs = existingSoftDeletedTable.getPurgeAfterMs();
+    if (purgeAfterMs != null && purgeAfterMs <= System.currentTimeMillis()) {
+      throw new NoSuchSoftDeletedUserTableException(
+          databaseId,
+          tableId,
+          deletedAt,
+          String.format(
+              "Soft deleted user table %s.%s with deletedAtMs %d expired at purgeAfterMs %d and"
+                  + " cannot be restored",
+              databaseId, tableId, deletedAt, purgeAfterMs),
+          null);
+    }
+
+    // Claims the version before the insert: a concurrent restore or purge of it deletes 0 rows.
+    if (softDeletedHtsJdbcRepository.deleteByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedAt)
+        == 0) {
+      throw new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAt);
+    }
     try {
-      softDeletedHtsJdbcRepository.deleteById(softDeletedTableKey);
       return userTablesMapper.toUserTableDto(
-          htsJdbcRepository.save(userTablesMapper.toUserTableRow(existingSoftDeletedTable)));
-    } catch (DataIntegrityViolationException e) {
-      throw new AlreadyExistsException("Table", existingSoftDeletedTable.getTableId());
+          htsJdbcRepository.insertTable(userTablesMapper.toUserTableRow(existingSoftDeletedTable)));
+    } catch (DuplicateKeyException e) {
+      throw new AlreadyExistsException("Table", existingSoftDeletedTable.getTableId(), e);
     }
   }
 
@@ -347,6 +379,71 @@ public class UserTablesServiceImpl implements UserTablesService {
       softDeletedHtsJdbcRepository.deleteByDatabaseIdTableIdPurgeAfterMs(
           databaseId, tableId, purgeAfterMs);
     }
+  }
+
+  /**
+   * Deletes one expired version. Purge and restore must each delete the same archived row to
+   * succeed, so only one can claim it.
+   */
+  @Override
+  public PurgeResult purgeSoftDeletedUserTable(
+      String databaseId, String tableId, long deletedAtMs) {
+    if (softDeletedHtsJdbcRepository.deleteExpiredByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedAtMs, System.currentTimeMillis())
+        == 1) {
+      return PurgeResult.DELETED;
+    }
+    boolean exists =
+        softDeletedHtsJdbcRepository.existsById(
+            SoftDeletedUserTableRowPrimaryKey.builder()
+                .databaseId(databaseId)
+                .tableId(tableId)
+                .deletedAtMs(deletedAtMs)
+                .build());
+    return exists ? PurgeResult.NOT_EXPIRED : PurgeResult.NOT_FOUND;
+  }
+
+  @Override
+  public ExpiredTablesPage getExpiredSoftDeletedTables(
+      long expiredAsOfMs, int size, Optional<ExpiredTableCursor> cursor) {
+    // The clock bound applies to every page, so a cursor cannot move the cutoff past it.
+    long cutoff = Math.min(expiredAsOfMs, System.currentTimeMillis() - expiredListSafetyMarginMs);
+    if (cursor.isPresent()) {
+      cutoff = Math.min(cutoff, cursor.get().getExpiredAsOfMs());
+    }
+    // One row more than the page shows if a next page exists.
+    Pageable pageable =
+        PageRequest.of(
+            0, size + 1, Sort.by("purgeAfterMs", "databaseId", "tableId", "deletedAtMs"));
+    List<SoftDeletedUserTableRow> rows =
+        softDeletedHtsJdbcRepository.findExpiredAfter(
+            cutoff,
+            cursor.map(ExpiredTableCursor::getPurgeAfterMs).orElse(null),
+            cursor.map(ExpiredTableCursor::getDatabaseId).orElse(null),
+            cursor.map(ExpiredTableCursor::getTableId).orElse(null),
+            cursor.map(ExpiredTableCursor::getDeletedAtMs).orElse(null),
+            pageable);
+    Optional<ExpiredTableCursor> next = Optional.empty();
+    if (rows.size() > size) {
+      rows = rows.subList(0, size);
+      SoftDeletedUserTableRow last = rows.get(size - 1);
+      next =
+          Optional.of(
+              ExpiredTableCursor.builder()
+                  .expiredAsOfMs(cutoff)
+                  .purgeAfterMs(last.getPurgeAfterMs())
+                  .databaseId(last.getDatabaseId())
+                  .tableId(last.getTableId())
+                  .deletedAtMs(last.getDeletedAtMs())
+                  .build());
+    }
+    return ExpiredTablesPage.builder()
+        .results(
+            rows.stream()
+                .map(softDeletedUserTablesMapper::toUserTableDto)
+                .collect(Collectors.toList()))
+        .next(next)
+        .build();
   }
 
   @Override
