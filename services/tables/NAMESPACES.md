@@ -47,6 +47,15 @@ Service instance can return 500 to the caller when HouseTables rejects an oversi
 Creation, property updates, removals, and drop require `SYSTEM_ADMIN`. Loading metadata requires
 `GET_TABLE_METADATA`. Authorization uses case-insensitive namespace identity.
 
+Tables Service attempts to record one audit event for each create, read, update, or drop
+that reaches the namespace service. The event includes the timestamp, cluster, caller,
+namespace name, operation, and whether the service returned or threw. A failed write is
+not proof that storage remained unchanged. Events contain no property keys or values.
+The default handler writes to the application log at INFO; a deployment can supply an
+`AuditHandler<NamespaceAuditEvent>` instead. If the handler fails, the service logs the error
+without changing the operation result. Requests rejected before the namespace service
+are outside this operation audit.
+
 Invalid requests return 400 or 422. Authentication failures return 401, insufficient privileges
 return 403, and looking up missing namespace metadata returns 404. Tables Service also maps a
 404 from a missing HouseTables route to the same result. During rollout or when requests may be
