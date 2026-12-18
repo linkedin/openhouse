@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.services;
 
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
 import com.linkedin.openhouse.internal.catalog.model.NamespacePropertyUpdate;
@@ -12,7 +13,7 @@ import java.util.Set;
 public interface NamespacesService {
   NamespaceMetadata createNamespace(
       String namespace, Map<String, String> properties, String principal)
-      throws AlreadyExistsException;
+      throws AlreadyExistsException, RequestValidationFailureException;
 
   NamespaceMetadata loadNamespaceMetadata(String namespace, String principal)
       throws NotFoundException;
@@ -25,7 +26,7 @@ public interface NamespacesService {
    */
   NamespacePropertyUpdate updateNamespaceProperties(
       String namespace, Map<String, String> updates, Set<String> removals, String principal)
-      throws NotFoundException, InvalidPropertyUpdateException;
+      throws NotFoundException, InvalidPropertyUpdateException, RequestValidationFailureException;
 
   /**
    * Deletes namespace metadata by name without deleting tables.

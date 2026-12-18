@@ -34,6 +34,14 @@ Property keys may contain well-formed Unicode and at most 512 UTF-16 code units.
 spaces, accents, case differences, and supplementary characters are preserved. Unpaired UTF-16
 surrogates and overlength keys return 400.
 
+The proposed write limits are 4,096 UTF-8 bytes per value and 100 properties per namespace.
+Both limits apply to the complete document after removals and updates, not to the number of
+operations in a request. At capacity, an administrator can replace a value or remove one key
+and add another in the same edit. Exceeding either limit returns 400 without changing the
+stored metadata. Existing records remain readable and can be edited back within the limits.
+Finish rolling out Tables Service before upgrading HouseTables. Otherwise an older Tables
+Service instance can return 500 to the caller when HouseTables rejects an oversized write.
+
 ## Access and recovery
 
 Creation, property updates, removals, and drop require `SYSTEM_ADMIN`. Loading metadata requires
