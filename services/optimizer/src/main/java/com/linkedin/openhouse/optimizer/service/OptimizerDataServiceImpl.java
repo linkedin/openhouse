@@ -6,6 +6,7 @@ import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
+import com.linkedin.openhouse.optimizer.metrics.TableMetrics;
 import com.linkedin.openhouse.optimizer.metrics.TableMetricsPublisher;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.MetricDto;
@@ -155,9 +156,13 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
                                       .map(
                                           obs -> enrichMetric(row, operationType, completedAt, obs))
                                       .collect(Collectors.toList());
-                          if (!enriched.isEmpty()) {
+                          List<TableMetricDto> stateRows =
+                              enriched.stream()
+                                  .filter(o -> !TableMetrics.isRunMetric(o.getMetric()))
+                                  .collect(Collectors.toList());
+                          if (!stateRows.isEmpty()) {
                             healthRepository.upsertAll(
-                                enriched.stream()
+                                stateRows.stream()
                                     .map(TableMetricDto::toRow)
                                     .collect(Collectors.toList()));
                           }
