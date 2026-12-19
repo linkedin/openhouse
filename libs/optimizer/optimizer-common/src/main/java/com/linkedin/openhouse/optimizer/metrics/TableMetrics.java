@@ -14,10 +14,11 @@ public final class TableMetrics {
   public static final String DUE_BYTES = "due_bytes";
 
   /**
-   * Prefix for append-only per-run telemetry observations (e.g. {@code run.est_mb_sec}, {@code
-   * run.wall_time_ms}, {@code run.bytes_read}). Append-only sinks (such as Kafka) publish these for
-   * per-table cost/TCO aggregation over time; state sinks ({@link DbTableMetricsSink}) skip them so
-   * they do not multiply database writes or overwrite prior runs.
+   * Prefix used on worker callbacks to identify append-only per-run telemetry (e.g. {@code
+   * run.est_mb_sec}, {@code run.wall_time_ms}, {@code run.bytes_read}). The optimizer service
+   * strips this prefix and attaches the values to {@link
+   * com.linkedin.openhouse.optimizer.model.OperationEventDto#getRunMetrics()} so the table-state
+   * observation stream stays state-only.
    */
   public static final String RUN_METRIC_PREFIX = "run.";
 
@@ -33,6 +34,11 @@ public final class TableMetrics {
   /** Returns true if {@code metric} is an append-only per-run telemetry metric. */
   public static boolean isRunMetric(String metric) {
     return metric != null && metric.startsWith(RUN_METRIC_PREFIX);
+  }
+
+  /** Strips {@link #RUN_METRIC_PREFIX} from a run metric name. */
+  public static String stripRunPrefix(String metric) {
+    return isRunMetric(metric) ? metric.substring(RUN_METRIC_PREFIX.length()) : metric;
   }
 
   private TableMetrics() {}

@@ -75,7 +75,12 @@ public class TableOperationsController {
     }
     List<MetricDto> metrics = sanitizeAndConvertMetrics(id, request.getMetrics());
     return service
-        .updateOperation(id, request.getStatus().toModel(), request.getFailureReason(), metrics)
+        .updateOperation(
+            id,
+            request.getStatus().toModel(),
+            request.getFailureReason(),
+            request.getFailureStackTrace(),
+            metrics)
         .map(
             history ->
                 ResponseEntity.status(HttpStatus.CREATED)

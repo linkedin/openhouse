@@ -51,8 +51,22 @@ public interface OptimizerDataService {
    * Update an operation by writing a history entry and publishing any worker-reported observations
    * through the sink-agnostic observation publisher.
    */
+  default Optional<TableOperationsHistoryDto> updateOperation(
+      String operationId, HistoryStatusDto status, String failureReason, List<MetricDto> metrics) {
+    return updateOperation(operationId, status, failureReason, null, metrics);
+  }
+
+  /**
+   * Update an operation by writing a history entry, publishing worker-reported observations, and
+   * emitting a unified {@link com.linkedin.openhouse.optimizer.model.OperationEventDto} lifecycle
+   * event (with optional truncated {@code failureStackTrace}).
+   */
   Optional<TableOperationsHistoryDto> updateOperation(
-      String operationId, HistoryStatusDto status, String failureReason, List<MetricDto> metrics);
+      String operationId,
+      HistoryStatusDto status,
+      String failureReason,
+      String failureStackTrace,
+      List<MetricDto> metrics);
 
   /**
    * Return the operation row for {@code id} regardless of status, or empty if it does not exist.
