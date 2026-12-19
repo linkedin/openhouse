@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.readbridge;
 
+import com.fasterxml.jackson.databind.node.LongNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.google.common.collect.ImmutableMap;
 import com.linkedin.openhouse.common.exception.CommitRejectedException;
@@ -119,6 +120,26 @@ public class ColumnDefaultCommitPolicyTest {
   }
 
   /**
+   * The bypass still refuses a default that does not fit the type its column had in an older schema
+   * version: clients apply a default to every version, so every load would fail.
+   */
+  @Test
+  void bypassStillRefusesADefaultThatDoesNotFitAnOlderSchemaVersion() {
+    ColumnDefaultsSource longOnly =
+        tableDto -> Collections.singletonMap(2, LongNode.valueOf(8_000_000_000L));
+    TableMetadata promoted = tableWithPromotedColumn();
+    PendingCommit commit =
+        new PendingCommit(
+            TABLE, Optional.of(promoted), promoted, ImmutableMap.copyOf(optIn("true")), false);
+
+    CommitRejectedException error =
+        Assertions.assertThrows(
+            CommitRejectedException.class, () -> policy(BYPASS, longOnly).check(commit));
+    Assertions.assertTrue(
+        error.getMessage().contains("(TYPE_MISMATCH, column n, field ID 2)"), error.getMessage());
+  }
+
+  /**
    * Type 2 has no capabilities to read outside a request, so a snapshot commit there is not
    * default-aware.
    */
@@ -181,6 +202,27 @@ public class ColumnDefaultCommitPolicyTest {
   private static TableMetadata table(String optIn) {
     return TableMetadata.newTableMetadata(
         SCHEMA, PartitionSpec.unpartitioned(), "file:/data/openhouse/db/tbl", optIn(optIn));
+  }
+
+  /**
+   * The opted-in table whose column {@code n} (field 2) is an int in schema version 0 and a long in
+   * schema version 1, the current one.
+   */
+  private static TableMetadata tableWithPromotedColumn() {
+    Schema promoted =
+        new Schema(
+            Types.NestedField.required(1, "id", Types.LongType.get()),
+            Types.NestedField.optional(2, "n", Types.LongType.get()));
+    return TableMetadata.buildFrom(
+            TableMetadata.newTableMetadata(
+                new Schema(
+                    Types.NestedField.required(1, "id", Types.LongType.get()),
+                    Types.NestedField.optional(2, "n", Types.IntegerType.get())),
+                PartitionSpec.unpartitioned(),
+                "file:/data/openhouse/db/tbl",
+                optIn("true")))
+        .setCurrentSchema(promoted, promoted.highestFieldId())
+        .build();
   }
 
   /** Properties carrying {@code value} as the opt-in, or none when null. */

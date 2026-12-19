@@ -65,6 +65,22 @@ public interface UserTableHtsJdbcRepository
    */
   String TABLE_ROW_PREDICATE = "(u.entityType IS NULL OR upper(u.entityType) = '" + TABLE + "')";
 
+  /**
+   * Versions can repeat after recreation. REPLACE compares the entire path literally on MySQL and
+   * H2.
+   */
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "UPDATE UserTableRow u SET u.version = u.version + 1, u.metadataLocation = :#{#row.metadataLocation} "
+          + "WHERE u.databaseId = :#{#row.databaseId} AND u.tableId = :#{#row.tableId} AND "
+          + TABLE_ROW_PREDICATE
+          + " AND u.version = :#{#row.version} AND length(u.metadataLocation) = length(:expectedMetadataLocation) "
+          + "AND length(replace(u.metadataLocation, :expectedMetadataLocation, '')) = 0")
+  int updateMetadataIfCurrent(
+      @Param("row") UserTableRow row,
+      @Param("expectedMetadataLocation") String expectedMetadataLocation);
+
   String VIEW_ROW_PREDICATE = "upper(u.entityType) = '" + VIEW + "'";
 
   String PATTERN_KEY_CLAUSES =
@@ -231,6 +247,23 @@ public interface UserTableHtsJdbcRepository
   int deleteTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
       @Param("databaseId") String databaseId, @Param("tableId") String tableId);
 
+  /**
+   * Deletes the table row only while it still holds {@code version}, so a commit that lands after
+   * the caller read the row turns this into a no-op instead of deleting the newer version.
+   */
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "DELETE FROM UserTableRow u WHERE "
+          + "upper(u.databaseId) = upper(:databaseId) AND "
+          + "upper(u.tableId) = upper(:tableId) AND "
+          + "u.version = :version AND "
+          + TABLE_ROW_PREDICATE)
+  int deleteTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCaseAndVersion(
+      @Param("databaseId") String databaseId,
+      @Param("tableId") String tableId,
+      @Param("version") Long version);
+
   @Transactional
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query(
@@ -296,6 +329,11 @@ public interface UserTableHtsJdbcRepository
   default int deleteTableById(UserTableRowPrimaryKey key) {
     return deleteTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
         key.getDatabaseId(), key.getTableId());
+  }
+
+  default int deleteTableByIdAndVersion(UserTableRowPrimaryKey key, Long version) {
+    return deleteTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCaseAndVersion(
+        key.getDatabaseId(), key.getTableId(), version);
   }
 
   default int deleteViewById(UserTableRowPrimaryKey key) {

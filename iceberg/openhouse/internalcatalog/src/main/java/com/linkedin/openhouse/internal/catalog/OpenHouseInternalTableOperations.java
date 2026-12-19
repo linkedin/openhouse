@@ -390,29 +390,31 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   }
 
   /**
-   * An internal helper method to rebuild the {@link TableMetadata} object with a parsed schema.
+   * Rebuilds creation metadata with the complete schema history before binding the final layout.
    *
    * @param newMetadata The current table metadata
-   * @param schemaJson The parsed schema object
-   * @param reuseMetadata Whether to reuse existing metadata or build from empty
-   * @return Table metadata builder with the new schema set as current
+   * @param schemaJsons The intermediate schemas followed by the current schema
+   * @return Table metadata with the schema history and final partition spec and sort order
    */
-  private TableMetadata.Builder rebuildTblMetaWithSchemaBuilder(
-      TableMetadata newMetadata, String schemaJson, boolean reuseMetadata) {
-    Schema writerSchema = SchemaParser.fromJson(schemaJson);
-
-    if (reuseMetadata) {
-      return TableMetadata.buildFrom(newMetadata)
-          .setCurrentSchema(writerSchema, writerSchema.highestFieldId());
-    } else {
-      return TableMetadata.buildFromEmpty()
-          .setLocation(newMetadata.location())
-          .setCurrentSchema(writerSchema, newMetadata.lastColumnId())
-          .addPartitionSpec(
-              rebuildPartitionSpec(newMetadata.spec(), newMetadata.schema(), writerSchema))
-          .addSortOrder(rebuildSortOrder(newMetadata.sortOrder(), writerSchema))
-          .setProperties(newMetadata.properties());
+  private TableMetadata rebuildTableWithSchemas(
+      TableMetadata newMetadata, List<String> schemaJsons) {
+    List<Schema> schemas =
+        schemaJsons.stream().map(SchemaParser::fromJson).collect(Collectors.toList());
+    TableMetadata.Builder builder =
+        TableMetadata.buildFromEmpty()
+            .setLocation(newMetadata.location())
+            .setProperties(newMetadata.properties());
+    int lastColumnId = newMetadata.lastColumnId();
+    for (Schema schema : schemas) {
+      lastColumnId = Math.max(lastColumnId, schema.highestFieldId());
+      builder.setCurrentSchema(schema, lastColumnId);
     }
+    Schema currentSchema = schemas.get(schemas.size() - 1);
+    return builder
+        .setDefaultPartitionSpec(
+            rebuildPartitionSpec(newMetadata.spec(), newMetadata.schema(), currentSchema))
+        .setDefaultSortOrder(rebuildSortOrder(newMetadata.sortOrder(), currentSchema))
+        .build();
   }
 
   @WithSpan("IcebergTableOps.doCommit")
@@ -467,6 +469,8 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
       if (properties.containsKey(CatalogConstants.INTERMEDIATE_SCHEMAS_KEY)) {
         properties.remove(CatalogConstants.INTERMEDIATE_SCHEMAS_KEY);
       }
+      properties.remove(CatalogConstants.REPLICA_SCHEMAS_KEY);
+      properties.remove(CatalogConstants.REPLICA_CURRENT_SCHEMA_ID_KEY);
 
       String serializedSnapshotsToPut = properties.remove(CatalogConstants.SNAPSHOTS_JSON_KEY);
       String serializedSnapshotRefs = properties.remove(CatalogConstants.SNAPSHOTS_REFS_KEY);
@@ -556,6 +560,9 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
       }
 
       houseTable = houseTableMapper.toHouseTable(updatedMtDataRef, fileIO);
+      if (metadata.properties().containsKey(CatalogConstants.CONDITIONAL_LOCK_KEY)) {
+        houseTable = houseTable.toBuilder().conditionalLock(true).build();
+      }
       if (base != null
           && (properties.containsKey(CatalogConstants.OPENHOUSE_TABLEID_KEY)
                   && !properties
@@ -685,6 +692,7 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
     try {
       abortIfWriterBaseDivergedFromCatalog(base, metadata);
       Map<String, String> properties = new HashMap<>(metadata.properties());
+      properties.remove(CatalogConstants.CONDITIONAL_LOCK_KEY);
       restoreOverriddenProperties(properties);
       enforcePropertyRules(base, properties);
       if (preCommitCheckRunner != null) {
@@ -913,7 +921,8 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
    *
    * <p>Commits that leave {@code COMMIT_KEY} unset (wholesale replace / create — replaceTable,
    * stage-create, stage-replace) are authoritative over the snapshot set and are intentionally not
-   * defended: there is no stale base to compare against.
+   * defended: there is no stale base to compare against. Conditional locks, in contrast, must
+   * verify the base on which the table identity was checked.
    *
    * <p>Must run before failIfRetryUpdate, which strips COMMIT_KEY from the doCommit-local
    * properties copy.
@@ -922,22 +931,23 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
    *     Iceberg's commit loop after the writer refreshes
    */
   private void abortIfWriterBaseDivergedFromCatalog(TableMetadata base, TableMetadata metadata) {
-    if (base == null || base.metadataFileLocation() == null) {
-      // No persisted catalog state to defend (initial CREATE, or mid-CREATE constructed
-      // metadata before any metadata.json has been written).
+    boolean conditionalLock =
+        metadata.properties().containsKey(CatalogConstants.CONDITIONAL_LOCK_KEY);
+    if (!conditionalLock
+        && !metadata.properties().containsKey(CatalogConstants.SNAPSHOTS_JSON_KEY)) {
       return;
     }
-    if (!metadata.properties().containsKey(CatalogConstants.SNAPSHOTS_JSON_KEY)) {
-      // Not a snapshot-bearing writer commit (e.g. rename, property-only update, internal
-      // metadata-field write). These paths legitimately have no COMMIT_KEY because they don't
-      // go through OpenHouseInternalRepositoryImpl.save:187, and they don't carry the
-      // stale-snapshot-list payload that the subtractive merge would silently expire.
-      return;
-    }
-    String actualBase = base.metadataFileLocation();
+    String actualBase = base == null ? null : base.metadataFileLocation();
     String writerClaimedBase = metadata.properties().get(CatalogConstants.COMMIT_KEY);
-
-    if (writerClaimedBase == null) {
+    if (conditionalLock && base != null && actualBase == null) {
+      // Cached metadata need not carry its filename; Iceberg tracks the loaded pointer separately.
+      actualBase = currentMetadataLocation();
+    }
+    if (actualBase == null || writerClaimedBase == null) {
+      if (conditionalLock) {
+        throw new CommitFailedException(
+            "Cannot verify the conditional lock base for %s", tableIdentifier);
+      }
       return;
     }
 
@@ -997,13 +1007,27 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   /**
    * Process all schema-related operations including client schema (for new tables), evolved schema
    * (for updates), and intermediate schemas (for replication scenarios). This consolidates all
-   * schema handling logic into a single method.
+   * schema handling logic into a single method. A replica commit's schemas are added at their
+   * source schema-ids instead; see {@link ReplicaSchemaHistory}.
    *
    * @param base The base table metadata (null for new tables)
    * @param metadata The current table metadata
    * @return Updated table metadata with all schema changes applied
    */
   private TableMetadata processSchemas(TableMetadata base, TableMetadata metadata) {
+    String replicaCurrentSchemaId =
+        metadata.properties().get(CatalogConstants.REPLICA_CURRENT_SCHEMA_ID_KEY);
+    if (base != null && replicaCurrentSchemaId != null) {
+      List<Schema> replicaSchemas =
+          getSchemaListFromProps(metadata, CatalogConstants.REPLICA_SCHEMAS_KEY).stream()
+              .map(SchemaParser::fromJson)
+              .collect(Collectors.toList());
+      return ReplicaSchemaHistory.apply(
+          tableIdentifier.toString(),
+          metadata,
+          replicaSchemas,
+          Integer.parseInt(replicaCurrentSchemaId));
+    }
     boolean isNewTable = (base == null);
     String finalSchemaUpdate =
         isNewTable && metadata.properties().get(CatalogConstants.CLIENT_TABLE_SCHEMA) != null
@@ -1015,11 +1039,15 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
     }
     List<String> newSchemas = getIntermediateSchemasFromProps(metadata);
     newSchemas.add(finalSchemaUpdate);
-    TableMetadata.Builder updatedMetadataBuilder;
+    if (isNewTable) {
+      return rebuildTableWithSchemas(metadata, newSchemas);
+    }
 
     // Process intermediate schemas first if present
-    updatedMetadataBuilder =
-        rebuildTblMetaWithSchemaBuilder(metadata, newSchemas.get(0), !isNewTable);
+    Schema firstSchema = SchemaParser.fromJson(newSchemas.get(0));
+    TableMetadata.Builder updatedMetadataBuilder =
+        TableMetadata.buildFrom(metadata)
+            .setCurrentSchema(firstSchema, firstSchema.highestFieldId());
 
     newSchemas.stream()
         .skip(1) // Skip the initialization schema
@@ -1156,14 +1184,17 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   }
 
   private List<String> getIntermediateSchemasFromProps(TableMetadata metadata) {
-    String serializedNewIntermediateSchemas =
-        metadata.properties().get(CatalogConstants.INTERMEDIATE_SCHEMAS_KEY);
-    if (serializedNewIntermediateSchemas == null) {
+    return getSchemaListFromProps(metadata, CatalogConstants.INTERMEDIATE_SCHEMAS_KEY);
+  }
+
+  private static List<String> getSchemaListFromProps(TableMetadata metadata, String key) {
+    String serializedSchemas = metadata.properties().get(key);
+    if (serializedSchemas == null) {
       return new ArrayList<>();
     }
     return new GsonBuilder()
         .create()
-        .fromJson(serializedNewIntermediateSchemas, new TypeToken<List<String>>() {}.getType());
+        .fromJson(serializedSchemas, new TypeToken<List<String>>() {}.getType());
   }
 
   private TableMetadata loadTableMetadataWithCache(String metadataLocation) {

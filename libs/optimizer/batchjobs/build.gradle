@@ -1,0 +1,25 @@
+plugins {
+  id 'openhouse.springboot-ext-conventions'
+  id 'openhouse.maven-publish'
+  id 'org.springframework.boot' version '2.7.8'
+}
+
+// Shared code for run-once batch jobs over the OpenHouse metadata tables, each a Spring Boot app run by
+// its own k8s CronJob (e.g. :apps:optimizer:metadatacleanupapp). Library jar only — no entry point.
+bootJar {
+  enabled = false
+}
+
+jar {
+  enabled = true
+  archiveClassifier = ''
+}
+
+dependencies {
+  implementation 'org.springframework.boot:spring-boot-starter:2.7.8'
+  testImplementation 'org.springframework.boot:spring-boot-starter-test:2.7.8'
+}
+
+test {
+  useJUnitPlatform()
+}

@@ -15,11 +15,13 @@ import com.linkedin.openhouse.common.exception.UnsupportedClientOperationExcepti
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.internal.catalog.CatalogConstants;
 import com.linkedin.openhouse.internal.catalog.OpenHouseInternalCatalog;
+import com.linkedin.openhouse.internal.catalog.ReplicaSchemaHistory;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.HouseTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.repository.HouseTableRepository;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.ClusteringColumn;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.History;
+import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockState;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.Policies;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.PolicyTag;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.Retention;
@@ -101,6 +103,69 @@ public class RepositoryTest {
   @SpyBean @Autowired StorageSelector storageSelector;
 
   @SpyBean @Autowired TablePolicyManager tablePolicyManager;
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void dropAfterOccupancyReadConflictsOnlyForConditionalLocks(boolean conditional) {
+    String name = "dropped_before_lock_load";
+    TableIdentifier id = TableIdentifier.of(OCCUPATION_DB, name);
+    // The occupancy read saw a table, but it no longer exists when Iceberg loads it.
+    Mockito.doReturn(Optional.of(HouseTable.builder().entityType("TABLE").build()))
+        .when((OpenHouseInternalCatalog) catalog)
+        .findEntityById(id);
+    TableDto update =
+        createDtoFor(name)
+            .toBuilder()
+            .tableVersion("/old/metadata.json")
+            .conditionalLock(conditional)
+            .build();
+    Class<? extends RuntimeException> expected =
+        conditional ? CommitFailedException.class : NoSuchTableException.class;
+    Assertions.assertThrows(expected, () -> openHouseInternalRepository.save(update));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void onlyConditionalLockRejectsARebasedPolicyUpdate(boolean conditional) {
+    TableDto created =
+        openHouseInternalRepository.save(
+            TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build());
+    TableIdentifier id = TableIdentifier.of(created.getDatabaseId(), created.getTableId());
+    try {
+      TableDto lock =
+          created
+              .toBuilder()
+              .tableVersion(created.getTableLocation())
+              .conditionalLock(conditional)
+              .policies(
+                  created
+                      .getPolicies()
+                      .toBuilder()
+                      .lockState(LockState.builder().locked(true).build())
+                      .build())
+              .build();
+      Mockito.doAnswer(
+              invocation -> {
+                Object staged = invocation.callRealMethod();
+                catalog.loadTable(id).updateProperties().set("concurrent.write", "kept").commit();
+                return staged;
+              })
+          .when(tablePolicyManager)
+          .managePoliciesOnUpdateIfNeeded(Mockito.any(), Mockito.eq(lock), Mockito.anyMap());
+
+      if (conditional) {
+        Assertions.assertThrows(
+            CommitFailedException.class, () -> openHouseInternalRepository.save(lock));
+      } else {
+        openHouseInternalRepository.save(lock);
+      }
+      TableDto after = openHouseInternalRepository.findById(getPrimaryKey(created)).get();
+      Assertions.assertEquals("kept", after.getTableProperties().get("concurrent.write"));
+      Assertions.assertEquals(!conditional, after.getPolicies().getLockState() != null);
+    } finally {
+      openHouseInternalRepository.deleteById(getPrimaryKey(created));
+    }
+  }
 
   @ParameterizedTest
   @ValueSource(strings = {"true", "false"})
@@ -1756,6 +1821,133 @@ public class RepositoryTest {
         TableDtoPrimaryKey.builder().tableId(tblName).databaseId(TABLE_DTO.getDatabaseId()).build();
     openHouseInternalRepository.deleteById(primaryKey);
     Assertions.assertFalse(openHouseInternalRepository.existsById(primaryKey));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        CatalogConstants.REPLICA_SCHEMAS_KEY,
+        CatalogConstants.REPLICA_CURRENT_SCHEMA_ID_KEY
+      })
+  void testUserCannotSetReplicaSchemaProperties(String property) {
+    TableDto created =
+        openHouseInternalRepository.save(
+            TABLE_DTO
+                .toBuilder()
+                .tableId("reservedReplicaSchemaProperties")
+                .tableVersion(INITIAL_TABLE_VERSION)
+                .build());
+    try {
+      Map<String, String> properties = new HashMap<>(created.getTableProperties());
+      properties.put(property, CatalogConstants.REPLICA_SCHEMAS_KEY.equals(property) ? "[]" : "0");
+      TableDto update =
+          created
+              .toBuilder()
+              .tableVersion(created.getTableLocation())
+              .tableProperties(properties)
+              .build();
+      UnsupportedClientOperationException e =
+          Assertions.assertThrows(
+              UnsupportedClientOperationException.class,
+              () -> openHouseInternalRepository.save(update));
+      Assertions.assertTrue(e.getMessage().contains("Can't add, alter or drop table properties"));
+    } finally {
+      openHouseInternalRepository.deleteById(getPrimaryKey(created));
+    }
+  }
+
+  @Test
+  void testReplicaSyncKeepsSourceSchemaIds() {
+    final String tblName = "replicaSchemaHistory";
+    Schema s0 = new Schema(0, Arrays.asList(required(1, "id", Types.StringType.get())));
+    Schema s1 =
+        new Schema(
+            1,
+            Arrays.asList(
+                required(1, "id", Types.StringType.get()),
+                optional(2, "a", Types.StringType.get())));
+    Schema s2 =
+        new Schema(
+            2,
+            Arrays.asList(
+                required(1, "id", Types.StringType.get()),
+                optional(2, "a", Types.StringType.get()),
+                optional(3, "b", Types.StringType.get())));
+    Map<String, String> replicaProps = new HashMap<>();
+    replicaProps.put("openhouse.tableType", TableType.REPLICA_TABLE.toString());
+    replicaProps.put("openhouse.clusterId", "replicaCluster");
+    TableDto replica =
+        openHouseInternalRepository.save(
+            TABLE_DTO
+                .toBuilder()
+                .tableId(tblName)
+                .clusterId("replicaCluster")
+                .tableVersion(INITIAL_TABLE_VERSION)
+                .tableType(TableType.REPLICA_TABLE)
+                .tableProperties(replicaProps)
+                .schema(SchemaParser.toJson(s0, false))
+                .timePartitioning(null)
+                .clustering(null)
+                .build());
+
+    Map<String, String> sourceProps = new HashMap<>();
+    sourceProps.put("openhouse.tableType", TableType.PRIMARY_TABLE.toString());
+    sourceProps.put("openhouse.clusterId", "sourceCluster");
+    TableDto sync =
+        replica
+            .toBuilder()
+            .clusterId("sourceCluster")
+            .tableType(TableType.PRIMARY_TABLE)
+            .tableProperties(sourceProps)
+            .build();
+    // Two source evolutions since the last sync arrive in one commit and keep their schema-ids.
+    replica =
+        openHouseInternalRepository.save(
+            sync.toBuilder()
+                .tableVersion(replica.getTableLocation())
+                .schema(SchemaParser.toJson(s2, false))
+                .newIntermediateSchemas(
+                    Arrays.asList(SchemaParser.toJson(s1, false), SchemaParser.toJson(s2, false)))
+                .build());
+    TableIdentifier tableIdentifier = TableIdentifier.of(TABLE_DTO.getDatabaseId(), tblName);
+    Table table = catalog.loadTable(tableIdentifier);
+    Assertions.assertEquals(
+        Arrays.asList(0, 1, 2),
+        table.schemas().keySet().stream().sorted().collect(Collectors.toList()));
+    Assertions.assertTrue(table.schemas().get(1).sameSchema(s1));
+    Assertions.assertEquals(2, table.schema().schemaId());
+    Assertions.assertFalse(table.properties().containsKey(CatalogConstants.REPLICA_SCHEMAS_KEY));
+    Assertions.assertFalse(
+        table.properties().containsKey(CatalogConstants.REPLICA_CURRENT_SCHEMA_ID_KEY));
+
+    // The source made schema 1 current again: no evolution check rejects the dropped column.
+    replica =
+        openHouseInternalRepository.save(
+            sync.toBuilder()
+                .tableVersion(replica.getTableLocation())
+                .schema(SchemaParser.toJson(s1, false))
+                .build());
+    table = catalog.loadTable(tableIdentifier);
+    Assertions.assertEquals(1, table.schema().schemaId());
+    Assertions.assertEquals(3, table.schemas().size());
+
+    // A schema-id that skips the replica's next one means the histories diverged.
+    Schema s4 = new Schema(4, s2.columns());
+    TableDto diverged =
+        sync.toBuilder()
+            .tableVersion(replica.getTableLocation())
+            .schema(SchemaParser.toJson(s4, false))
+            .build();
+    CommitRejectedException e =
+        Assertions.assertThrows(
+            CommitRejectedException.class, () -> openHouseInternalRepository.save(diverged));
+    Assertions.assertTrue(e.getMessage().contains(ReplicaSchemaHistory.DIVERGED));
+
+    openHouseInternalRepository.deleteById(
+        TableDtoPrimaryKey.builder()
+            .tableId(tblName)
+            .databaseId(TABLE_DTO.getDatabaseId())
+            .build());
   }
 
   @Test

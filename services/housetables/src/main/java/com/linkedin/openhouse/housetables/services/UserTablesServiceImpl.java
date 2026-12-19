@@ -7,6 +7,7 @@ import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.mapper.SoftDeletedUserTablesMapper;
@@ -96,6 +97,10 @@ public class UserTablesServiceImpl implements UserTablesService {
 
   @Override
   public Pair<UserTableDto, Boolean> putUserView(UserTable userView) {
+    if (userView.getExpectedMetadataLocation() != null) {
+      throw new RequestValidationFailureException(
+          "expectedMetadataLocation is only supported for table updates");
+    }
     return persistTypedEntity(userView, EntityType.VIEW);
   }
 
@@ -136,6 +141,28 @@ public class UserTablesServiceImpl implements UserTablesService {
 
   @Override
   public Pair<UserTableDto, Boolean> putUserTable(UserTable userTable) {
+    if (userTable.getExpectedMetadataLocation() != null) {
+      if (userTable.getTableVersion() != null) {
+        throw new RequestValidationFailureException(
+            "Supply expectedMetadataLocation or tableVersion, not both");
+      }
+      Optional<UserTableRow> current =
+          htsJdbcRepository.findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
+              userTable.getDatabaseId(), userTable.getTableId());
+      if (current.isPresent()) {
+        UserTableRow update =
+            current.get().toBuilder().metadataLocation(userTable.getMetadataLocation()).build();
+        if (htsJdbcRepository.updateMetadataIfCurrent(
+                update, userTable.getExpectedMetadataLocation())
+            == 1) {
+          return Pair.of(userTablesMapper.toUserTableDto(update), true);
+        }
+      }
+      throw new EntityConcurrentModificationException(
+          userTablesMapper.fromUserTableToRowKey(userTable).toString(),
+          new CommitFailedException(
+              "The table metadata changed before the conditional lock was saved"));
+    }
     return persistTypedEntity(userTable, EntityType.TABLE);
   }
 
@@ -233,19 +260,28 @@ public class UserTablesServiceImpl implements UserTablesService {
         UserTableRowPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build();
     if (isSoftDeleted) {
       // Table-scoped, never the neutral read: a view copied into that store would restore as one.
-      // TODO: version-guard this archive-then-delete. The read below takes no lock and the delete
-      // below carries no version predicate, so a writer committing between them makes us archive
-      // the stale version and delete the newer one, losing that commit and making restore lossy.
-      // The conditional delete closes the type and existence window only. Fix by locking the source
-      // row, or by constraining the delete to the captured version and requiring one affected row.
       UserTableRow existingTable =
           htsJdbcRepository
               .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
               .orElseThrow(() -> new NoSuchUserTableException(databaseId, tableId));
       softDeletedHtsJdbcRepository.save(
           softDeletedUserTablesMapper.toSoftDeletedUserTableRow(existingTable));
+      // The read above takes no lock, so the delete is constrained to the archived version. If a
+      // writer committed (or deleted the row) in between, nothing is deleted and throwing rolls the
+      // archive back, so the soft-deleted copy can never be staler than the row it replaced.
+      if (htsJdbcRepository.deleteTableByIdAndVersion(key, existingTable.getVersion()) == 0) {
+        String detail =
+            String.format(
+                "databaseId : %s, tableId : %s, version: %s %s",
+                databaseId,
+                tableId,
+                existingTable.getVersion(),
+                "The user table was modified or deleted by another process during the soft delete.");
+        throw new EntityConcurrentModificationException(
+            databaseId + "." + tableId, detail, new IllegalStateException(detail));
+      }
+      return;
     }
-    // Throwing inside the transaction rolls the copy above back.
     if (htsJdbcRepository.deleteTableById(key) == 0) {
       throw new NoSuchUserTableException(databaseId, tableId);
     }

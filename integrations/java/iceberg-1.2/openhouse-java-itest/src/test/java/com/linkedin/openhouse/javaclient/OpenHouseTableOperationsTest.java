@@ -479,6 +479,48 @@ public class OpenHouseTableOperationsTest {
   }
 
   @Test
+  public void testReplicaSchemasToSendCoverEverySchemaTheReplicaLacks() {
+    Schema s0 = new Schema(NestedField.optional(1, "c0", Types.StringType.get()));
+    TableMetadata replica =
+        TableMetadata.newTableMetadata(
+            s0, PartitionSpec.unpartitioned(), "/tmp/tbl", Collections.emptyMap());
+    Schema s1 =
+        new Schema(
+            NestedField.optional(1, "c0", Types.StringType.get()),
+            NestedField.optional(2, "c1", Types.StringType.get()));
+    replica = TableMetadata.buildFrom(replica).setCurrentSchema(s1, 2).build();
+    TableMetadata source =
+        TableMetadata.buildFrom(replica)
+            .setCurrentSchema(
+                new Schema(
+                    NestedField.optional(1, "c0", Types.StringType.get()),
+                    NestedField.optional(2, "c1", Types.StringType.get()),
+                    NestedField.optional(3, "c2", Types.StringType.get())),
+                3)
+            .setCurrentSchema(
+                new Schema(
+                    NestedField.optional(1, "c0", Types.StringType.get()),
+                    NestedField.optional(2, "c1", Types.StringType.get()),
+                    NestedField.optional(3, "c2", Types.StringType.get()),
+                    NestedField.optional(4, "c3", Types.StringType.get())),
+                4)
+            // The source made schema 2 current again after adding schema 3.
+            .setCurrentSchema(2)
+            .build();
+
+    OpenHouseTableOperations ops = mock(OpenHouseTableOperations.class);
+    doCallRealMethod().when(ops).replicaSchemasToSend(any(), any());
+    List<String> sent = ops.replicaSchemasToSend(replica, source);
+
+    Assertions.assertEquals(2, sent.size());
+    Assertions.assertEquals(2, SchemaParser.fromJson(sent.get(0)).schemaId());
+    Assertions.assertTrue(
+        SchemaParser.fromJson(sent.get(0)).sameSchema(source.schemasById().get(2)));
+    Assertions.assertEquals(3, SchemaParser.fromJson(sent.get(1)).schemaId());
+    Assertions.assertTrue(ops.replicaSchemasToSend(source, source).isEmpty());
+  }
+
+  @Test
   public void testPoliciesHistoryInMetadataNoUpdate() {
     Map<String, String> props = new HashMap<>();
     props.put(
@@ -804,6 +846,30 @@ public class OpenHouseTableOperationsTest {
         ((ReadBridgeException) thrown.getCause()).getKind());
     Assertions.assertTrue(thrown.getMessage().contains("db.tbl"));
     verifyNoInteractions(mockFileIO);
+  }
+
+  /** A default that does not fit its column fails the load the way the server words it. */
+  @Test
+  public void testDefaultThatDoesNotFitFailsAsColumnDefaultUnusable() {
+    String location = writeTempMetadata();
+    TableApi mockTableApi = mock(TableApi.class);
+    GetTableResponseBody body = mock(GetTableResponseBody.class);
+    when(body.getTableLocation()).thenReturn(location);
+    when(body.getConfig())
+        .thenReturn(Collections.singletonMap(ReadBridge.COLUMN_DEFAULT_PREFIX + "1", "8000000000"));
+    when(mockTableApi.getTableV1(anyString(), anyString())).thenReturn(Mono.just(body));
+
+    OpenHouseTableOperations ops = refreshableOps(mockTableApi, localFileIO());
+    Tasks.UnrecoverableException thrown =
+        Assertions.assertThrows(Tasks.UnrecoverableException.class, ops::doRefresh);
+
+    Assertions.assertTrue(
+        thrown
+            .getMessage()
+            .startsWith(
+                "COLUMN_DEFAULT_UNUSABLE: OpenHouse cannot apply the column defaults declared on"
+                    + " db.tbl (TYPE_MISMATCH, column id, field ID 1)"),
+        thrown.getMessage());
   }
 
   /** Config arrives as a string map on the table-load JSON. */
