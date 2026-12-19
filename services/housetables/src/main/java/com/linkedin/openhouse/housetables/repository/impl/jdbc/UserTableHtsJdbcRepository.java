@@ -5,9 +5,11 @@ import com.linkedin.openhouse.housetables.model.UserTableRow;
 import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.HtsRepository;
 import java.util.Optional;
+import javax.persistence.LockModeType;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -99,6 +101,22 @@ public interface UserTableHtsJdbcRepository
           + "upper(u.tableId) = upper(:tableId) AND "
           + TABLE_ROW_PREDICATE)
   Optional<UserTableRow> findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
+      @Param("databaseId") String databaseId, @Param("tableId") String tableId);
+
+  /**
+   * {@link #findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase} as a locking read ({@code SELECT
+   * ... FOR UPDATE}). The lock holds until the transaction ends, so no other writer can delete,
+   * replace, or update the row between this read and a delete of it. Call it only inside a
+   * transaction. The predicate matches {@code idx_user_table_upper_db_table}, so the read locks one
+   * index entry, not a scan.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query(
+      "SELECT u FROM UserTableRow u WHERE "
+          + "upper(u.databaseId) = upper(:databaseId) AND "
+          + "upper(u.tableId) = upper(:tableId) AND "
+          + TABLE_ROW_PREDICATE)
+  Optional<UserTableRow> findTableForUpdate(
       @Param("databaseId") String databaseId, @Param("tableId") String tableId);
 
   @Query("SELECT DISTINCT databaseId FROM UserTableRow")
