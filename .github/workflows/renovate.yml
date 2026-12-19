@@ -12,7 +12,7 @@
 # trigger other workflows). Use either:
 #   - a classic PAT with `repo` + `workflow` scope, or
 #   - a fine-grained PAT / GitHub App installation token with read+write on
-#     Contents and Pull requests.
+#     Contents, Issues, and Pull requests (and read on Checks / Commit statuses).
 # If RENOVATE_TOKEN is absent the run falls back to GITHUB_TOKEN: PRs are still
 # created, but CI will not auto-run on them.
 name: Renovate (linkedin/iceberg sync)
@@ -43,7 +43,10 @@ on:
 # create branches and PRs (CI just won't auto-run on those PRs).
 permissions:
   contents: write
+  issues: write
   pull-requests: write
+  checks: read
+  statuses: read
 
 concurrency:
   group: renovate
