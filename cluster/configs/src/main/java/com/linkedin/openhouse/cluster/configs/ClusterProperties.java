@@ -55,6 +55,11 @@ public class ClusterProperties {
   @Value("${cluster.housetables.base-uri:#{null}}")
   private String clusterHouseTablesBaseUri;
 
+  // JKS, PKCS12, or PEM truststore the services use to verify an https HouseTables base URI. When
+  // unset, the JVM default truststore is used.
+  @Value("${cluster.housetables.truststore-location:#{null}}")
+  private String clusterHouseTablesTruststoreLocation;
+
   @Value("${cluster.housetables.database.type:IN_MEMORY}")
   private String clusterHouseTablesDatabaseType;
 
