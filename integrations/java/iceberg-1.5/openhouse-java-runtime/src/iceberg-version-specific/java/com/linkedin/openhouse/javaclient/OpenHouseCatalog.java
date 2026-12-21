@@ -29,11 +29,11 @@ import com.linkedin.openhouse.tables.client.model.GetAllDatabasesResponseBody;
 import com.linkedin.openhouse.tables.client.model.GetAllTablesResponseBody;
 import com.linkedin.openhouse.tables.client.model.GetAllViewsResponseBody;
 import com.linkedin.openhouse.tables.client.model.GetTableResponseBody;
-import com.linkedin.openhouse.tables.client.model.NamespaceResponse;
 import com.linkedin.openhouse.tables.client.model.UpdateAclPoliciesRequestBody;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesRequest;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesResponse;
 import java.net.MalformedURLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -165,6 +165,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   private static final String VIEWS_ENABLED_PROPERTY = "iceberg-views-enabled";
 
   private static final String NAMESPACE_ROUTE_PREFIX = "openhouse";
+  private static final Duration NAMESPACE_READ_TIMEOUT = Duration.ofSeconds(30);
 
   /** Whether view operations are enabled for this catalog instance (set in {@link #initialize}). */
   private boolean viewsEnabled = false;
@@ -519,7 +520,8 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   /**
    * Returns immutable namespace properties, or empty when the namespace has no metadata.
    *
-   * @throws NamespaceMetadataReadException if the namespace is invalid or the read fails
+   * @throws NamespaceMetadataReadException if the namespace is invalid, the read fails, or no
+   *     response arrives within 30 seconds
    */
   public Optional<Map<String, String>> findNamespaceMetadata(Namespace namespace)
       throws NamespaceMetadataReadException {
@@ -527,35 +529,25 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     if (invalid.isPresent()) {
       throw new NamespaceMetadataReadException(namespace, invalid.get());
     }
-    Optional<ResponseEntity<NamespaceResponse>> found;
     try {
-      found =
-          namespaceApi
-              .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, namespace.level(0))
-              .map(Optional::of)
-              .onErrorResume(
-                  WebClientResponseException.NotFound.class, missing -> Mono.just(Optional.empty()))
-              .switchIfEmpty(Mono.error(new RESTException("Namespace response is missing")))
-              .block();
+      return namespaceApi
+          .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, namespace.level(0))
+          .timeout(NAMESPACE_READ_TIMEOUT)
+          .map(OpenHouseCatalog::requireBody)
+          .map(
+              body ->
+                  Optional.of(
+                      Collections.unmodifiableMap(
+                          new HashMap<>(
+                              Optional.ofNullable(body.getProperties())
+                                  .orElseGet(Collections::emptyMap)))))
+          .onErrorResume(
+              WebClientResponseException.NotFound.class, missing -> Mono.just(Optional.empty()))
+          .switchIfEmpty(Mono.error(new RESTException("Namespace response is missing")))
+          .block();
     } catch (RuntimeException failure) {
       throw new NamespaceMetadataReadException(namespace, namespaceFailure(failure));
     }
-    if (!found.isPresent()) {
-      return Optional.empty();
-    }
-    ResponseEntity<NamespaceResponse> response = found.get();
-    if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
-      throw new NamespaceMetadataReadException(
-          namespace,
-          new RESTException(
-              "Namespace response has status %s and %s body",
-              response.getStatusCode(), response.getBody() == null ? "no" : "a"));
-    }
-    return Optional.of(
-        Collections.unmodifiableMap(
-            new HashMap<>(
-                Optional.ofNullable(response.getBody().getProperties())
-                    .orElseGet(Collections::emptyMap))));
   }
 
   /**

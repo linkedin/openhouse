@@ -49,7 +49,10 @@ public class TableDto {
   /** Current table-property map (e.g. maintenance opt-in flags). Never null. */
   @Builder.Default private Map<String, String> tableProperties = Collections.emptyMap();
 
-  /** Shared by tables in one analysis batch; never persisted as a table override. */
+  /**
+   * Properties of the table's database, which supply defaults for keys the table does not set.
+   * Empty when no catalog is configured. Not serialized.
+   */
   @JsonIgnore @ToString.Exclude @With @Builder.Default
   private Map<String, String> databaseProperties = Map.of();
 

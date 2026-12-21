@@ -108,6 +108,7 @@ class StatsCollectionNamespaceTest {
               .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "TRUE"))
               .build();
       runner.analyze(AnalyzeRequest.builder().table(explicit).build());
+      assertThat(tables.getRequestCount()).isEqualTo(3);
       verify(operations).save(argThat(row -> row.getTableName().equals("explicit")));
       verify(operations, times(2)).save(any());
     }
