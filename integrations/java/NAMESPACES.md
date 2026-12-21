@@ -9,21 +9,18 @@ Table properties are stored and read separately.
 For each key, the table value wins. The database supplies a default only if the table
 does not set that key. An empty string is a value: remove the table key to inherit again.
 
-```java
-Optional<String> value = catalog.getEffectiveTableProperty(tableId, key);
-```
-
-Callers that already hold both property maps, such as the optimizer, apply the same rule
-without I/O:
+Apply the rule to properties that are already loaded. It performs no I/O:
 
 ```java
+Map<String, String> databaseProperties =
+    catalog.findNamespaceMetadata(tableId.namespace()).orElse(Collections.emptyMap());
 Optional<String> value =
-    OpenHouseCatalog.effectiveTableProperty(tableProperties, databaseProperties, key);
+    OpenHouseCatalog.effectiveTableProperty(table.properties(), databaseProperties, key);
 ```
 
-This method accepts ordinary table identifiers such as `sales.orders`. It rejects identifiers
-without a one-level database namespace, including `sales.orders.snapshots`, with a
-`ValidationException` before loading table or namespace metadata.
+`findNamespaceMetadata` returns `Optional.empty()` when the database has no namespace metadata.
+It throws the checked `NamespaceMetadataReadException` when the namespace is invalid or the read
+fails. Its cause is the Iceberg exception listed under "Permissions and failures."
 
 For example, when the stats analyzer is enabled, `maintenance.optimizer.stats.enabled`
 determines which tables are eligible for collection:
@@ -47,6 +44,7 @@ with their own value keep it.
 | `createNamespace(namespace)` | Creates metadata with an empty property map. |
 | `createNamespace(namespace, properties)` | Creates metadata with the supplied properties. |
 | `loadNamespaceMetadata(namespace)` | Returns an immutable property map. Missing metadata throws `NoSuchNamespaceException`. |
+| `findNamespaceMetadata(namespace)` | Returns the immutable property map, or `Optional.empty()` for missing metadata. Other failures throw the checked `NamespaceMetadataReadException`. |
 | `setProperties(namespace, updates)` | Applies sparse updates and returns whether the service acknowledged an updated key. |
 | `removeProperties(namespace, removals)` | Removes requested keys and returns whether any key was removed. |
 | `dropNamespace(namespace)` | Deletes the namespace metadata and leaves tables and views intact. Returns `true` on deletion or `false` if the metadata was absent. |

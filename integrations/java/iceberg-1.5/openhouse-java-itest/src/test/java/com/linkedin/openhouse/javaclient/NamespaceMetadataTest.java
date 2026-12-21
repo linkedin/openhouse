@@ -22,9 +22,7 @@ import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import okhttp3.mockwebserver.SocketPolicy;
 import org.apache.iceberg.CatalogProperties;
-import org.apache.iceberg.Table;
 import org.apache.iceberg.catalog.Namespace;
-import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.ForbiddenException;
@@ -65,46 +63,36 @@ class NamespaceMetadataTest {
   }
 
   @Test
-  void effectivePropertyUsesTheSpecifiedTableAndItsDatabase() throws Exception {
-    OpenHouseCatalog catalogWithTable = spy(catalog);
-    TableIdentifier identifier = TableIdentifier.of("sales", "orders");
-    Table table = mock(Table.class);
-    doReturn(table).when(catalogWithTable).loadTable(identifier);
-    when(table.properties()).thenReturn(Collections.singletonMap("override", ""));
-
+  void tableValueWinsAndAnEmptyTableValueDoesNotFallBack() {
+    Map<String, String> database = Collections.singletonMap("retention", "30d");
     assertEquals(
-        Optional.of(""), catalogWithTable.getEffectiveTableProperty(identifier, "override"));
-    assertEquals(0, tableService.getRequestCount());
-    respond(200, "{\"namespace\":[\"sales\"],\"properties\":{\"retention\":\"30d\"}}");
+        Optional.of(""),
+        OpenHouseCatalog.effectiveTableProperty(
+            Collections.singletonMap("retention", ""), database, "retention"));
     assertEquals(
-        Optional.of("30d"), catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
+        Optional.of("30d"),
+        OpenHouseCatalog.effectiveTableProperty(Collections.emptyMap(), database, "retention"));
     assertEquals(
-        "/v1/openhouse/namespaces/sales", tableService.takeRequest(1, TimeUnit.SECONDS).getPath());
-    respond(200, "{\"namespace\":[\"sales\"],\"properties\":{}}");
-    assertEquals(
-        Optional.empty(), catalogWithTable.getEffectiveTableProperty(identifier, "missing"));
-    respond(404, "{}");
-    assertEquals(
-        Optional.empty(), catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
-    respond(403, "{}");
-    assertThrows(
-        ForbiddenException.class,
-        () -> catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
+        Optional.empty(),
+        OpenHouseCatalog.effectiveTableProperty(Collections.emptyMap(), database, "missing"));
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"orders", "sales.orders.snapshots"})
-  void effectivePropertyRejectsUnsupportedTableIdentifiersBeforeLoadingAnything(String name) {
-    OpenHouseCatalog catalogWithTable = spy(catalog);
-    TableIdentifier identifier = TableIdentifier.parse(name);
-    doThrow(new AssertionError("Table must not be loaded"))
-        .when(catalogWithTable)
-        .loadTable(identifier);
-
-    assertThrows(
-        ValidationException.class,
-        () -> catalogWithTable.getEffectiveTableProperty(identifier, "retention"));
-    assertEquals(0, tableService.getRequestCount());
+  @Test
+  void findNamespaceMetadataReturnsPropertiesOrEmptyAndDeclaresReadFailures() throws Exception {
+    respond(200, "{\"namespace\":[\"sales\"],\"properties\":{\"retention\":\"30d\"}}");
+    assertEquals(
+        Optional.of(Collections.singletonMap("retention", "30d")),
+        catalog.findNamespaceMetadata(Namespace.of("sales")));
+    assertEquals(
+        "/v1/openhouse/namespaces/sales", tableService.takeRequest(1, TimeUnit.SECONDS).getPath());
+    respond(404, "{}");
+    assertEquals(Optional.empty(), catalog.findNamespaceMetadata(Namespace.of("sales")));
+    respond(403, "{}");
+    NamespaceMetadataReadException failure =
+        assertThrows(
+            NamespaceMetadataReadException.class,
+            () -> catalog.findNamespaceMetadata(Namespace.of("sales")));
+    assertTrue(failure.getCause() instanceof ForbiddenException);
   }
 
   @Test

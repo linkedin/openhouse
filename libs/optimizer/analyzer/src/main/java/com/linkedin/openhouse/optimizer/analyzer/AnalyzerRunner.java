@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
+import com.linkedin.openhouse.javaclient.NamespaceMetadataReadException;
 import com.linkedin.openhouse.javaclient.OpenHouseCatalog;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
@@ -18,9 +19,6 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.catalog.Namespace;
-import org.apache.iceberg.exceptions.NoSuchNamespaceException;
-import org.apache.iceberg.exceptions.RESTException;
-import org.apache.iceberg.exceptions.ValidationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -101,13 +99,12 @@ public class AnalyzerRunner {
   }
 
   private Map<String, String> loadDatabaseProperties(String database) {
-    try {
-      return catalog
-          .map(client -> Map.copyOf(client.loadNamespaceMetadata(Namespace.of(database))))
-          .orElseGet(Map::of);
-    } catch (NoSuchNamespaceException missing) {
+    if (catalog.isEmpty()) {
       return Map.of();
-    } catch (RESTException | ValidationException failure) {
+    }
+    try {
+      return catalog.get().findNamespaceMetadata(Namespace.of(database)).orElseGet(Map::of);
+    } catch (NamespaceMetadataReadException failure) {
       log.warn(
           "Analyzing database {} with table properties only: namespace lookup failed",
           database,
@@ -238,7 +235,7 @@ public class AnalyzerRunner {
       List<TableDto> tables) {
 
     // Load the operation and history maps for the entire table batch. Aligned page-by-page
-    // pagination on these maps would leave keys in one map's page mismatched with the others' — a
+    // pagination on these maps would leave keys in one map's page mismatched with the others': a
     // table whose op/history happens to fall in a different page would be misread as "no current
     // op / no history" and trigger duplicate scheduling. Correctness requires the maps to be
     // complete relative to the tables being processed; the working set is bounded by tables-in-db,

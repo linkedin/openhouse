@@ -508,26 +508,22 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
-    return loadNamespaceProperties(namespace);
+    return readNamespaceProperties(namespace)
+        .orElseThrow(() -> new NoSuchNamespaceException("Namespace metadata does not exist"));
   }
 
   /**
-   * Returns the table override or its database default, or empty when neither defines the key.
+   * Returns immutable namespace properties, or empty when the namespace has no metadata.
    *
-   * @throws ValidationException if {@code tableId} does not name an ordinary table in a one-level
-   *     database namespace. Metadata table identifiers are rejected before any metadata is loaded.
+   * @throws NamespaceMetadataReadException if the namespace is invalid or the read fails
    */
-  public Optional<String> getEffectiveTableProperty(TableIdentifier tableId, String key) {
-    if (!isValidIdentifier(tableId)) {
-      throw new ValidationException(
-          "Expected an ordinary table identifier with a one-level database namespace: %s", tableId);
+  public Optional<Map<String, String>> findNamespaceMetadata(Namespace namespace)
+      throws NamespaceMetadataReadException {
+    try {
+      return readNamespaceProperties(namespace);
+    } catch (RESTException | ValidationException failure) {
+      throw new NamespaceMetadataReadException(namespace, failure);
     }
-    Map<String, String> properties = loadTable(tableId).properties();
-    Map<String, String> defaults =
-        properties.containsKey(key)
-            ? Collections.emptyMap()
-            : namespaceDefaults(tableId.namespace());
-    return effectiveTableProperty(properties, defaults, key);
   }
 
   /**
@@ -538,14 +534,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
       Map<String, String> tableProperties, Map<String, String> databaseProperties, String key) {
     return Optional.ofNullable(
         tableProperties.containsKey(key) ? tableProperties.get(key) : databaseProperties.get(key));
-  }
-
-  private Map<String, String> namespaceDefaults(Namespace namespace) {
-    try {
-      return loadNamespaceMetadata(namespace);
-    } catch (NoSuchNamespaceException missing) {
-      return Collections.emptyMap();
-    }
   }
 
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
@@ -575,7 +563,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     return updateNamespaceProperties(namespace, Collections.emptyMap(), properties);
   }
 
-  private Map<String, String> loadNamespaceProperties(Namespace namespace) {
+  private Optional<Map<String, String>> readNamespaceProperties(Namespace namespace) {
     String name = namespacePathSegment(namespace);
     NamespaceResponse response;
     try {
@@ -584,14 +572,15 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
               namespaceApi
                   .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name)
                   .block());
-    } catch (WebClientResponseException.NotFound failure) {
-      throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
+    } catch (WebClientResponseException.NotFound missing) {
+      return Optional.empty();
     } catch (RuntimeException failure) {
       throw namespaceFailure(failure);
     }
-    return Collections.unmodifiableMap(
-        new HashMap<>(
-            Optional.ofNullable(response.getProperties()).orElseGet(Collections::emptyMap)));
+    return Optional.of(
+        Collections.unmodifiableMap(
+            new HashMap<>(
+                Optional.ofNullable(response.getProperties()).orElseGet(Collections::emptyMap))));
   }
 
   private boolean updateNamespaceProperties(
