@@ -76,14 +76,11 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
           String.format(
               "size : provided %s, must be between 1 and %s", size, MAX_EXPIRED_PAGE_SIZE));
     }
-    Optional<ExpiredTableCursor> cursor = Optional.empty();
-    if (pageToken != null) {
-      try {
-        cursor = Optional.of(ExpiredTablesPageToken.decode(pageToken));
-      } catch (IllegalArgumentException e) {
-        validationFailures.add(
-            "pageToken : must be the " + NEXT_PAGE_TOKEN_HEADER + " of a previous response");
-      }
+    Optional<ExpiredTableCursor> cursor =
+        Optional.ofNullable(pageToken).flatMap(ExpiredTablesPageToken::decode);
+    if (pageToken != null && !cursor.isPresent()) {
+      validationFailures.add(
+          "pageToken : must be the " + NEXT_PAGE_TOKEN_HEADER + " of a previous response");
     }
     if (!validationFailures.isEmpty()) {
       throw new RequestValidationFailureException(validationFailures);
