@@ -105,6 +105,7 @@ class NamespaceMetadataTest {
   @Test
   void findNamespaceMetadataFailsWhenTheReadGetsNoResponse() {
     tableService.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
+    long start = System.nanoTime();
     NamespaceMetadataReadException failure =
         assertTimeoutPreemptively(
             Duration.ofSeconds(45),
@@ -112,6 +113,7 @@ class NamespaceMetadataTest {
                 assertThrows(
                     NamespaceMetadataReadException.class,
                     () -> catalog.findNamespaceMetadata(Namespace.of("sales"))));
+    assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(30)) >= 0);
     assertTrue(failure.getCause() instanceof RESTException);
   }
 

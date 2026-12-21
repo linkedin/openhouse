@@ -25,7 +25,8 @@ Optional<String> value =
 It throws the checked `NamespaceMetadataReadException` when the namespace is invalid or the read
 fails. Its cause is the Iceberg exception listed under "Permissions and failures."
 
-A database without namespace metadata counts as unset; a failed read is not. Changing a database value affects
+A database without namespace metadata counts as unset. A failed read throws, so each reader
+chooses its fallback; the optimizer applies only table values. Changing a database value affects
 tables that inherit that key only where a reader applies this rule; tables with their own
 value keep it.
 
@@ -109,7 +110,9 @@ a certificate the default trust store does not accept. The catalog identity need
 
 If a read fails or gets no response within 30 seconds, the optimizer logs the failure and
 applies only table values, so tables that inherit the key are off until a later read
-succeeds. A missing setting from this section shows up only as that logged failure.
+succeeds. Without `optimizer.catalog.uri`, the optimizer reads no database values and logs
+nothing, so only table values apply. A missing token, trust store, or privilege causes a
+read failure, which the optimizer logs.
 
 ## Version and deployment
 

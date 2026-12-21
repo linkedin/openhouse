@@ -525,13 +525,13 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   public Optional<Map<String, String>> findNamespaceMetadata(Namespace namespace)
       throws NamespaceMetadataReadException {
-    Optional<ValidationException> invalid = invalidNamespace(namespace);
-    if (invalid.isPresent()) {
-      throw new NamespaceMetadataReadException(namespace, invalid.get());
-    }
+    String segment =
+        pathSegment(namespace)
+            .orElseThrow(
+                () -> new NamespaceMetadataReadException(namespace, invalidNamespace(namespace)));
     try {
       return namespaceApi
-          .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, namespace.level(0))
+          .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, segment)
           .timeout(NAMESPACE_READ_TIMEOUT)
           .map(OpenHouseCatalog::requireBody)
           .map(
@@ -609,24 +609,20 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   }
 
   private static String namespacePathSegment(Namespace namespace) {
-    Optional<ValidationException> invalid = invalidNamespace(namespace);
-    if (invalid.isPresent()) {
-      throw invalid.get();
-    }
-    return namespace.level(0);
+    return pathSegment(namespace).orElseThrow(() -> invalidNamespace(namespace));
   }
 
-  private static Optional<ValidationException> invalidNamespace(Namespace namespace) {
-    if (namespace.length() != 1) {
-      return Optional.of(
-          new ValidationException("Expected one namespace level, got '%s'", namespace));
-    }
-    String name = namespace.level(0);
-    if (name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/")) {
-      return Optional.of(
-          new ValidationException("Namespace '%s' is not a single path segment", name));
-    }
-    return Optional.empty();
+  private static Optional<String> pathSegment(Namespace namespace) {
+    return Optional.of(namespace)
+        .filter(candidate -> candidate.length() == 1)
+        .map(candidate -> candidate.level(0))
+        .filter(
+            name ->
+                !name.isEmpty() && !name.equals(".") && !name.equals("..") && !name.contains("/"));
+  }
+
+  private static ValidationException invalidNamespace(Namespace namespace) {
+    return new ValidationException("Namespace '%s' must be one path segment", namespace);
   }
 
   private static <T> ResponseEntity<T> requireSuccess(ResponseEntity<T> response) {

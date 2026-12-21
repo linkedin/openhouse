@@ -114,6 +114,10 @@ class StatsCollectionNamespaceTest {
       assertThat(tables.getRequestCount()).isEqualTo(3);
       verify(operations).save(argThat(row -> row.getTableName().equals("explicit")));
       verify(operations, times(2)).save(any());
+      tables.enqueue(new MockResponse().setResponseCode(503));
+      runner.analyze(AnalyzeRequest.builder().table(orders).build());
+      assertThat(tables.getRequestCount()).isEqualTo(4);
+      verify(operations, times(2)).save(any());
     }
   }
 }
