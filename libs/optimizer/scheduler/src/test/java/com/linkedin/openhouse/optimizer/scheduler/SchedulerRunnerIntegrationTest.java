@@ -73,7 +73,7 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  @EnumSource(OperationTypeDto.class)
+  @EnumSource(value = OperationTypeDto.class, mode = EnumSource.Mode.EXCLUDE, names = "REPLICATION")
   void schedule_groupsByDatabaseAndAccount_andCommitsEachJob(OperationTypeDto type) {
     TableOperationsRow a = seed(type, "db1", "a", "alice", 600_000L);
     TableOperationsRow b = seed(type, "db1", "b", "alice", 500_000L);
@@ -103,7 +103,7 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  @EnumSource(OperationTypeDto.class)
+  @EnumSource(value = OperationTypeDto.class, mode = EnumSource.Mode.EXCLUDE, names = "REPLICATION")
   void schedule_missingCreator_leavesOperationUnclaimed(OperationTypeDto type) {
     TableOperationsRow missing = seed(type, "db1", "missing", null, 10L);
     TableOperationsRow valid = seed(type, "db1", "valid", "alice", 10L);
@@ -120,7 +120,7 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  @EnumSource(OperationTypeDto.class)
+  @EnumSource(value = OperationTypeDto.class, mode = EnumSource.Mode.EXCLUDE, names = "REPLICATION")
   void schedule_failedLaunch_releasesClaimForRetry(OperationTypeDto type) {
     TableOperationsRow row = seed(type, "db1", "a", "alice", 10L);
     doAnswer(

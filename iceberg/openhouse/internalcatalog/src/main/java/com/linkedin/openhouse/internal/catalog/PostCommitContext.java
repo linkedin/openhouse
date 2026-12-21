@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.internal.catalog;
 
+import lombok.AllArgsConstructor;
 import lombok.Value;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.TableIdentifier;
@@ -15,6 +16,7 @@ import org.apache.iceberg.catalog.TableIdentifier;
  * logic.
  */
 @Value
+@AllArgsConstructor
 public class PostCommitContext {
 
   /** The committed (or dropped) table. Its namespace is the database. */
@@ -38,4 +40,15 @@ public class PostCommitContext {
    * be null if the table carries no UUID.
    */
   String tableUuid;
+
+  String previousPolicies;
+  long revision;
+
+  public PostCommitContext(
+      TableIdentifier tableIdentifier,
+      TableMetadata committedMetadata,
+      CommitType commitType,
+      String tableUuid) {
+    this(tableIdentifier, committedMetadata, commitType, tableUuid, null, -1);
+  }
 }

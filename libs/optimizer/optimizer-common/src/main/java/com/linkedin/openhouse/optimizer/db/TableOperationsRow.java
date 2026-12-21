@@ -83,6 +83,15 @@ public class TableOperationsRow {
   @Column(name = "job_id", length = 255)
   private String jobId;
 
+  @Column(name = "replication_destination", length = 128)
+  private String replicationDestination;
+
+  @Column(name = "replication_interval", length = 64)
+  private String replicationInterval;
+
+  @Column(name = "replication_owner", length = 512)
+  private String replicationOwner;
+
   /**
    * Number of attempts in the current retry sequence for this {@code (table_uuid, operation_type)}:
    * 1 for the first attempt (including the first after a success), incremented per retry, and reset

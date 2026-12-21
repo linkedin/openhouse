@@ -670,7 +670,7 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
           metricsReporter.count(InternalCatalogMetricsConstant.COMMIT_STATE_UNKNOWN);
           break;
         case SUCCESS:
-          runPostCommitOperations(committedMetadata, commitType);
+          runPostCommitOperations(base, committedMetadata, commitType, version);
           break;
         default:
           break; /*should never happen, kept to silence SpotBugs*/
@@ -796,7 +796,10 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
   }
 
   private void runPostCommitOperations(
-      Optional<TableMetadata> committedMetadata, CommitType commitType) {
+      TableMetadata base,
+      Optional<TableMetadata> committedMetadata,
+      CommitType commitType,
+      int version) {
     if (postCommitOperationRunner == null || !postCommitOperationRunner.isEnabled()) {
       return;
     }
@@ -808,7 +811,11 @@ public class OpenHouseInternalTableOperations extends BaseMetastoreTableOperatio
                       tableIdentifier,
                       metadata,
                       commitType,
-                      metadata.properties().get(CatalogConstants.OPENHOUSE_UUID_KEY))));
+                      metadata.properties().get(CatalogConstants.OPENHOUSE_UUID_KEY),
+                      base == null
+                          ? null
+                          : base.properties().get(getCanonicalFieldName("policies")),
+                      version)));
     } catch (Exception e) {
       // Exception, not Throwable: an Error such as OOM must propagate rather than be swallowed.
       log.error(

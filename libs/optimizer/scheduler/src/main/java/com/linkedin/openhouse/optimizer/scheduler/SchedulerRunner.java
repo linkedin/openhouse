@@ -60,6 +60,7 @@ public class SchedulerRunner {
   private final AccountResolver accountResolver;
   private final String resultsEndpoint;
   private final Map<OperationTypeDto, BinPacker> registry;
+  private final Optional<ReplicationScheduler> replicationScheduler;
 
   public SchedulerRunner(
       TableOperationsRepository operationsRepo,
@@ -67,7 +68,14 @@ public class SchedulerRunner {
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
       String resultsEndpoint) {
-    this(operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint, Map.of());
+    this(
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        Map.of(),
+        Optional.empty());
   }
 
   private SchedulerRunner(
@@ -76,13 +84,15 @@ public class SchedulerRunner {
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
       String resultsEndpoint,
-      Map<OperationTypeDto, BinPacker> registry) {
+      Map<OperationTypeDto, BinPacker> registry,
+      Optional<ReplicationScheduler> replicationScheduler) {
     this.operationsRepo = operationsRepo;
     this.statsRepo = statsRepo;
     this.jobsClient = jobsClient;
     this.accountResolver = accountResolver;
     this.resultsEndpoint = resultsEndpoint;
     this.registry = registry;
+    this.replicationScheduler = replicationScheduler;
   }
 
   /**
@@ -94,7 +104,24 @@ public class SchedulerRunner {
     HashMap<OperationTypeDto, BinPacker> next = new HashMap<>(registry);
     next.put(type, packer);
     return new SchedulerRunner(
-        operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint, Map.copyOf(next));
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        Map.copyOf(next),
+        replicationScheduler);
+  }
+
+  public SchedulerRunner withReplicationScheduler(ReplicationScheduler scheduler) {
+    return new SchedulerRunner(
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        registry,
+        Optional.of(scheduler));
   }
 
   public Set<OperationTypeDto> getRegisteredOperationTypes() {
@@ -107,6 +134,27 @@ public class SchedulerRunner {
 
   public void schedule(
       OperationTypeDto type, Optional<String> databaseName, Optional<String> tableName) {
+    if (type == OperationTypeDto.REPLICATION) {
+      throw new IllegalArgumentException("Replication scheduling requires a table UUID");
+    }
+    schedule(type, Optional.empty(), databaseName, tableName);
+  }
+
+  public void scheduleForTable(OperationTypeDto type, String tableUuid) {
+    if (type == OperationTypeDto.REPLICATION) {
+      replicationScheduler
+          .orElseThrow(() -> new IllegalStateException("No replication scheduler configured"))
+          .scheduleForTable(tableUuid);
+      return;
+    }
+    schedule(type, Optional.of(tableUuid), Optional.empty(), Optional.empty());
+  }
+
+  private void schedule(
+      OperationTypeDto type,
+      Optional<String> tableUuid,
+      Optional<String> databaseName,
+      Optional<String> tableName) {
     Comparator<TableOperationsRow> oldestFirst =
         Comparator.comparing(TableOperationsRow::getCreatedAt)
             .thenComparing(TableOperationsRow::getId);
@@ -119,7 +167,7 @@ public class SchedulerRunner {
             .find(
                 Optional.of(type.toDb()),
                 Optional.of(OperationStatus.PENDING),
-                Optional.empty(),
+                tableUuid,
                 databaseName,
                 tableName,
                 Optional.empty(),

@@ -40,6 +40,58 @@ public class CommitStatsPublishOperationTest {
   }
 
   @Test
+  void publishesOnlyChangedReplicationConfigWithoutStatsOptIn() throws Exception {
+    String config =
+        "\"replication\":{\"config\":[{\"destination\":\"test\",\"interval\":\"12H\"}]}";
+    Map<String, String> properties = propsWith("uuid-123", null);
+    properties.put(getCanonicalFieldName("policies"), "{" + config + "}");
+    TableMetadata md = metadataWith(properties);
+    ReplicationPolicyPublishOperation replication =
+        new ReplicationPolicyPublishOperation(
+            (event, revision, destinations) -> {
+              Assertions.assertEquals(
+                  revision == 3 ? Map.of() : Map.of("test", "12H"), destinations);
+              published.add(event);
+            });
+    replication.execute(
+        new PostCommitContext(TABLE, md, CommitType.METADATA_UPDATE, "uuid-123", "{}", 1));
+    replication.execute(
+        new PostCommitContext(
+            TABLE,
+            md,
+            CommitType.METADATA_UPDATE,
+            "uuid-123",
+            "{\"unrelated\":1," + config + "}",
+            2));
+    replication.execute(
+        new PostCommitContext(
+            TABLE,
+            metadataWith(propsWith("uuid-123", null)),
+            CommitType.METADATA_UPDATE,
+            "uuid-123",
+            "{" + config + "}",
+            3));
+    Map<String, String> rescheduled = propsWith("uuid-123", null);
+    rescheduled.put(
+        getCanonicalFieldName("policies"),
+        "{"
+            + config.replace("\"interval\"", "\"cronSchedule\":\"0 0 1 * * ?\",\"interval\"")
+            + "}");
+    replication.execute(
+        new PostCommitContext(
+            TABLE,
+            metadataWith(rescheduled),
+            CommitType.METADATA_UPDATE,
+            "uuid-123",
+            "{" + config + "}",
+            4));
+    Assertions.assertEquals(3, published.size());
+    Assertions.assertEquals(properties, published.get(0).getTableProperties());
+    Assertions.assertFalse(
+        published.get(1).getTableProperties().containsKey(getCanonicalFieldName("policies")));
+  }
+
+  @Test
   void testPublishesWhenTablePropertyEnabledAndUuidPresent() throws Exception {
     op.execute(
         new PostCommitContext(

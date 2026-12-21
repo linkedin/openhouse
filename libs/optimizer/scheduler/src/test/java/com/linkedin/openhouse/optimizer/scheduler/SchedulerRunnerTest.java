@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.scheduler;
 
 import static com.linkedin.openhouse.optimizer.model.OperationTypeDto.ORPHAN_FILES_DELETION;
+import static com.linkedin.openhouse.optimizer.model.OperationTypeDto.REPLICATION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -128,6 +129,80 @@ class SchedulerRunnerTest {
   }
 
   // ---- Tests ----
+
+  @Test
+  void replicationCannotBeSubmittedByTheBatchScheduler() {
+    org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+        .isThrownBy(() -> runner.schedule(REPLICATION, Optional.empty(), Optional.empty()))
+        .withMessageContaining("table UUID");
+    verifyNoInteractions(operationsRepo, jobsClient);
+  }
+
+  @Test
+  void replicationSubmitsEachClaimedRowWithoutUsingBatchJobs() {
+    String uuid = UUID.randomUUID().toString();
+    TableOperationsRow first =
+        pendingRow(uuid, "db", "t").toBuilder().operationType(REPLICATION.toDb()).build();
+    TableOperationsRow second = first.toBuilder().id(UUID.randomUUID().toString()).build();
+    when(operationsRepo.find(
+            eq(Optional.of(REPLICATION.toDb())),
+            eq(Optional.of(OperationStatus.PENDING)),
+            eq(Optional.of(uuid)),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            any()))
+        .thenReturn(List.of(first, second));
+    for (TableOperationsRow row : List.of(first, second)) {
+      when(operationsRepo.updateBatch(
+              eq(List.of(row.getId())),
+              eq(OperationStatus.PENDING),
+              eq(OperationStatus.SCHEDULING),
+              any(),
+              any()))
+          .thenReturn(1);
+      when(operationsRepo.updateBatch(
+              List.of(row.getId()),
+              OperationStatus.SCHEDULING,
+              OperationStatus.SCHEDULED,
+              Optional.empty(),
+              Optional.of("run-" + row.getId())))
+          .thenReturn(1);
+    }
+    List<String> submitted = new java.util.ArrayList<>();
+    runner
+        .withReplicationScheduler(
+            new ReplicationScheduler(
+                operationsRepo,
+                op -> {
+                  submitted.add(op.getId());
+                  return "run-" + op.getId();
+                },
+                org.springframework.transaction.support.TransactionOperations.withoutTransaction()))
+        .scheduleForTable(REPLICATION, uuid);
+    assertThat(submitted).containsExactly(first.getId(), second.getId());
+    verifyNoInteractions(statsRepo, jobsClient);
+  }
+
+  @Test
+  void scheduleForTable_queriesOnlyPendingWorkForTheRequestedTypeAndUuid() {
+    String tableUuid = UUID.randomUUID().toString();
+    runner.scheduleForTable(ORPHAN_FILES_DELETION, tableUuid);
+
+    verify(operationsRepo)
+        .find(
+            eq(Optional.of(ORPHAN_FILES_DELETION.toDb())),
+            eq(Optional.of(OperationStatus.PENDING)),
+            eq(Optional.of(tableUuid)),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            any());
+    verifyNoMoreInteractions(operationsRepo);
+    verifyNoInteractions(jobsClient);
+  }
 
   @Test
   void schedule_unknownOperationType_doesNotLaunch() {
