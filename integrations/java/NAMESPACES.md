@@ -83,7 +83,7 @@ may be absent from the list. `namespaceExists()` remains unsupported.
 Set `maintenance.optimizer.stats.enabled=true` on the database to opt its tables into
 scheduled collection. The optimizer treats `"true"` in any letter case as enabled; all other
 values are off. If `analyzer.stats.enabled=false`, collection stays off regardless of either
-value.
+value, and the optimizer reads no database values.
 
 | Table value | Database value | Effective value | Stats collection |
 |---|---|---|---|
@@ -107,14 +107,15 @@ sends it as a bearer token. An HTTPS URL requires `optimizer.catalog.trust-store
 catalog identity needs
 `GET_TABLE_METADATA` to read database values.
 
-If a read fails or gets no response within 30 seconds, the optimizer logs the failure and
-applies only table values, so tables that inherit the key are off until a later read
-succeeds. Scans read databases one at a time, so a Tables Service that stops responding adds
-up to 30 seconds per database to each scan, including for analyzers that don't use database
-values. Without `optimizer.catalog.uri`, the optimizer reads no database values and logs
-nothing, so only table values apply. A missing token or privilege, or a trust store that
-rejects the server certificate, causes a read failure, which the optimizer logs. With
-`analyzer.stats.enabled=false`, the optimizer reads no database values.
+When the optimizer can't use database values, only table values apply:
+
+| Condition | Reads database values | Logs | Tables that inherit the key |
+|---|---|---|---|
+| Read fails: no response within 30 seconds, a missing token or privilege, or a trust store that rejects the server certificate | Yes | Yes | Off until a later read succeeds |
+| `optimizer.catalog.uri` unset | No | No | Off |
+
+Scans read databases one at a time, so a Tables Service that stops responding adds up to 30
+seconds per database to each scan, including for analyzers that don't use database values.
 
 ## Version and deployment
 

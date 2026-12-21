@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -112,10 +113,11 @@ class StatsCollectionNamespaceTest {
       AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
       AnalyzeRequest scan = AnalyzeRequest.builder().build();
       runner.analyze(scan);
-      RecordedRequest salesRead = tables.takeRequest();
+      RecordedRequest salesRead = tables.takeRequest(1, TimeUnit.SECONDS);
       assertThat(salesRead.getPath()).isEqualTo("/v1/openhouse/namespaces/sales");
       assertThat(salesRead.getHeader("Authorization")).isEqualTo("Bearer test-token");
-      assertThat(tables.takeRequest().getPath()).isEqualTo("/v1/openhouse/namespaces/hr");
+      assertThat(tables.takeRequest(1, TimeUnit.SECONDS).getPath())
+          .isEqualTo("/v1/openhouse/namespaces/hr");
       assertThat(tables.getRequestCount()).isEqualTo(2);
       verify(operations)
           .save(
@@ -169,7 +171,8 @@ class StatsCollectionNamespaceTest {
       TableDto orders = table("orders");
       tables.enqueue(defaults("sales", "true"));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
-      assertThat(tables.takeRequest().getPath()).isEqualTo("/v1/openhouse/namespaces/sales");
+      assertThat(tables.takeRequest(1, TimeUnit.SECONDS).getPath())
+          .isEqualTo("/v1/openhouse/namespaces/sales");
       verify(operations).save(argThat(row -> row.getTableName().equals("orders")));
       assertThat(orders.withDatabaseProperties(Map.of(STATS_ENABLED_PROPERTY, "true")).toRow())
           .isEqualTo(orders.toRow());

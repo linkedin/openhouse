@@ -556,7 +556,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   private static Optional<Map<String, String>> namespaceProperties(
       Namespace namespace, NamespaceRead read) throws NamespaceMetadataReadException {
-    if (read.response.isEmpty()) {
+    if (!read.response.isPresent()) {
       return Optional.empty();
     }
     ResponseEntity<NamespaceResponse> entity = read.response.get();
