@@ -508,8 +508,12 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
-    return readNamespaceProperties(namespace)
-        .orElseThrow(() -> new NoSuchNamespaceException("Namespace metadata does not exist"));
+    try {
+      return findNamespaceMetadata(namespace)
+          .orElseThrow(() -> new NoSuchNamespaceException("Namespace metadata does not exist"));
+    } catch (NamespaceMetadataReadException failure) {
+      throw failure.icebergFailure();
+    }
   }
 
   /**
@@ -519,11 +523,39 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   public Optional<Map<String, String>> findNamespaceMetadata(Namespace namespace)
       throws NamespaceMetadataReadException {
-    try {
-      return readNamespaceProperties(namespace);
-    } catch (RESTException | ValidationException failure) {
-      throw new NamespaceMetadataReadException(namespace, failure);
+    Optional<ValidationException> invalid = invalidNamespace(namespace);
+    if (invalid.isPresent()) {
+      throw new NamespaceMetadataReadException(namespace, invalid.get());
     }
+    Optional<ResponseEntity<NamespaceResponse>> found;
+    try {
+      found =
+          namespaceApi
+              .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, namespace.level(0))
+              .map(Optional::of)
+              .onErrorResume(
+                  WebClientResponseException.NotFound.class, missing -> Mono.just(Optional.empty()))
+              .switchIfEmpty(Mono.error(new RESTException("Namespace response is missing")))
+              .block();
+    } catch (RuntimeException failure) {
+      throw new NamespaceMetadataReadException(namespace, namespaceFailure(failure));
+    }
+    if (!found.isPresent()) {
+      return Optional.empty();
+    }
+    ResponseEntity<NamespaceResponse> response = found.get();
+    if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+      throw new NamespaceMetadataReadException(
+          namespace,
+          new RESTException(
+              "Namespace response has status %s and %s body",
+              response.getStatusCode(), response.getBody() == null ? "no" : "a"));
+    }
+    return Optional.of(
+        Collections.unmodifiableMap(
+            new HashMap<>(
+                Optional.ofNullable(response.getBody().getProperties())
+                    .orElseGet(Collections::emptyMap))));
   }
 
   /**
@@ -563,26 +595,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     return updateNamespaceProperties(namespace, Collections.emptyMap(), properties);
   }
 
-  private Optional<Map<String, String>> readNamespaceProperties(Namespace namespace) {
-    String name = namespacePathSegment(namespace);
-    NamespaceResponse response;
-    try {
-      response =
-          requireBody(
-              namespaceApi
-                  .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name)
-                  .block());
-    } catch (WebClientResponseException.NotFound missing) {
-      return Optional.empty();
-    } catch (RuntimeException failure) {
-      throw namespaceFailure(failure);
-    }
-    return Optional.of(
-        Collections.unmodifiableMap(
-            new HashMap<>(
-                Optional.ofNullable(response.getProperties()).orElseGet(Collections::emptyMap))));
-  }
-
   private boolean updateNamespaceProperties(
       Namespace namespace, Map<String, String> updates, Set<String> removals) {
     String name = namespacePathSegment(namespace);
@@ -609,14 +621,24 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   }
 
   private static String namespacePathSegment(Namespace namespace) {
+    Optional<ValidationException> invalid = invalidNamespace(namespace);
+    if (invalid.isPresent()) {
+      throw invalid.get();
+    }
+    return namespace.level(0);
+  }
+
+  private static Optional<ValidationException> invalidNamespace(Namespace namespace) {
     if (namespace.length() != 1) {
-      throw new ValidationException("Expected one namespace level, got '%s'", namespace);
+      return Optional.of(
+          new ValidationException("Expected one namespace level, got '%s'", namespace));
     }
     String name = namespace.level(0);
     if (name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/")) {
-      throw new ValidationException("Namespace '%s' is not a single path segment", name);
+      return Optional.of(
+          new ValidationException("Namespace '%s' is not a single path segment", name));
     }
-    return name;
+    return Optional.empty();
   }
 
   private static <T> ResponseEntity<T> requireSuccess(ResponseEntity<T> response) {

@@ -93,6 +93,12 @@ class NamespaceMetadataTest {
             NamespaceMetadataReadException.class,
             () -> catalog.findNamespaceMetadata(Namespace.of("sales")));
     assertTrue(failure.getCause() instanceof ForbiddenException);
+    NamespaceMetadataReadException invalid =
+        assertThrows(
+            NamespaceMetadataReadException.class,
+            () -> catalog.findNamespaceMetadata(Namespace.of("sales", "orders")));
+    assertTrue(invalid.getCause() instanceof ValidationException);
+    assertEquals(3, tableService.getRequestCount());
   }
 
   @Test

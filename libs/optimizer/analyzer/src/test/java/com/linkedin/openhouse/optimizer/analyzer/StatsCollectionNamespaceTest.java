@@ -98,7 +98,7 @@ class StatsCollectionNamespaceTest {
       tables.enqueue(defaults("true"));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
       verify(operations).save(argThat(row -> row.getTableName().equals("orders")));
-      assertThat(orders.toRow().getTableProperties()).isEmpty();
+      verify(context.getBean(TableStatsRepository.class), never()).save(any());
       tables.enqueue(new MockResponse().setResponseCode(404));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
       tables.enqueue(new MockResponse().setResponseCode(503));

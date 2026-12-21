@@ -47,7 +47,7 @@ import org.springframework.stereotype.Component;
  * <p>All scheduling intervals are configurable via {@code application.properties}.
  *
  * <p><b>Global toggle.</b> Registered as a bean unless {@code analyzer.stats.enabled=false} (on by
- * default). This deployment-wide flag is distinct from the per-table opt-in property {@code
+ * default). This deployment-wide flag is distinct from the opt-in property {@code
  * maintenance.optimizer.stats.enabled}.
  */
 @Component

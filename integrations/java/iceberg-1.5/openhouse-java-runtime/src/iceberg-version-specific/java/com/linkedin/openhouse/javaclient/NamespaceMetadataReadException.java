@@ -2,9 +2,17 @@ package com.linkedin.openhouse.javaclient;
 
 import org.apache.iceberg.catalog.Namespace;
 
-/** Namespace metadata could not be read; the cause carries the rejection or transport failure. */
+/** Namespace metadata could not be read; the cause is the matching Iceberg exception. */
 public class NamespaceMetadataReadException extends Exception {
-  public NamespaceMetadataReadException(Namespace namespace, RuntimeException cause) {
-    super("Failed to read namespace metadata for " + namespace, cause);
+  private final RuntimeException icebergFailure;
+
+  NamespaceMetadataReadException(Namespace namespace, RuntimeException icebergFailure) {
+    super("Failed to read namespace metadata for " + namespace, icebergFailure);
+    this.icebergFailure = icebergFailure;
+  }
+
+  /** The exception {@link OpenHouseCatalog#loadNamespaceMetadata} throws for this failure. */
+  RuntimeException icebergFailure() {
+    return icebergFailure;
   }
 }
