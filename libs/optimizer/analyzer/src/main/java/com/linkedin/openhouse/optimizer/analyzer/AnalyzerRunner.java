@@ -83,7 +83,8 @@ public class AnalyzerRunner {
     if (request.getTable().isPresent()) {
       TableDto table = request.getTable().get();
       analyzeTable(
-          table.withDatabaseProperties(loadDatabaseProperties(selected, table.getDatabaseName())),
+          table.withDatabaseProperties(
+              loadDatabaseProperties(selected, table.getDatabaseName(), List.of(table))),
           selected);
       return;
     }
@@ -100,9 +101,10 @@ public class AnalyzerRunner {
   }
 
   private Map<String, String> loadDatabaseProperties(
-      List<OperationAnalyzer> selected, String database) {
+      List<OperationAnalyzer> selected, String database, List<TableDto> tables) {
     if (catalog.isEmpty()
-        || selected.stream().noneMatch(OperationAnalyzer::readsDatabaseProperties)) {
+        || selected.stream()
+            .noneMatch(analyzer -> tables.stream().anyMatch(analyzer::readsDatabaseProperties))) {
       return Map.of();
     }
     try {
@@ -219,11 +221,14 @@ public class AnalyzerRunner {
       String databaseName,
       Optional<String> tableName,
       Optional<String> tableUuid) {
-    Map<String, String> databaseProperties = loadDatabaseProperties(selected, databaseName);
-    List<TableDto> tables =
+    List<TableDto> stored =
         statsRepo.find(Optional.of(databaseName), tableName, tableUuid, Pageable.unpaged()).stream()
             .filter(row -> row.getTableUuid() != null)
             .map(TableDto::fromRow)
+            .collect(Collectors.toList());
+    Map<String, String> databaseProperties = loadDatabaseProperties(selected, databaseName, stored);
+    List<TableDto> tables =
+        stored.stream()
             .map(table -> table.withDatabaseProperties(databaseProperties))
             .collect(Collectors.toList());
     selected.forEach(

@@ -63,7 +63,7 @@ class StatsCollectionNamespaceTest {
   }
 
   @Test
-  void scanReadsEachDatabaseOnceAndPicksUpChangesOnTheNextScan() throws Exception {
+  void scanReadsEachDatabaseOnceAndKeepsExplicitValuesWhenAReadFails() throws Exception {
     try (MockWebServer tables = new MockWebServer();
         AnnotationConfigApplicationContext context =
             optimizerContext(
@@ -84,9 +84,15 @@ class StatsCollectionNamespaceTest {
                       .build()
                       .toRow()));
       when(stats.find(eq(Optional.of("hr")), any(), any(), any()))
-          .thenReturn(List.of(table("hr", "staff").toRow()));
-      Map<String, String> databaseValues =
-          new ConcurrentHashMap<>(Map.of("sales", "True", "hr", "false"));
+          .thenReturn(
+              List.of(
+                  table("hr", "staff").toRow(),
+                  table("hr", "payroll")
+                      .toBuilder()
+                      .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "TRUE"))
+                      .build()
+                      .toRow()));
+      Map<String, String> databaseValues = new ConcurrentHashMap<>(Map.of("sales", "True"));
       tables.setDispatcher(
           new Dispatcher() {
             @Override
@@ -94,7 +100,7 @@ class StatsCollectionNamespaceTest {
               String database = request.getPath().substring(request.getPath().lastIndexOf('/') + 1);
               return databaseValues.containsKey(database)
                   ? defaults(database, databaseValues.get(database))
-                  : new MockResponse().setResponseCode(404);
+                  : new MockResponse().setResponseCode(503);
             }
           });
       AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
@@ -107,12 +113,14 @@ class StatsCollectionNamespaceTest {
       assertThat(tables.getRequestCount()).isEqualTo(2);
       verify(operations).save(argThat(row -> row.getTableName().equals("orders")));
       verify(operations).save(argThat(row -> row.getTableName().equals("returns")));
-      verify(operations, times(2)).save(any());
+      verify(operations).save(argThat(row -> row.getTableName().equals("payroll")));
+      verify(operations, times(3)).save(any());
 
       databaseValues.put("sales", "false");
       runner.analyze(scan);
       assertThat(tables.getRequestCount()).isEqualTo(4);
-      verify(operations, times(2)).save(any());
+      verify(operations, times(2)).save(argThat(row -> row.getTableName().equals("payroll")));
+      verify(operations, times(4)).save(any());
     }
   }
 
@@ -134,7 +142,7 @@ class StatsCollectionNamespaceTest {
   }
 
   @Test
-  void commitUsesDatabaseDefaultsWithoutPersistingThemAndKeepsOverridesOnLookupFailure()
+  void commitUsesDatabaseDefaultsWithoutPersistingThemAndSkipsTheReadForExplicitValues()
       throws Exception {
     try (MockWebServer tables = new MockWebServer();
         AnnotationConfigApplicationContext context =
@@ -150,19 +158,18 @@ class StatsCollectionNamespaceTest {
           .isEqualTo(orders.toRow());
       tables.enqueue(new MockResponse().setResponseCode(404));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
-      tables.enqueue(new MockResponse().setResponseCode(503));
       TableDto explicit =
           table("explicit")
               .toBuilder()
               .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "TRUE"))
               .build();
       runner.analyze(AnalyzeRequest.builder().table(explicit).build());
-      assertThat(tables.getRequestCount()).isEqualTo(3);
+      assertThat(tables.getRequestCount()).isEqualTo(2);
       verify(operations).save(argThat(row -> row.getTableName().equals("explicit")));
       verify(operations, times(2)).save(any());
       tables.enqueue(new MockResponse().setResponseCode(503));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
-      assertThat(tables.getRequestCount()).isEqualTo(4);
+      assertThat(tables.getRequestCount()).isEqualTo(3);
       verify(operations, times(2)).save(any());
     }
   }

@@ -51,8 +51,9 @@ public class TableDto {
 
   /**
    * Properties of the table's database, which supply defaults for keys the table does not set.
-   * Empty when no catalog is configured, the database has no metadata, or the read fails. Not
-   * serialized.
+   * {@code AnalyzerRunner} fills this only when a selected analyzer's {@code
+   * readsDatabaseProperties} returns true for a table it is analyzing. It is empty when no catalog
+   * is configured, the database has no metadata, or the read fails. Not serialized.
    */
   @JsonIgnore @ToString.Exclude @With @Builder.Default
   private Map<String, String> databaseProperties = Map.of();

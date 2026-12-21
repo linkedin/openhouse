@@ -66,10 +66,11 @@ public interface OperationAnalyzer {
   }
 
   /**
-   * Whether {@link #isEnabled} reads {@link TableDto#getDatabaseProperties()}. {@code
-   * AnalyzerRunner} reads database properties only when a selected analyzer returns {@code true}.
+   * Whether {@link #isEnabled} needs {@link TableDto#getDatabaseProperties()} for {@code table}.
+   * {@code AnalyzerRunner} reads database properties only when a selected analyzer returns {@code
+   * true} for at least one table.
    */
-  default boolean readsDatabaseProperties() {
+  default boolean readsDatabaseProperties(TableDto table) {
     return false;
   }
 

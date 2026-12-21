@@ -95,7 +95,8 @@ value.
 Changes apply to future scheduling decisions for tables already known to the optimizer, not
 to queued jobs. Each scan reads the database values once per database and shares them across
 its tables. Commit-driven analysis reads the database values for the committed table's
-database. Neither path writes inherited values back to the table.
+database. Neither path reads when every table in scope sets the key itself. Neither path
+writes inherited values back to the table.
 
 Configure `optimizer.catalog.uri` in both the optimizer service and the standalone analyzer.
 It is the catalog's Tables Service URL for both table and namespace requests. Set
