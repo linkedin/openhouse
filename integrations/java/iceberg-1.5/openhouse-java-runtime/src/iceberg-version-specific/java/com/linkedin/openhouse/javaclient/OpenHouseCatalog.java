@@ -536,15 +536,12 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
           .map(OpenHouseCatalog::requireBody)
           .map(
               body ->
-                  Optional.of(
-                      Collections.unmodifiableMap(
-                          new HashMap<>(
-                              Optional.ofNullable(body.getProperties())
-                                  .orElseGet(Collections::emptyMap)))))
-          .onErrorResume(
-              WebClientResponseException.NotFound.class, missing -> Mono.just(Optional.empty()))
-          .switchIfEmpty(Mono.error(new RESTException("Namespace response is missing")))
-          .block();
+                  Collections.unmodifiableMap(
+                      new HashMap<>(
+                          Optional.ofNullable(body.getProperties())
+                              .orElseGet(Collections::emptyMap))))
+          .onErrorResume(WebClientResponseException.NotFound.class, missing -> Mono.empty())
+          .blockOptional();
     } catch (RuntimeException failure) {
       throw new NamespaceMetadataReadException(namespace, namespaceFailure(failure));
     }

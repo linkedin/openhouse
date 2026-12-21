@@ -8,8 +8,9 @@ Table properties are stored and read separately.
 
 Database properties do not change table properties. A reader that calls
 `effectiveTableProperty` uses the table value for a key, otherwise the database value. An
-empty string is a value: remove the table key to inherit again. The optimizer stats opt-in
-below is currently the only such reader.
+empty string is a value: remove the table key to inherit again. The optimizer stats opt-in,
+described under "Enable optimizer stats collection for a database," is currently the only
+such reader.
 
 Apply the rule to properties that are already loaded. It performs no I/O:
 
@@ -24,22 +25,9 @@ Optional<String> value =
 It throws the checked `NamespaceMetadataReadException` when the namespace is invalid or the read
 fails. Its cause is the Iceberg exception listed under "Permissions and failures."
 
-For example, when the stats analyzer is enabled, `maintenance.optimizer.stats.enabled`
-determines which tables are eligible for collection:
-
-| Table value | Database value | Effective value | Stats collection |
-|---|---|---|---|
-| `"false"` | `"true"` | `"false"` | Off for this table |
-| `"true"` | `"false"` or unset | `"true"` | On for this table |
-| Unset | `"true"` | `"true"` | On by inheritance |
-| Unset | `"false"` | `"false"` | Off by inheritance |
-| Unset | Unset | `Optional.empty()` | Off |
-
-A database without namespace metadata counts as unset. `findNamespaceMetadata` reports a
-failed read as `NamespaceMetadataReadException`, not as an empty value. The optimizer logs
-that failure and applies only explicit table values, so tables that inherit the key are off
-until a later read succeeds. Changing a database default affects tables that inherit that key
-only where a reader applies this rule; tables with their own value keep it.
+A database without namespace metadata counts as unset; a failed read is not. Changing a database value affects
+tables that inherit that key only where a reader applies this rule; tables with their own
+value keep it.
 
 ## Supported operations
 
@@ -95,18 +83,33 @@ may be absent from the list. `namespaceExists()` remains unsupported.
 ## Enable optimizer stats collection for a database
 
 Set `maintenance.optimizer.stats.enabled=true` on the database to opt its tables into
-scheduled collection. The optimizer treats `"true"` in any letter case as enabled;
-all other values are off. Changes apply to
-future scheduling decisions for tables already known to the optimizer, not to queued jobs.
+scheduled collection. The optimizer treats `"true"` in any letter case as enabled; all other
+values are off. If `analyzer.stats.enabled=false`, collection stays off regardless of either
+value.
+
+| Table value | Database value | Effective value | Stats collection |
+|---|---|---|---|
+| `"false"` | `"true"` | `"false"` | Off for this table |
+| `"true"` | `"false"` or unset | `"true"` | On for this table |
+| Unset | `"true"` | `"true"` | On by inheritance |
+| Unset | `"false"` | `"false"` | Off by inheritance |
+| Unset | Unset | `Optional.empty()` | Off |
+
+Changes apply to future scheduling decisions for tables already known to the optimizer, not
+to queued jobs. Each scan reads the database values once per database and shares them across
+its tables. Commit-driven analysis reads the database values for the committed table's
+database. Neither path writes inherited values back to the table.
 
 Configure `optimizer.catalog.uri` in both the optimizer service and the standalone analyzer.
-It is the catalog's Tables Service URL for both table and namespace requests. Use
-`optimizer.catalog.auth-token` and `optimizer.catalog.trust-store` when needed. The catalog
-identity needs `GET_TABLE_METADATA` to read database defaults. Without a readable default, only
-explicit table settings apply. Each scan reads the defaults once per database and shares
-them across its tables. Commit-driven analysis reads the defaults for the committed table's
-database. Neither path writes inherited values back to the table.
-If `analyzer.stats.enabled=false`, collection stays off regardless of either value.
+It is the catalog's Tables Service URL for both table and namespace requests. Set
+`optimizer.catalog.auth-token` when the Tables Service authenticates requests; the catalog
+sends it as a bearer token. Set `optimizer.catalog.trust-store` when the URL uses HTTPS with
+a certificate the default trust store does not accept. The catalog identity needs
+`GET_TABLE_METADATA` to read database values.
+
+If a read fails or gets no response within 30 seconds, the optimizer logs the failure and
+applies only table values, so tables that inherit the key are off until a later read
+succeeds. A missing setting from this section shows up only as that logged failure.
 
 ## Version and deployment
 

@@ -30,6 +30,7 @@ class StatsCollectionNamespaceTest {
     context.register(
         OptimizerCatalogConfiguration.class,
         CadenceBasedStatsCollectionAnalyzer.class,
+        CadenceBasedOrphanFilesDeletionAnalyzer.class,
         AnalyzerRunner.class);
     context.refresh();
     return context;
@@ -56,7 +57,8 @@ class StatsCollectionNamespaceTest {
         AnnotationConfigApplicationContext context =
             optimizerContext(
                 "optimizer.catalog.uri=" + tables.url("/"),
-                "optimizer.catalog.auth-token=test-token")) {
+                "optimizer.catalog.auth-token=test-token",
+                "analyzer.ofd.enabled=true")) {
       TableStatsRepository stats = context.getBean(TableStatsRepository.class);
       TableOperationsRepository operations = context.getBean(TableOperationsRepository.class);
       when(stats.find(any(), any(), any(), any()))
@@ -98,7 +100,8 @@ class StatsCollectionNamespaceTest {
       tables.enqueue(defaults("true"));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
       verify(operations).save(argThat(row -> row.getTableName().equals("orders")));
-      verify(context.getBean(TableStatsRepository.class), never()).save(any());
+      assertThat(orders.withDatabaseProperties(Map.of(STATS_ENABLED_PROPERTY, "true")).toRow())
+          .isEqualTo(orders.toRow());
       tables.enqueue(new MockResponse().setResponseCode(404));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
       tables.enqueue(new MockResponse().setResponseCode(503));
