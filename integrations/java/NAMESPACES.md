@@ -93,11 +93,11 @@ value, and the optimizer reads no database values.
 | Unset | `"false"` | `"false"` | Off by inheritance |
 | Unset | Unset | `Optional.empty()` | Off |
 
-Changes apply to future scheduling decisions for tables already known to the optimizer, not
-to queued jobs. Each scan reads the database values once per database and shares them across
-its tables. Commit-driven analysis reads the database values for the committed table's
-database. Neither path reads when every table in scope sets the key itself. Neither path
-writes inherited values back to the table.
+A changed table or database value applies to the next analysis of each table that has a stats
+row in the optimizer database. It does not change jobs already queued. Each scan reads the
+database values once per database and shares them across its tables. Commit-driven analysis
+reads the database values for the committed table's database. Neither path reads when every
+table in scope sets the key itself. Neither path writes inherited values back to the table.
 
 Configure `optimizer.catalog.uri` in both the optimizer service and the standalone analyzer.
 It is the catalog's Tables Service URL for both table and namespace requests. Set
