@@ -22,6 +22,8 @@ class CadenceBasedStatsCollectionAnalyzerTest {
   private static final Duration SUCCESS_INTERVAL = Duration.ofHours(24);
   private static final Duration FAILURE_INTERVAL = Duration.ofHours(1);
   private static final Duration STALE_TIMEOUT = Duration.ofHours(3);
+  private static final int FAILURE_STREAK_THRESHOLD = 3;
+  private static final Duration FAILURE_BACKOFF_MAX = Duration.ofHours(24);
 
   private CadenceBasedStatsCollectionAnalyzer analyzer;
 
@@ -29,7 +31,11 @@ class CadenceBasedStatsCollectionAnalyzerTest {
   void setUp() {
     analyzer =
         new CadenceBasedStatsCollectionAnalyzer(
-            SUCCESS_INTERVAL.toHours(), FAILURE_INTERVAL.toHours(), STALE_TIMEOUT.toHours(), 3, 24);
+            SUCCESS_INTERVAL.toHours(),
+            FAILURE_INTERVAL.toHours(),
+            STALE_TIMEOUT.toHours(),
+            FAILURE_STREAK_THRESHOLD,
+            FAILURE_BACKOFF_MAX.toHours());
   }
 
   @Test

@@ -545,7 +545,10 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
               WebClientResponseException.NotFound.class,
               missing -> Mono.just(NamespaceRead.missing(missing)))
           .blockOptional()
-          .orElseGet(NamespaceRead::absent);
+          .orElseThrow(
+              () ->
+                  new NamespaceMetadataReadException(
+                      namespace, new RESTException("Namespace read returned no response")));
     } catch (RuntimeException failure) {
       throw new NamespaceMetadataReadException(namespace, namespaceFailure(failure));
     }
@@ -592,10 +595,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
     static NamespaceRead missing(WebClientResponseException.NotFound notFound) {
       return new NamespaceRead(Optional.empty(), Optional.of(notFound));
-    }
-
-    static NamespaceRead absent() {
-      return new NamespaceRead(Optional.empty(), Optional.empty());
     }
 
     NoSuchNamespaceException missingNamespace() {

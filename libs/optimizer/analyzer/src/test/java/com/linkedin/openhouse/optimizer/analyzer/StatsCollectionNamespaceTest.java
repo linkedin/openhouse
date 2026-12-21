@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
+import static com.linkedin.openhouse.optimizer.analyzer.CadenceBasedOrphanFilesDeletionAnalyzer.OFD_ENABLED_PROPERTY;
 import static com.linkedin.openhouse.optimizer.analyzer.CadenceBasedStatsCollectionAnalyzer.STATS_ENABLED_PROPERTY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -7,6 +8,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import com.linkedin.openhouse.optimizer.db.OperationType;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
@@ -76,7 +78,11 @@ class StatsCollectionNamespaceTest {
       when(stats.find(eq(Optional.of("sales")), any(), any(), any()))
           .thenReturn(
               List.of(
-                  table("orders").toRow(),
+                  table("orders")
+                      .toBuilder()
+                      .tableProperties(Map.of(OFD_ENABLED_PROPERTY, "true"))
+                      .build()
+                      .toRow(),
                   table("returns").toRow(),
                   table("opt_out")
                       .toBuilder()
@@ -111,16 +117,27 @@ class StatsCollectionNamespaceTest {
       assertThat(salesRead.getHeader("Authorization")).isEqualTo("Bearer test-token");
       assertThat(tables.takeRequest().getPath()).isEqualTo("/v1/openhouse/namespaces/hr");
       assertThat(tables.getRequestCount()).isEqualTo(2);
-      verify(operations).save(argThat(row -> row.getTableName().equals("orders")));
+      verify(operations)
+          .save(
+              argThat(
+                  row ->
+                      row.getTableName().equals("orders")
+                          && row.getOperationType() == OperationType.TABLE_STATS_COLLECTION));
+      verify(operations)
+          .save(
+              argThat(
+                  row ->
+                      row.getTableName().equals("orders")
+                          && row.getOperationType() == OperationType.ORPHAN_FILES_DELETION));
       verify(operations).save(argThat(row -> row.getTableName().equals("returns")));
       verify(operations).save(argThat(row -> row.getTableName().equals("payroll")));
-      verify(operations, times(3)).save(any());
+      verify(operations, times(4)).save(any());
 
       databaseValues.put("sales", "false");
       runner.analyze(scan);
       assertThat(tables.getRequestCount()).isEqualTo(4);
       verify(operations, times(2)).save(argThat(row -> row.getTableName().equals("payroll")));
-      verify(operations, times(4)).save(any());
+      verify(operations, times(6)).save(any());
     }
   }
 

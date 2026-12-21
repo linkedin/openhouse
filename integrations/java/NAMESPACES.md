@@ -69,7 +69,7 @@ requests reach the matching Tables Service and HouseTables namespace routes befo
 
 Namespace metadata operations share the Tables Service client and its connection-reset retry
 behavior. `loadNamespaceMetadata` and `findNamespaceMetadata` fail if no response arrives
-within 30 seconds; updates and drops have no response limit.
+within 30 seconds; other namespace operations have no response limit.
 Interruption cancels the pending request and restores the thread's interrupted status.
 
 A failed mutation may have committed even when the response was lost. Load the current metadata
@@ -109,7 +109,9 @@ catalog identity needs
 
 If a read fails or gets no response within 30 seconds, the optimizer logs the failure and
 applies only table values, so tables that inherit the key are off until a later read
-succeeds. Without `optimizer.catalog.uri`, the optimizer reads no database values and logs
+succeeds. Scans read databases one at a time, so a Tables Service that stops responding adds
+up to 30 seconds per database to each scan, including for analyzers that don't use database
+values. Without `optimizer.catalog.uri`, the optimizer reads no database values and logs
 nothing, so only table values apply. A missing token or privilege, or a trust store that
 rejects the server certificate, causes a read failure, which the optimizer logs. With
 `analyzer.stats.enabled=false`, the optimizer reads no database values.
