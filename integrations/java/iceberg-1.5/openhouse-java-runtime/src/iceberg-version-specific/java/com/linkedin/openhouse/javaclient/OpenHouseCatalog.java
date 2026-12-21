@@ -512,8 +512,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
     try {
-      NamespaceRead read = readNamespace(namespace);
-      return namespaceProperties(namespace, read).orElseThrow(read::missingNamespace);
+      return readNamespace(namespace).requireProperties(namespace);
     } catch (NamespaceMetadataReadException failure) {
       throw failure.icebergFailure();
     }
@@ -527,7 +526,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   public Optional<Map<String, String>> findNamespaceMetadata(Namespace namespace)
       throws NamespaceMetadataReadException {
-    return namespaceProperties(namespace, readNamespace(namespace));
+    return readNamespace(namespace).properties(namespace);
   }
 
   /** Reads one namespace over HTTP. A 404 is kept as the missing-namespace result. */
@@ -540,10 +539,10 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
       return namespaceApi
           .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, segment)
           .timeout(NAMESPACE_READ_TIMEOUT)
-          .map(NamespaceRead::found)
+          .<NamespaceRead>map(FoundNamespace::new)
           .onErrorResume(
               WebClientResponseException.NotFound.class,
-              missing -> Mono.just(NamespaceRead.missing(missing)))
+              notFound -> Mono.just(new MissingNamespace(notFound)))
           .blockOptional()
           .orElseThrow(
               () ->
@@ -554,12 +553,9 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     }
   }
 
-  private static Optional<Map<String, String>> namespaceProperties(
-      Namespace namespace, NamespaceRead read) throws NamespaceMetadataReadException {
-    if (!read.response.isPresent()) {
-      return Optional.empty();
-    }
-    ResponseEntity<NamespaceResponse> entity = read.response.get();
+  private static Map<String, String> namespaceProperties(
+      Namespace namespace, ResponseEntity<NamespaceResponse> entity)
+      throws NamespaceMetadataReadException {
     if (!entity.getStatusCode().is2xxSuccessful()) {
       throw new NamespaceMetadataReadException(
           namespace,
@@ -571,36 +567,61 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
                 () ->
                     new NamespaceMetadataReadException(
                         namespace, new RESTException("Namespace response is missing its body")));
-    return Optional.of(
-        Collections.unmodifiableMap(
-            new HashMap<>(
-                Optional.ofNullable(body.getProperties()).orElseGet(Collections::emptyMap))));
+    return Collections.unmodifiableMap(
+        new HashMap<>(Optional.ofNullable(body.getProperties()).orElseGet(Collections::emptyMap)));
   }
 
-  /** One namespace read: the response, or the 404 that reported the namespace missing. */
-  private static final class NamespaceRead {
-    private final Optional<ResponseEntity<NamespaceResponse>> response;
-    private final Optional<WebClientResponseException.NotFound> notFound;
+  /** One namespace read: {@link FoundNamespace} or {@link MissingNamespace}. */
+  private abstract static class NamespaceRead {
+    /** Returns the properties, or empty when the namespace is missing. */
+    abstract Optional<Map<String, String>> properties(Namespace namespace)
+        throws NamespaceMetadataReadException;
 
-    private NamespaceRead(
-        Optional<ResponseEntity<NamespaceResponse>> response,
-        Optional<WebClientResponseException.NotFound> notFound) {
+    /**
+     * Returns the properties. A missing namespace fails with {@link NoSuchNamespaceException}
+     * caused by the 404 response.
+     */
+    abstract Map<String, String> requireProperties(Namespace namespace)
+        throws NamespaceMetadataReadException;
+  }
+
+  private static final class FoundNamespace extends NamespaceRead {
+    private final ResponseEntity<NamespaceResponse> response;
+
+    FoundNamespace(ResponseEntity<NamespaceResponse> response) {
       this.response = response;
+    }
+
+    @Override
+    Optional<Map<String, String>> properties(Namespace namespace)
+        throws NamespaceMetadataReadException {
+      return Optional.of(namespaceProperties(namespace, response));
+    }
+
+    @Override
+    Map<String, String> requireProperties(Namespace namespace)
+        throws NamespaceMetadataReadException {
+      return namespaceProperties(namespace, response);
+    }
+  }
+
+  private static final class MissingNamespace extends NamespaceRead {
+    private final WebClientResponseException.NotFound notFound;
+
+    MissingNamespace(WebClientResponseException.NotFound notFound) {
       this.notFound = notFound;
     }
 
-    static NamespaceRead found(ResponseEntity<NamespaceResponse> response) {
-      return new NamespaceRead(Optional.of(response), Optional.empty());
+    @Override
+    Optional<Map<String, String>> properties(Namespace namespace) {
+      return Optional.empty();
     }
 
-    static NamespaceRead missing(WebClientResponseException.NotFound notFound) {
-      return new NamespaceRead(Optional.empty(), Optional.of(notFound));
-    }
-
-    NoSuchNamespaceException missingNamespace() {
-      return notFound
-          .map(cause -> new NoSuchNamespaceException(cause, "Namespace metadata does not exist"))
-          .orElseGet(() -> new NoSuchNamespaceException("Namespace metadata does not exist"));
+    @Override
+    Map<String, String> requireProperties(Namespace namespace)
+        throws NamespaceMetadataReadException {
+      throw new NamespaceMetadataReadException(
+          namespace, new NoSuchNamespaceException(notFound, "Namespace metadata does not exist"));
     }
   }
 
@@ -1090,9 +1111,10 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     // default is being raised 50 -> 100 as a first step; further tuning (an explicit page size, a
     // bounded/streamed result, or a server-side cap) should be driven by experimentation and
     // tracked separately.
-    // TODO: no response timeout on this (or any) blocking catalog call in this class — a slow or
-    // stuck server hangs the caller. Fix centrally in WebClientFactory (responseTimeout), not per
-    // method; on timeout, fail rather than return a partial list.
+    // TODO: no response timeout on this or any other blocking catalog call in this class except
+    // namespace reads, which stop after NAMESPACE_READ_TIMEOUT. A slow or stuck server hangs the
+    // caller. Fix centrally in WebClientFactory (responseTimeout); on timeout, fail rather than
+    // return a partial list.
     do {
       GetAllViewsResponseBody page =
           viewApi
