@@ -35,7 +35,7 @@ namespace is invalid or the read fails. Its cause is the Iceberg exception liste
 |---|---|
 | `createNamespace(namespace)` | Creates metadata with an empty property map. |
 | `createNamespace(namespace, properties)` | Creates metadata with the supplied properties. |
-| `loadNamespaceMetadata(namespace)` | Returns an immutable property map. Missing metadata throws `NoSuchNamespaceException`. |
+| `loadNamespaceMetadata(namespace)` | Returns an immutable property map. Missing metadata throws `NoSuchNamespaceException`. No response within 30 seconds throws `RESTException`. |
 | `findNamespaceMetadata(namespace)` | Returns the immutable property map, or `Optional.empty()` for missing metadata. Other failures, including no response within 30 seconds, throw the checked `NamespaceMetadataReadException`. |
 | `setProperties(namespace, updates)` | Applies sparse updates and returns whether the service acknowledged an updated key. |
 | `removeProperties(namespace, removals)` | Removes requested keys and returns whether any key was removed. |

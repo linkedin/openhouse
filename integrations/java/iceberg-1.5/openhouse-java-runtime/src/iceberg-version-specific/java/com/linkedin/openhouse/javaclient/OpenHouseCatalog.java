@@ -506,7 +506,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   /**
    * Loads immutable namespace properties. A missing namespace throws {@link
-   * NoSuchNamespaceException}.
+   * NoSuchNamespaceException}. No response within 30 seconds throws {@link RESTException}.
    */
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
