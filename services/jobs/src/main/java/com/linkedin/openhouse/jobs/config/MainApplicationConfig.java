@@ -7,9 +7,13 @@ import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.common.provider.HttpConnectionPoolProviderConfig;
 import com.linkedin.openhouse.housetables.client.api.JobApi;
 import com.linkedin.openhouse.housetables.client.invoker.ApiClient;
+import com.linkedin.openhouse.housetables.client.ssl.TruststoreSslContextFactory;
 import com.linkedin.openhouse.jobs.services.JobsCoordinatorManager;
 import com.linkedin.openhouse.jobs.services.JobsRegistry;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.netty.handler.ssl.SslContext;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +62,7 @@ public class MainApplicationConfig extends BaseApplicationConfig {
                 HttpConnectionPoolProviderConfig.getCustomConnectionProvider(
                     "jobs-hts-custom-connection-pool"))
             .resolver(spec -> spec.queryTimeout(Duration.ofSeconds(DNS_QUERY_TIMEOUT_SECONDS)));
+    httpClient = secureWithConfiguredTruststore(httpClient);
     WebClient webClient =
         ApiClient.buildWebClientBuilder()
             .baseUrl(htsBasePath)
@@ -66,5 +71,26 @@ public class MainApplicationConfig extends BaseApplicationConfig {
     ApiClient apiClient = new ApiClient(webClient);
     apiClient.setBasePath(htsBasePath);
     return new JobApi(apiClient);
+  }
+
+  /**
+   * Trusts the certificates in cluster.housetables.truststore-location when it is set. Otherwise
+   * returns the client unchanged, which verifies an https base URI with the JVM default truststore.
+   */
+  private HttpClient secureWithConfiguredTruststore(HttpClient httpClient) {
+    String truststoreLocation = clusterProperties.getClusterHouseTablesTruststoreLocation();
+    if (truststoreLocation == null || truststoreLocation.isEmpty()) {
+      return httpClient;
+    }
+    try {
+      SslContext sslContext =
+          TruststoreSslContextFactory.createClientSslContext(truststoreLocation);
+      return httpClient.secure(spec -> spec.sslContext(sslContext));
+    } catch (IOException | GeneralSecurityException e) {
+      throw new IllegalStateException(
+          "Could not create SSL context from cluster.housetables.truststore-location "
+              + truststoreLocation,
+          e);
+    }
   }
 }

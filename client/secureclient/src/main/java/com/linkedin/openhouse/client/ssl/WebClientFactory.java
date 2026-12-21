@@ -1,11 +1,12 @@
 package com.linkedin.openhouse.client.ssl;
 
+import com.linkedin.openhouse.housetables.client.ssl.TruststoreSslContextFactory;
 import io.netty.handler.ssl.SslContext;
-import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.util.internal.StringUtil;
-import java.io.File;
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.UUID;
 import javax.net.ssl.SSLException;
@@ -69,7 +70,8 @@ public abstract class WebClientFactory {
    * @param token - Auth token in JWT (JSON Web Token) format
    * @param truststoreLocation - The truststore can be null for http url. For https url
    *     truststore/cacert location must be specified. This location can also be specified using
-   *     environment variable i.e. TRUSTSTORE_LOCATION
+   *     environment variable i.e. TRUSTSTORE_LOCATION. The file may be a JKS or PKCS12 keystore or
+   *     PEM encoded certificates.
    * @return WebClient
    * @throws MalformedURLException
    * @throws SSLException
@@ -113,8 +115,8 @@ public abstract class WebClientFactory {
   protected SslContext createSslContext(String truststoreLocation) {
     try {
       log.info("Creating client SslContext using truststore location: {}", truststoreLocation);
-      return SslContextBuilder.forClient().trustManager(new File(truststoreLocation)).build();
-    } catch (SSLException | IllegalArgumentException e) {
+      return TruststoreSslContextFactory.createClientSslContext(truststoreLocation);
+    } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
       throw new RuntimeException("Could not create SSL context", e);
     }
   }
