@@ -16,6 +16,13 @@ import org.springframework.transaction.annotation.Transactional;
 /** Spring Data JPA repository for {@code table_operations} rows in the optimizer DB. */
 public interface TableOperationsRepository extends JpaRepository<TableOperationsRow, String> {
 
+  @Query(
+      "SELECT DISTINCT r.tableUuid FROM TableOperationsRow r "
+          + "WHERE r.operationType = com.linkedin.openhouse.optimizer.db.OperationType.REPLICATION "
+          + "AND r.status = com.linkedin.openhouse.optimizer.db.OperationStatus.PENDING "
+          + "AND r.createdAt < :cutoff")
+  List<String> findPendingReplicationTablesBefore(@Param("cutoff") Instant cutoff);
+
   /**
    * Return the table's recent <i>submissions</i> for an operation type — rows that reached {@code
    * SCHEDULED} (i.e. carry a {@code scheduledAt}) — newest first by submission time. Because a

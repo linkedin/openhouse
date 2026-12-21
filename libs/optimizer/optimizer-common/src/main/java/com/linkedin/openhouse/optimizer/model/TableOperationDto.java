@@ -49,6 +49,10 @@ public class TableOperationDto {
   /** Job ID returned by the Jobs Service after the scheduler submitted; null until SCHEDULED. */
   private String jobId;
 
+  private String replicationDestination;
+  private String replicationInterval;
+  private String replicationOwner;
+
   /**
    * Attempt number in the current retry sequence; 1 for the first attempt and after each success.
    */
@@ -91,6 +95,9 @@ public class TableOperationDto {
         .createdAt(createdAt)
         .scheduledAt(scheduledAt)
         .jobId(jobId)
+        .replicationDestination(replicationDestination)
+        .replicationInterval(replicationInterval)
+        .replicationOwner(replicationOwner)
         .attempts(attempts)
         .nextEligibleAt(nextEligibleAt)
         .build();
@@ -111,6 +118,9 @@ public class TableOperationDto {
         .createdAt(row.getCreatedAt())
         .scheduledAt(row.getScheduledAt())
         .jobId(row.getJobId())
+        .replicationDestination(row.getReplicationDestination())
+        .replicationInterval(row.getReplicationInterval())
+        .replicationOwner(row.getReplicationOwner())
         .attempts(row.getAttempts())
         .nextEligibleAt(row.getNextEligibleAt())
         .build();

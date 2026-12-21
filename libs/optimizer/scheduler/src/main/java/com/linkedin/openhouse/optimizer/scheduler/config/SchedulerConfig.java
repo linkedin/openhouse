@@ -5,10 +5,12 @@ import com.linkedin.openhouse.optimizer.binpack.TotalFilesBinItem;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
+import com.linkedin.openhouse.optimizer.scheduler.ReplicationScheduler;
 import com.linkedin.openhouse.optimizer.scheduler.SchedulerRunner;
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.account.DummyAccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.client.JobsServiceClient;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -21,6 +23,8 @@ import org.springframework.web.reactive.function.client.WebClient;
  * the runner itself never names an operation type beyond the keys in its registry.
  */
 @Configuration
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+    name = "optimizer.scheduler.jobs.base-uri")
 public class SchedulerConfig {
 
   @Value("${optimizer.scheduler.jobs.base-uri}")
@@ -63,26 +67,28 @@ public class SchedulerConfig {
       TableStatsRepository statsRepo,
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
+      Optional<ReplicationScheduler> replicationScheduler,
       @Value("${optimizer.scheduler.results-endpoint}") String resultsEndpoint,
       @Value("${optimizer.scheduler.ofd.max-files-per-bin}") long ofdMaxFilesPerBin,
       @Value("${optimizer.scheduler.ofd.max-tables-per-bin}") int ofdMaxTablesPerBin,
       @Value("${optimizer.scheduler.stats.max-files-per-bin}") long statsMaxFilesPerBin,
       @Value("${optimizer.scheduler.stats.max-tables-per-bin}") int statsMaxTablesPerBin) {
-    return new SchedulerRunner(
-            operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint)
-        .registerOperation(
-            OperationTypeDto.ORPHAN_FILES_DELETION,
-            FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
-                .binItemSupplier(TotalFilesBinItem::new)
-                .maxWeightPerBin(ofdMaxFilesPerBin)
-                .maxItemsPerBin(ofdMaxTablesPerBin)
-                .build())
-        .registerOperation(
-            OperationTypeDto.TABLE_STATS_COLLECTION,
-            FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
-                .binItemSupplier(TotalFilesBinItem::new)
-                .maxWeightPerBin(statsMaxFilesPerBin)
-                .maxItemsPerBin(statsMaxTablesPerBin)
-                .build());
+    SchedulerRunner runner =
+        new SchedulerRunner(operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint)
+            .registerOperation(
+                OperationTypeDto.ORPHAN_FILES_DELETION,
+                FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
+                    .binItemSupplier(TotalFilesBinItem::new)
+                    .maxWeightPerBin(ofdMaxFilesPerBin)
+                    .maxItemsPerBin(ofdMaxTablesPerBin)
+                    .build())
+            .registerOperation(
+                OperationTypeDto.TABLE_STATS_COLLECTION,
+                FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
+                    .binItemSupplier(TotalFilesBinItem::new)
+                    .maxWeightPerBin(statsMaxFilesPerBin)
+                    .maxItemsPerBin(statsMaxTablesPerBin)
+                    .build());
+    return replicationScheduler.map(runner::withReplicationScheduler).orElse(runner);
   }
 }

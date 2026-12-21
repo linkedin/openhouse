@@ -13,5 +13,7 @@ public enum OperationType {
   ORPHAN_FILES_DELETION,
 
   /** Collects per-table snapshot/size statistics used to drive optimizer decisions. */
-  TABLE_STATS_COLLECTION
+  TABLE_STATS_COLLECTION,
+
+  REPLICATION
 }

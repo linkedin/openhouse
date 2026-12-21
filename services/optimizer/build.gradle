@@ -31,6 +31,7 @@ dependencies {
   // analysis in-process (AnalyzerRunner implements the CommitTriggeredAnalyzer SPI). No cycle: the
   // analyzer depends on :libs:optimizer:optimizer-common, not on this module.
   implementation project(':libs:optimizer:analyzer')
+  implementation project(':libs:optimizer:scheduler')
   implementation 'io.projectreactor:reactor-core:3.4.26'
   implementation 'org.springframework.boot:spring-boot-starter-data-jpa:2.7.8'
   implementation 'com.vladmihalcea:hibernate-types-55:2.21.1'
