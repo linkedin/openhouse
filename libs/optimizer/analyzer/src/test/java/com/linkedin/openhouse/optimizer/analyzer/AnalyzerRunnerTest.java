@@ -50,8 +50,20 @@ class AnalyzerRunnerTest {
     // Lenient: the triggersOnCommit pre-filter can short-circuit analyzeTable before the type is
     // read (see analyzeTable_skipsLoadAndSave_whenNoAnalyzerTriggersOnCommit).
     lenient().when(analyzer.getOperationType()).thenReturn(OFD_TYPE);
+    // A Mockito mock answers false for the interface's default; these tests exercise full scans.
+    lenient().when(analyzer.analyzedByFullScan()).thenReturn(true);
     // Only the full-scan entry point resolves databases; analyzeTable passes the db through.
     lenient().when(statsRepo.findDistinctDatabaseNames()).thenReturn(List.of(DB));
+  }
+
+  @Test
+  void fullScan_skipsAnalyzerThatIsNotAnalyzedByFullScan() {
+    when(analyzer.analyzedByFullScan()).thenReturn(false);
+
+    runner.analyze(AnalyzeRequest.builder().build());
+
+    verify(statsRepo, never()).find(any(), any(), any(), any());
+    verify(analyzer, never()).isEnabled(any());
   }
 
   @Test

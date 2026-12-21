@@ -80,14 +80,18 @@ public class AnalyzerRunner {
       analyzeTable(request.getTable().get(), selected);
       return;
     }
+    List<OperationAnalyzer> scanned =
+        selected.stream()
+            .filter(OperationAnalyzer::analyzedByFullScan)
+            .collect(Collectors.toList());
     List<String> dbs =
         request.getDatabaseName().map(List::of).orElseGet(statsRepo::findDistinctDatabaseNames);
     log.info(
         "Analyzing {} across {} database(s) with {} analyzer(s)",
         request.getDatabaseName().orElse("<all databases>"),
         dbs.size(),
-        selected.size());
-    selected.forEach(
+        scanned.size());
+    scanned.forEach(
         analyzer ->
             dbs.forEach(
                 db ->

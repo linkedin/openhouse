@@ -1,0 +1,243 @@
+package com.linkedin.openhouse.optimizer.analyzer;
+
+import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
+import com.linkedin.openhouse.optimizer.model.SnapshotExpirationDto;
+import com.linkedin.openhouse.optimizer.model.TableDto;
+import com.linkedin.openhouse.optimizer.model.TableOperationDto;
+import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
+import com.linkedin.openhouse.optimizer.repository.SnapshotExpirationRepository;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+
+/**
+ * Decides when to run snapshot expiration (SE) on a table.
+ *
+ * <p>SE has work when the table's latest assessment, read from its snapshot list, shows something
+ * removable: now, or at a recorded due time that has passed. A table with nothing removable is
+ * never scheduled. The table is evaluated after each commit and, through {@link
+ * SnapshotExpirationDueRunner}, when a due time passes without a commit; it is not part of the
+ * periodic full scan.
+ *
+ * <p>Once due, a table has a deadline: everything removable must be removed within {@code
+ * snapshot-expiration.deadline-hours} (at most 72) of becoming removable. Between runs on a table
+ * SE waits {@code min-interval-minutes} after a success and backs off after failures, but both
+ * waits give way once the work has been due for {@code warning-hours}: from then on the table is
+ * scheduled as soon as no attempt is in flight, and each evaluation logs it as at risk.
+ *
+ * <p>A successful run that leaves work which was already due when the run started did not remove
+ * what it should have; the table then waits the failure interval instead of the success interval,
+ * and the evaluation logs it.
+ *
+ * <p>SE runs only on primary tables in databases listed in {@code
+ * snapshot-expiration.owned-databases} ({@code *} for all), so a database moves from the legacy
+ * scheduler to the optimizer as a unit.
+ */
+@Component
+@Slf4j
+@ConditionalOnProperty(
+    name = "analyzer.snapshot-expiration.enabled",
+    havingValue = "true",
+    matchIfMissing = false)
+public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
+
+  /** The longest the deadline may be configured. */
+  static final Duration MAX_DEADLINE = Duration.ofHours(72);
+
+  private static final String ALL_DATABASES = "*";
+
+  private final SnapshotExpirationRepository assessments;
+  private final Set<String> ownedDatabases;
+  private final Duration warning;
+  private final Duration failureRetry;
+  private final CadencePolicy cadencePolicy;
+
+  @Autowired
+  public SnapshotExpirationAnalyzer(
+      SnapshotExpirationRepository assessments,
+      @Value("${snapshot-expiration.owned-databases:}") String ownedDatabases,
+      @Value("${snapshot-expiration.deadline-hours:72}") long deadlineHours,
+      @Value("${snapshot-expiration.warning-hours:48}") long warningHours,
+      @Value("${snapshot-expiration.min-interval-minutes:60}") long minIntervalMinutes,
+      @Value("${snapshot-expiration.failure-retry-minutes:60}") long failureRetryMinutes,
+      @Value("${snapshot-expiration.failure-streak-threshold:3}") int failureStreakThreshold,
+      @Value("${snapshot-expiration.failure-backoff-max-hours:6}") long failureBackoffMaxHours,
+      @Value("${snapshot-expiration.stale-timeout-hours:12}") long staleTimeoutHours) {
+    this(
+        assessments,
+        Arrays.stream(ownedDatabases.split(","))
+            .map(String::trim)
+            .filter(database -> !database.isEmpty())
+            .collect(Collectors.toSet()),
+        Duration.ofHours(deadlineHours),
+        Duration.ofHours(warningHours),
+        Duration.ofMinutes(minIntervalMinutes),
+        Duration.ofMinutes(failureRetryMinutes),
+        failureStreakThreshold,
+        Duration.ofHours(failureBackoffMaxHours),
+        Duration.ofHours(staleTimeoutHours));
+  }
+
+  SnapshotExpirationAnalyzer(
+      SnapshotExpirationRepository assessments,
+      Set<String> ownedDatabases,
+      Duration deadline,
+      Duration warning,
+      Duration minInterval,
+      Duration failureRetry,
+      int failureStreakThreshold,
+      Duration failureBackoffMax,
+      Duration staleTimeout) {
+    requireDeadlineReachable(deadline, warning, minInterval, failureBackoffMax, staleTimeout);
+    this.assessments = assessments;
+    this.ownedDatabases = ownedDatabases;
+    this.warning = warning;
+    this.failureRetry = failureRetry;
+    // SE is safe to repeat, so a lost attempt is retried after a shorter in-flight timeout than
+    // OFD's: a duplicate run costs one job, a missed run leaves removable data reachable.
+    this.cadencePolicy =
+        new CadencePolicy(
+            minInterval, failureRetry, staleTimeout, failureStreakThreshold, failureBackoffMax);
+  }
+
+  /**
+   * Refuses knobs that cannot meet the deadline even when every job succeeds: the deadline must be
+   * at most 72 hours, the warning before it, and the waits that the warning overrides shorter than
+   * the warning; a lost attempt and the longest backoff must both fit between the warning and the
+   * deadline.
+   */
+  private static void requireDeadlineReachable(
+      Duration deadline,
+      Duration warning,
+      Duration minInterval,
+      Duration failureBackoffMax,
+      Duration staleTimeout) {
+    Duration afterWarning = deadline.minus(warning);
+    if (deadline.compareTo(MAX_DEADLINE) > 0
+        || warning.compareTo(deadline) >= 0
+        || minInterval.compareTo(warning) >= 0
+        || staleTimeout.compareTo(afterWarning) >= 0
+        || failureBackoffMax.compareTo(afterWarning) >= 0) {
+      throw new IllegalArgumentException(
+          String.format(
+              "Snapshot expiration knobs cannot meet the deadline: deadline=%s (at most %s),"
+                  + " warning=%s (before the deadline), min-interval=%s (before the warning),"
+                  + " stale-timeout=%s and failure-backoff-max=%s (each shorter than the %s"
+                  + " between warning and deadline)",
+              deadline,
+              MAX_DEADLINE,
+              warning,
+              minInterval,
+              staleTimeout,
+              failureBackoffMax,
+              afterWarning));
+    }
+  }
+
+  @Override
+  public OperationTypeDto getOperationType() {
+    return OperationTypeDto.SNAPSHOT_EXPIRATION;
+  }
+
+  @Override
+  public boolean analyzedByFullScan() {
+    return false;
+  }
+
+  @Override
+  public boolean isEnabled(TableDto table) {
+    return ownedDatabases.contains(ALL_DATABASES)
+        || ownedDatabases.contains(table.getDatabaseName());
+  }
+
+  @Override
+  public boolean isActiveOpTimedOut(TableOperationDto op) {
+    return cadencePolicy.isSubmissionTimedOut(op);
+  }
+
+  @Override
+  public Instant nextEligibleAt(Instant from, boolean succeeded, int attempts) {
+    return cadencePolicy.nextEligibleAt(from, succeeded, attempts);
+  }
+
+  @Override
+  public boolean shouldSchedule(
+      TableDto table,
+      Optional<TableOperationDto> currentOp,
+      Optional<TableOperationsHistoryDto> latestHistory,
+      int consecutiveFailures) {
+    Instant now = Instant.now();
+    Optional<Instant> dueSince =
+        assessments
+            .findById(table.getTableUuid())
+            .map(SnapshotExpirationDto::fromRow)
+            .flatMap(assessment -> dueSince(assessment, now));
+    if (!dueSince.isPresent() || currentOp.filter(this::inFlight).isPresent()) {
+      return false;
+    }
+    if (!now.isBefore(dueSince.get().plus(warning))) {
+      log.warn(
+          "Snapshot expiration for {}.{} (uuid={}) has been due since {}; scheduling now",
+          table.getDatabaseName(),
+          table.getTableId(),
+          table.getTableUuid(),
+          dueSince.get());
+      return true;
+    }
+    if (leftDueWork(currentOp, latestHistory, dueSince.get())) {
+      log.warn(
+          "Snapshot expiration for {}.{} (uuid={}) succeeded but left work due since {}",
+          table.getDatabaseName(),
+          table.getTableId(),
+          table.getTableUuid(),
+          dueSince.get());
+      return !now.isBefore(latestHistory.get().getCompletedAt().plus(failureRetry));
+    }
+    return cadencePolicy.shouldSchedule(currentOp, latestHistory, consecutiveFailures);
+  }
+
+  /** When the table's removable work began: removable at assessment, or a due time now passed. */
+  static Optional<Instant> dueSince(SnapshotExpirationDto assessment, Instant now) {
+    return Optional.ofNullable(assessment.getExpirableSince())
+        .or(
+            () ->
+                Optional.ofNullable(assessment.getNextDueAt())
+                    .filter(nextDueAt -> !nextDueAt.isAfter(now)));
+  }
+
+  /** A queued attempt, or a submitted one with no outcome that has not yet timed out. */
+  private boolean inFlight(TableOperationDto op) {
+    switch (op.getStatus()) {
+      case PENDING:
+        return true;
+      case SCHEDULING:
+      case SCHEDULED:
+        return op.getNextEligibleAt() == null && !cadencePolicy.isSubmissionTimedOut(op);
+      default:
+        return false;
+    }
+  }
+
+  /** The latest run succeeded although the work now due was already due when it was submitted. */
+  private static boolean leftDueWork(
+      Optional<TableOperationDto> currentOp,
+      Optional<TableOperationsHistoryDto> latestHistory,
+      Instant dueSince) {
+    return latestHistory
+            .filter(history -> history.getStatus() == HistoryStatusDto.SUCCESS)
+            .isPresent()
+        && currentOp
+            .map(TableOperationDto::getScheduledAt)
+            .filter(submittedAt -> dueSince.isBefore(submittedAt))
+            .isPresent();
+  }
+}
