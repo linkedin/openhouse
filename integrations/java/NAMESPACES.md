@@ -113,6 +113,7 @@ When the optimizer can't use database values, only table values apply:
 |---|---|---|---|
 | Read fails: no response within 30 seconds, a missing token or privilege, or a trust store that rejects the server certificate | Yes | Yes | Off until a later read succeeds |
 | `optimizer.catalog.uri` unset | No | No | Off |
+| Tables Service without the namespace route returns 404 | Yes | No; the database counts as unset | Off until the route is deployed |
 
 Scans read databases one at a time. When a scan reads database values and the Tables Service
 stops responding, each read adds up to 30 seconds per database, which also delays the other
