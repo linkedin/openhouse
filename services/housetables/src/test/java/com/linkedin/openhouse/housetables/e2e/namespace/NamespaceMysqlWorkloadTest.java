@@ -1,8 +1,10 @@
 package com.linkedin.openhouse.housetables.e2e.namespace;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.housetables.model.NamespaceMetadata;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
@@ -69,12 +71,8 @@ class NamespaceMysqlWorkloadTest {
         .startsWith("8.0.");
     Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
     // Configurations mutate persistent fixtures and share transaction statistics sequentially.
-    for (int propertyCount : new int[] {10, 100, 1000}) {
-      namespaces.createNamespace(
-          "workload_" + propertyCount,
-          IntStream.range(0, propertyCount)
-              .boxed()
-              .collect(Collectors.toMap(index -> "key_" + index, index -> "value")));
+    for (int propertyCount : new int[] {10, 100}) {
+      namespaces.createNamespace("workload_" + propertyCount, properties(propertyCount));
       for (int writers : new int[] {1, 4}) {
         AtomicInteger sequence = new AtomicInteger();
         runWorkload(
@@ -104,6 +102,19 @@ class NamespaceMysqlWorkloadTest {
     SqlCapture.STATEMENTS.stream()
         .sorted()
         .forEach(sql -> System.out.println("SQL_CAPTURE " + sql));
+  }
+
+  @Test
+  void rejectsOversizedNamespace() {
+    assertThatThrownBy(() -> namespaces.createNamespace("workload_1000", properties(1000)))
+        .isInstanceOf(RequestValidationFailureException.class)
+        .hasMessageContaining("at most 100 properties");
+  }
+
+  private static Map<String, String> properties(int count) {
+    return IntStream.range(0, count)
+        .boxed()
+        .collect(Collectors.toMap(index -> "key_" + index, index -> "value"));
   }
 
   @Test

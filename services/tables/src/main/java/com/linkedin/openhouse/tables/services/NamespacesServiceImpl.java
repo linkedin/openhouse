@@ -1,10 +1,14 @@
 package com.linkedin.openhouse.tables.services;
 
+import com.linkedin.openhouse.common.api.validator.NamespacePropertyLimits;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
 import com.linkedin.openhouse.internal.catalog.model.NamespacePropertyUpdate;
 import com.linkedin.openhouse.internal.catalog.repository.HouseNamespaceRepository;
+import com.linkedin.openhouse.tables.audit.AuditNamespaceOperation;
+import com.linkedin.openhouse.tables.audit.model.OperationType;
 import com.linkedin.openhouse.tables.authorization.Privileges;
 import com.linkedin.openhouse.tables.exception.InvalidPropertyUpdateException;
 import com.linkedin.openhouse.tables.utils.AuthorizationUtils;
@@ -29,14 +33,17 @@ public class NamespacesServiceImpl implements NamespacesService {
   }
 
   @Override
+  @AuditNamespaceOperation(OperationType.CREATE)
   public NamespaceMetadata createNamespace(
       String namespace, Map<String, String> properties, String principal)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, RequestValidationFailureException {
     authorizeNamespace(namespace, principal, Privileges.SYSTEM_ADMIN);
+    NamespacePropertyLimits.validate(properties);
     return namespaceRepository.create(namespace, properties);
   }
 
   @Override
+  @AuditNamespaceOperation(OperationType.READ)
   public NamespaceMetadata loadNamespaceMetadata(String namespace, String principal)
       throws NotFoundException {
     authorizeNamespace(namespace, principal, Privileges.GET_TABLE_METADATA);
@@ -44,9 +51,10 @@ public class NamespacesServiceImpl implements NamespacesService {
   }
 
   @Override
+  @AuditNamespaceOperation(OperationType.UPDATE)
   public NamespacePropertyUpdate updateNamespaceProperties(
       String namespace, Map<String, String> updates, Set<String> removals, String principal)
-      throws NotFoundException, InvalidPropertyUpdateException {
+      throws NotFoundException, InvalidPropertyUpdateException, RequestValidationFailureException {
     authorizeNamespace(namespace, principal, Privileges.SYSTEM_ADMIN);
     if (!Collections.disjoint(updates.keySet(), removals)) {
       throw new InvalidPropertyUpdateException("Updates and removals must use disjoint keys");
@@ -65,6 +73,7 @@ public class NamespacesServiceImpl implements NamespacesService {
     Map<String, String> properties = new HashMap<>(current.getProperties());
     properties.keySet().removeAll(removals);
     properties.putAll(updates);
+    NamespacePropertyLimits.validate(properties);
     namespaceRepository.update(
         namespace,
         new NamespaceMetadata(
@@ -77,6 +86,7 @@ public class NamespacesServiceImpl implements NamespacesService {
   }
 
   @Override
+  @AuditNamespaceOperation(OperationType.DELETE)
   public void dropNamespace(String namespace, String principal) throws NotFoundException {
     authorizeNamespace(namespace, principal, Privileges.SYSTEM_ADMIN);
     namespaceRepository.delete(namespace);

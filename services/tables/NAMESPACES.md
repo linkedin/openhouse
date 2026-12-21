@@ -6,7 +6,9 @@ Namespace properties are stored independently of tables. This stack does not res
 table properties or apply namespace defaults to table operations. Creating or changing namespace
 properties does not rewrite tables, and table operations continue to work without namespace metadata.
 
-The `prefix` is the client catalog name. A namespace contains exactly one name using 1 to 128
+The OpenHouse Java client uses `openhouse` for the route prefix, regardless of its local
+catalog name. The service does not use the prefix to select namespace metadata.
+A namespace contains exactly one name using 1 to 128
 letters, digits, or underscores. Lookup is case-insensitive, while responses retain the spelling
 submitted at creation. Creating `Finance` makes `FINANCE` refer to the same record.
 
@@ -32,10 +34,27 @@ Property keys may contain well-formed Unicode and at most 512 UTF-16 code units.
 spaces, accents, case differences, and supplementary characters are preserved. Unpaired UTF-16
 surrogates and overlength keys return 400.
 
+The proposed write limits are 4,096 UTF-8 bytes per value and 100 properties per namespace.
+Both limits apply to the complete document after removals and updates, not to the number of
+operations in a request. At capacity, an administrator can replace a value or remove one key
+and add another in the same edit. Exceeding either limit returns 400 without changing the
+stored metadata. Existing records remain readable and can be edited back within the limits.
+Finish rolling out Tables Service before upgrading HouseTables. Otherwise an older Tables
+Service instance can return 500 to the caller when HouseTables rejects an oversized write.
+
 ## Access and recovery
 
 Creation, property updates, removals, and drop require `SYSTEM_ADMIN`. Loading metadata requires
 `GET_TABLE_METADATA`. Authorization uses case-insensitive namespace identity.
+
+Tables Service attempts to record one audit event for each create, read, update, or drop
+that reaches the namespace service. The event includes the timestamp, cluster, caller,
+namespace name, operation, and whether the service returned or threw. A failed write is
+not proof that storage remained unchanged. Events contain no property keys or values.
+The default handler writes to the application log at INFO; a deployment can supply an
+`AuditHandler<NamespaceAuditEvent>` instead. If the handler fails, the service logs the error
+without changing the operation result. Requests rejected before the namespace service
+are outside this operation audit.
 
 Invalid requests return 400 or 422. Authentication failures return 401, insufficient privileges
 return 403, and looking up missing namespace metadata returns 404. Tables Service also maps a

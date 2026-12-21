@@ -69,7 +69,9 @@ public class CreateUpdateTableRequestBody {
       nullable = true,
       description =
           "List of schema JSON strings for intermediate schemas created during this operation. "
-              + "This is used to preserve schema history when multiple schema updates occur in a single commit.",
+              + "This is used to preserve schema history when multiple schema updates occur in a single commit. "
+              + "A commit syncing a replica table from its source sends the source schemas the replica lacks, "
+              + "each stored at the schema-id it carries.",
       example = "[\"{\\\"type\\\": \\\"struct\\\", \\\"fields\\\": [...]}\", \"{...}\"]")
   private List<String> newIntermediateSchemas;
 
