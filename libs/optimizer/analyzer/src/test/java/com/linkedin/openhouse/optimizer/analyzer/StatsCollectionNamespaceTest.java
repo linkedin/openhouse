@@ -4,6 +4,7 @@ import static com.linkedin.openhouse.optimizer.analyzer.CadenceBasedStatsCollect
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.linkedin.openhouse.optimizer.model.TableDto;
@@ -12,8 +13,12 @@ import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -37,14 +42,24 @@ class StatsCollectionNamespaceTest {
   }
 
   private static TableDto table(String name) {
-    return TableDto.builder().databaseName("sales").tableId(name).tableUuid(name).build();
+    return table("sales", name);
+  }
+
+  private static TableDto table(String database, String name) {
+    return TableDto.builder().databaseName(database).tableId(name).tableUuid(name).build();
   }
 
   private static MockResponse defaults(String value) {
+    return defaults("sales", value);
+  }
+
+  private static MockResponse defaults(String database, String value) {
     return new MockResponse()
         .setHeader("Content-Type", "application/json")
         .setBody(
-            "{\"namespace\":[\"sales\"],\"properties\":{\""
+            "{\"namespace\":[\""
+                + database
+                + "\"],\"properties\":{\""
                 + STATS_ENABLED_PROPERTY
                 + "\":\""
                 + value
@@ -52,7 +67,7 @@ class StatsCollectionNamespaceTest {
   }
 
   @Test
-  void scanSharesOneDatabaseReadAndPicksUpChangesOnTheNextScan() throws Exception {
+  void scanReadsEachDatabaseOnceAndPicksUpChangesOnTheNextScan() throws Exception {
     try (MockWebServer tables = new MockWebServer();
         AnnotationConfigApplicationContext context =
             optimizerContext(
@@ -61,7 +76,8 @@ class StatsCollectionNamespaceTest {
                 "analyzer.ofd.enabled=true")) {
       TableStatsRepository stats = context.getBean(TableStatsRepository.class);
       TableOperationsRepository operations = context.getBean(TableOperationsRepository.class);
-      when(stats.find(any(), any(), any(), any()))
+      when(stats.findDistinctDatabaseNames()).thenReturn(List.of("sales", "hr"));
+      when(stats.find(eq(Optional.of("sales")), any(), any(), any()))
           .thenReturn(
               List.of(
                   table("orders").toRow(),
@@ -71,19 +87,35 @@ class StatsCollectionNamespaceTest {
                       .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "false"))
                       .build()
                       .toRow()));
-      AnalyzeRequest scan = AnalyzeRequest.builder().databaseName("sales").build();
+      when(stats.find(eq(Optional.of("hr")), any(), any(), any()))
+          .thenReturn(List.of(table("hr", "staff").toRow()));
+      Map<String, String> databaseValues =
+          new ConcurrentHashMap<>(Map.of("sales", "True", "hr", "false"));
+      tables.setDispatcher(
+          new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+              String database = request.getPath().substring(request.getPath().lastIndexOf('/') + 1);
+              return databaseValues.containsKey(database)
+                  ? defaults(database, databaseValues.get(database))
+                  : new MockResponse().setResponseCode(404);
+            }
+          });
       AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
-      tables.enqueue(defaults("True"));
+      AnalyzeRequest scan = AnalyzeRequest.builder().build();
       runner.analyze(scan);
-      assertThat(tables.getRequestCount()).isOne();
-      assertThat(tables.takeRequest().getHeader("Authorization")).isEqualTo("Bearer test-token");
+      RecordedRequest salesRead = tables.takeRequest();
+      assertThat(salesRead.getPath()).isEqualTo("/v1/openhouse/namespaces/sales");
+      assertThat(salesRead.getHeader("Authorization")).isEqualTo("Bearer test-token");
+      assertThat(tables.takeRequest().getPath()).isEqualTo("/v1/openhouse/namespaces/hr");
+      assertThat(tables.getRequestCount()).isEqualTo(2);
       verify(operations).save(argThat(row -> row.getTableName().equals("orders")));
       verify(operations).save(argThat(row -> row.getTableName().equals("returns")));
       verify(operations, times(2)).save(any());
 
-      tables.enqueue(defaults("false"));
+      databaseValues.put("sales", "false");
       runner.analyze(scan);
-      assertThat(tables.getRequestCount()).isEqualTo(2);
+      assertThat(tables.getRequestCount()).isEqualTo(4);
       verify(operations, times(2)).save(any());
     }
   }
@@ -99,6 +131,7 @@ class StatsCollectionNamespaceTest {
       TableDto orders = table("orders");
       tables.enqueue(defaults("true"));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
+      assertThat(tables.takeRequest().getPath()).isEqualTo("/v1/openhouse/namespaces/sales");
       verify(operations).save(argThat(row -> row.getTableName().equals("orders")));
       assertThat(orders.withDatabaseProperties(Map.of(STATS_ENABLED_PROPERTY, "true")).toRow())
           .isEqualTo(orders.toRow());

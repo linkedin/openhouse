@@ -21,14 +21,10 @@ Optional<String> value =
     OpenHouseCatalog.effectiveTableProperty(table.properties(), databaseProperties, key);
 ```
 
-`findNamespaceMetadata` returns `Optional.empty()` when the database has no namespace metadata.
-It throws the checked `NamespaceMetadataReadException` when the namespace is invalid or the read
-fails. Its cause is the Iceberg exception listed under "Permissions and failures."
-
-A database without namespace metadata counts as unset. A failed read throws, so each reader
-chooses its fallback; the optimizer applies only table values. Changing a database value affects
-tables that inherit that key only where a reader applies this rule; tables with their own
-value keep it.
+`findNamespaceMetadata` returns `Optional.empty()` when the database has no namespace metadata,
+so the database counts as unset. It throws the checked `NamespaceMetadataReadException` when the
+namespace is invalid or the read fails. Its cause is the Iceberg exception listed under
+"Permissions and failures." Each reader chooses its own fallback after a failed read.
 
 ## Supported operations
 
