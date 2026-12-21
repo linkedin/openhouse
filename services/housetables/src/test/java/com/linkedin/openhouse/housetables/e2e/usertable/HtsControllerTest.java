@@ -821,14 +821,17 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
                 .param("tableId", TEST_TABLE_ID))
         .andExpect(status().isNoContent());
 
-    // Verify only the hard-delete copy is left in soft deleted tables
+    // Verify only the hard-delete copy is left. The list of soft deleted tables does not show it.
     mvc.perform(
             MockMvcRequestBuilders.get("/hts/tables/querySoftDeleted")
                 .params(params)
                 .accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.pageResults.content", hasSize(1)))
-        .andExpect(jsonPath("$.pageResults.content[0].deletedAtMs").value(hardDeleteMs));
+        .andExpect(jsonPath("$.pageResults.content", hasSize(0)));
+    assertThat(
+            softDeletedHtsJdbcRepository.existsByDatabaseIdTableIdDeletedAt(
+                TEST_DB_ID, TEST_TABLE_ID, hardDeleteMs))
+        .isTrue();
   }
 
   @Test

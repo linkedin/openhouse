@@ -43,7 +43,9 @@ public interface SoftDeletedUserTableHtsJdbcRepository
 
   /**
    * Find all soft deleted tables by any combination of filters. If purgeAfterMs is provided, it
-   * will return all soft deleted tables that expire before the given timestamp
+   * will return all soft deleted tables that expire before the given timestamp. Hard-delete copies
+   * (purgeAfterMs <= deletedAtMs), which include versions a purge job has claimed, are not
+   * returned: a user cannot restore them.
    *
    * @param databaseId
    * @param tableId
@@ -55,7 +57,8 @@ public interface SoftDeletedUserTableHtsJdbcRepository
       "select DISTINCT u from SoftDeletedUserTableRow u where "
           + "(:databaseId IS NULL OR lower(u.databaseId) = lower(:databaseId)) AND "
           + "(:tableId IS NULL OR lower(u.tableId) = lower(:tableId)) AND "
-          + "(:purgeAfterMs IS NULL OR u.purgeAfterMs < :purgeAfterMs)")
+          + "(:purgeAfterMs IS NULL OR u.purgeAfterMs < :purgeAfterMs) AND "
+          + "u.purgeAfterMs > u.deletedAtMs")
   Page<SoftDeletedUserTableRow> findAllByFilters(
       String databaseId, String tableId, Long purgeAfterMs, Pageable pageable);
 

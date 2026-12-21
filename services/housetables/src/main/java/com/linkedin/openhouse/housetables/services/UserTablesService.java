@@ -178,6 +178,8 @@ public interface UserTablesService {
    * Get all soft deleted tables by filters.
    *
    * <p>Currently the filters supported are limited to databaseId, tableId, and purgeAfterMs.
+   * Hard-delete copies, which include versions a purge job has claimed, are not returned: a user
+   * cannot restore them. A purge job finds them with {@link #getExpiredSoftDeletedTables}.
    *
    * @param userTable
    * @param page

@@ -132,7 +132,8 @@ public class UserHouseTablesController {
       summary = "Get Soft Deleted User Tables",
       description =
           "Returns paginated soft deleted user tables given databaseId, and/or tableId, and/or purgeAfterMs. "
-              + "If purgeAfterMs is provided, it will return all soft deleted tables that expire before the given timestamp",
+              + "If purgeAfterMs is provided, it will return all soft deleted tables that expire before the given timestamp. "
+              + "Copies of hard-deleted tables (purgeAfterMs equal to deletedAtMs), which include versions a purge job has claimed, are not returned: they cannot be restored.",
       tags = {"UserTable"})
   @ApiResponses(
       value = {

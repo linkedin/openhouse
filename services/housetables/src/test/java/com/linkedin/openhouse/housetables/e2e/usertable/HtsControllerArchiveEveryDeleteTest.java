@@ -1,6 +1,9 @@
 package com.linkedin.openhouse.housetables.e2e.usertable;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
@@ -72,5 +75,43 @@ public class HtsControllerArchiveEveryDeleteTest extends HtsDatabaseTestBase {
         .isEmpty();
 
     softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(databaseId, tableId);
+  }
+
+  @Test
+  public void testSoftDeletedListShowsASoftDeleteButNotTheCopyOfAHardDelete() throws Exception {
+    UserTableRow softDeleted = new TestTuple(1, 91).get_userTableRow();
+    UserTableRow hardDeleted = new TestTuple(2, 91).get_userTableRow();
+    String databaseId = softDeleted.getDatabaseId();
+    userTableRawSeeder.seedLegacyRow(softDeleted);
+    userTableRawSeeder.seedLegacyRow(hardDeleted);
+    mvc.perform(
+            MockMvcRequestBuilders.delete("/v1/hts/tables")
+                .param("databaseId", databaseId)
+                .param("tableId", softDeleted.getTableId())
+                .param("isSoftDelete", "true"))
+        .andExpect(status().isNoContent());
+    mvc.perform(
+            MockMvcRequestBuilders.delete("/hts/tables")
+                .param("databaseId", databaseId)
+                .param("tableId", hardDeleted.getTableId()))
+        .andExpect(status().isNoContent())
+        .andExpect(header().exists(OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER));
+
+    mvc.perform(
+            MockMvcRequestBuilders.get("/hts/tables/querySoftDeleted")
+                .param("databaseId", databaseId))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.pageResults.content[*].tableId", contains(softDeleted.getTableId())));
+    mvc.perform(
+            MockMvcRequestBuilders.get("/hts/tables/querySoftDeleted")
+                .param("databaseId", databaseId)
+                .param("purgeAfterMs", String.valueOf(Long.MAX_VALUE)))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.pageResults.content[*].tableId", contains(softDeleted.getTableId())));
+
+    softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(databaseId, softDeleted.getTableId());
+    softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(databaseId, hardDeleted.getTableId());
   }
 }

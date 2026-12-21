@@ -572,7 +572,7 @@ This operation does not require authentication
 
 `GET /hts/tables/querySoftDeleted`
 
-Returns paginated soft deleted user tables given databaseId, and/or tableId, and/or purgeAfterMs. If purgeAfterMs is provided, it will return all soft deleted tables that expire before the given timestamp
+Returns paginated soft deleted user tables given databaseId, and/or tableId, and/or purgeAfterMs. If purgeAfterMs is provided, it will return all soft deleted tables that expire before the given timestamp. Copies of hard-deleted tables (purgeAfterMs equal to deletedAtMs), which include versions a purge job has claimed, are not returned: they cannot be restored.
 
 <h3 id="get-soft-deleted-user-tables-parameters">Parameters</h3>
 
