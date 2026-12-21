@@ -2,6 +2,9 @@ package com.linkedin.openhouse.housetables.services;
 
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
+import com.linkedin.openhouse.housetables.services.model.ExpiredTablesPage;
+import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
 import java.util.Optional;
@@ -57,8 +60,12 @@ public interface UserTablesService {
 
   Page<UserTableDto> getAllUserViews(UserViewQuery query, int page, int size, String sortBy);
 
-  /** Given a databaseId and tableId, delete the user table entry from the House Table. */
-  void deleteUserTable(String databaseId, String tableId, boolean isSoftDelete);
+  /**
+   * Given a databaseId and tableId, delete the user table entry from the House Table.
+   *
+   * @return the deletedAtMs of the soft-deleted copy, or empty if no copy was kept
+   */
+  Optional<Long> deleteUserTable(String databaseId, String tableId, boolean isSoftDelete);
 
   /**
    * Views cannot be soft-deleted by design.
@@ -120,6 +127,36 @@ public interface UserTablesService {
    * @param purgeAfterMs
    */
   void purgeSoftDeletedUserTables(String databaseId, String tableId, Long purgeAfterMs);
+
+  /**
+   * Permanently delete one expired soft deleted version of a user table. A version that has not
+   * expired is not deleted, because it can still be restored.
+   *
+   * @param databaseId
+   * @param tableId
+   * @param deletedAtMs the deletedAtMs that identifies the version
+   * @return {@link PurgeResult#DELETED} if the version was deleted, {@link PurgeResult#NOT_FOUND}
+   *     if it does not exist, or {@link PurgeResult#NOT_EXPIRED} if it has not expired
+   */
+  PurgeResult purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs);
+
+  /**
+   * List soft deleted versions of all databases that are expired, in pages. The order is
+   * purgeAfterMs, databaseId, tableId, and deletedAtMs.
+   *
+   * <p>HTS sets the cutoff of the scan on the first page: the earlier of expiredAsOfMs and the HTS
+   * clock minus a safety margin. Each page uses the cutoff from the cursor, so the scan stays
+   * fixed. Restore and purge compare purgeAfterMs with the clocks of different HTS hosts. The
+   * margin makes sure that no host can still restore a version that this method returns, so a purge
+   * job can delete its files first.
+   *
+   * @param expiredAsOfMs the latest cutoff that the caller accepts
+   * @param size the maximum number of results
+   * @param cursor the cursor of the previous page, or empty for the first page
+   * @return the results, and the cursor of the next page if more versions follow
+   */
+  ExpiredTablesPage getExpiredSoftDeletedTables(
+      long expiredAsOfMs, int size, Optional<ExpiredTableCursor> cursor);
 
   /**
    * Get all soft deleted tables by filters.
