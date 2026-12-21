@@ -609,7 +609,7 @@ This operation does not require authentication
 
 `GET /hts/tables/querySoftDeletedExpired`
 
-Returns expired soft deleted user tables of all databases in 'results'. The order is purgeAfterMs, databaseId, tableId, and deletedAtMs. HTS sets the cutoff of the scan on the first page: the earlier of expiredAsOfMs and the HTS clock minus a safety margin (housetables.soft-delete.expired-list-safety-margin-ms, default 1 hour). All pages of the scan use that cutoff. Restore and purge compare purgeAfterMs with the clocks of different HTS hosts. The margin makes sure that no host can still restore a returned table, so a purge job can delete its files first. If more results follow, the response has the X-OpenHouse-Next-Page-Token header. To get the next page, send its value as pageToken. The token is opaque. A response without the header is the last page.
+Returns expired soft deleted user tables of all databases in 'results'. The order is purgeAfterMs, databaseId, tableId, and deletedAtMs. HTS sets the cutoff of the scan on the first page: the earlier of expiredAsOfMs and the HTS clock minus a safety margin (housetables.soft-delete.expired-list-safety-margin-ms, default 1 hour). All pages of the scan use that cutoff. A purge job must claim each returned table with PATCH /hts/tables/purge/claim before it deletes its files: a restore that read the table before it expired can still take it until the claim. If more results follow, the response has the X-OpenHouse-Next-Page-Token header. To get the next page, send its value as pageToken. The token is opaque. A response without the header is the last page.
 
 <h3 id="list-expired-soft-deleted-user-tables-of-all-databases-parameters">Parameters</h3>
 
@@ -720,6 +720,37 @@ Permanently deletes existing Soft Deleted User Tables older than purgeAfterMs th
 This operation does not require authentication
 </aside>
 
+## Claim one expired Soft Deleted User Table version for a purge
+
+<a id="opIdclaimSoftDeletedUserTableVersionForPurge"></a>
+
+> Code samples
+
+`PATCH /hts/tables/purge/claim`
+
+Claims the Soft Deleted User Table version identified by databaseId, tableId, and deletedAtMs for a purge job, only if the version has expired (purgeAfterMs <= now). The claim sets purgeAfterMs to deletedAtMs, so no restore can take the version, and DELETE /hts/tables/purge keeps it. A claim of a claimed version succeeds. A purge job must claim a version before it deletes its files, and then call DELETE /hts/tables/purge/version.
+
+<h3 id="claim-one-expired-soft-deleted-user-table-version-for-a-purge-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|databaseId|query|string|true|none|
+|tableId|query|string|true|none|
+|deletedAtMs|query|integer(int64)|true|none|
+
+<h3 id="claim-one-expired-soft-deleted-user-table-version-for-a-purge-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|204|[No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5)|User Table PURGE CLAIM: NO_CONTENT|None|
+|400|[Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)|User Table PURGE CLAIM: BAD_REQUEST|None|
+|404|[Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)|User Table PURGE CLAIM: the version does not exist|None|
+|422|[Unprocessable Entity](https://tools.ietf.org/html/rfc2518#section-10.3)|User Table PURGE CLAIM: the version has not expired|None|
+
+<aside class="success">
+This operation does not require authentication
+</aside>
+
 ## Purge one expired Soft Deleted User Table version
 
 <a id="opIdpurgeSoftDeletedUserTableVersion"></a>
@@ -728,7 +759,7 @@ This operation does not require authentication
 
 `DELETE /hts/tables/purge/version`
 
-Permanently deletes the Soft Deleted User Table version identified by databaseId, tableId, and deletedAtMs, only if the version has expired (purgeAfterMs <= now). A version that has not expired is kept because it can still be restored.
+Permanently deletes the Soft Deleted User Table version identified by databaseId, tableId, and deletedAtMs, only if the version has expired (purgeAfterMs <= now). A version that has not expired is kept because it can still be restored. A purge job calls this after it claims the version with PATCH /hts/tables/purge/claim and deletes its files.
 
 <h3 id="purge-one-expired-soft-deleted-user-table-version-parameters">Parameters</h3>
 

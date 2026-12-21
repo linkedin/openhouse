@@ -30,6 +30,7 @@ import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.services.UserTablesService;
+import com.linkedin.openhouse.housetables.services.model.PurgeClaimResult;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import io.micrometer.core.instrument.Counter;
@@ -1120,6 +1121,77 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     Assertions.assertEquals(
         0,
         userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  /**
+   * The interleaving of the review: restore reads a version before it expires and stalls. The
+   * version expires, the expired list returns it, and a purge job claims it before it deletes the
+   * files. When restore resumes, it must not bring the table back. The read is stubbed to return
+   * what restore saw before expiry.
+   */
+  @Test
+  public void testPurgeClaimBeatsARestoreThatReadBeforeExpiry() {
+    String databaseId = "claim_db";
+    String tableId = "claim_tbl";
+    long now = System.currentTimeMillis();
+    SoftDeletedUserTableRow row =
+        SoftDeletedUserTableRow.builder()
+            .databaseId(databaseId)
+            .tableId(tableId)
+            .deletedAtMs(now - 10 * 86_400_000L)
+            .purgeAfterMs(now - 3 * 86_400_000L)
+            .version(1L)
+            .metadataLocation("claim-location")
+            .storageType("hdfs")
+            .build();
+    softDeletedHtsJdbcRepository.save(row);
+    SoftDeletedUserTableRow staleRead = row.toBuilder().purgeAfterMs(now + 3_600_000L).build();
+
+    assertThat(
+            userTablesService.getExpiredSoftDeletedTables(now, 10, Optional.empty()).getResults())
+        .anySatisfy(listed -> assertThat(listed.getDeletedAtMs()).isEqualTo(row.getDeletedAtMs()));
+    Assertions.assertEquals(
+        PurgeClaimResult.CLAIMED,
+        userTablesService.claimSoftDeletedUserTableForPurge(
+            databaseId, tableId, row.getDeletedAtMs()));
+
+    doReturn(Optional.of(staleRead)).when(softDeletedHtsJdbcRepository).findById(any());
+    Assertions.assertThrows(
+        NoSuchSoftDeletedUserTableException.class,
+        () -> userTablesService.restoreUserTable(databaseId, tableId, row.getDeletedAtMs()));
+    Mockito.reset(softDeletedHtsJdbcRepository);
+
+    Mockito.verify(htsRepository, Mockito.never()).insertTable(any());
+    Assertions.assertThrows(
+        NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
+    Assertions.assertEquals(
+        row.getDeletedAtMs(),
+        softDeletedHtsJdbcRepository
+            .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, row.getDeletedAtMs())
+            .get()
+            .getPurgeAfterMs());
+    Assertions.assertEquals(
+        PurgeResult.DELETED,
+        userTablesService.purgeSoftDeletedUserTable(databaseId, tableId, row.getDeletedAtMs()));
+  }
+
+  @Test
+  public void testPurgeClaimOfAVersionThatHasNotExpiredOrDoesNotExist() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    long deletedAtMs = userTablesService.deleteUserTable(databaseId, tableId, true).get();
+
+    Assertions.assertEquals(
+        PurgeClaimResult.NOT_EXPIRED,
+        userTablesService.claimSoftDeletedUserTableForPurge(databaseId, tableId, deletedAtMs));
+    Assertions.assertEquals(
+        PurgeClaimResult.NOT_FOUND,
+        userTablesService.claimSoftDeletedUserTableForPurge(databaseId, tableId, deletedAtMs + 1));
+    // The refused claim did not change the version, so restore still takes it.
+    userTablesService.restoreUserTable(databaseId, tableId, deletedAtMs);
+    Assertions.assertEquals(
+        PurgeClaimResult.NOT_FOUND,
+        userTablesService.claimSoftDeletedUserTableForPurge(databaseId, tableId, deletedAtMs));
   }
 
   @Test

@@ -14,6 +14,7 @@ import com.linkedin.openhouse.housetables.dto.mapper.UserTablesMapper;
 import com.linkedin.openhouse.housetables.services.UserTablesService;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTablesPage;
+import com.linkedin.openhouse.housetables.services.model.PurgeClaimResult;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import java.util.ArrayList;
 import java.util.List;
@@ -131,6 +132,34 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
                 databaseId, tableId, deletedAtMs));
       default:
         throw new IllegalStateException("Unknown purge result: " + result);
+    }
+  }
+
+  @Override
+  public ApiResponse<Void> claimEntityForPurge(SoftDeletedUserTableKey softDeletedUserTableKey) {
+    userTablesHtsApiValidator.validateDeleteEntity(
+        UserTableKey.builder()
+            .databaseId(softDeletedUserTableKey.getDatabaseId())
+            .tableId(softDeletedUserTableKey.getTableId())
+            .build());
+    String databaseId = softDeletedUserTableKey.getDatabaseId();
+    String tableId = softDeletedUserTableKey.getTableId();
+    long deletedAtMs = softDeletedUserTableKey.getDeletedAtMs();
+    PurgeClaimResult result =
+        userTableService.claimSoftDeletedUserTableForPurge(databaseId, tableId, deletedAtMs);
+    switch (result) {
+      case CLAIMED:
+        return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
+      case NOT_FOUND:
+        throw new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAtMs);
+      case NOT_EXPIRED:
+        throw new UnprocessableEntityException(
+            String.format(
+                "Soft deleted user table %s.%s with deletedAtMs %d has not expired and cannot be"
+                    + " claimed for purge",
+                databaseId, tableId, deletedAtMs));
+      default:
+        throw new IllegalStateException("Unknown purge claim result: " + result);
     }
   }
 

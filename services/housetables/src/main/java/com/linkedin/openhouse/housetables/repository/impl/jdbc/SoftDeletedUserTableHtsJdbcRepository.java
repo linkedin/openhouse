@@ -106,6 +106,51 @@ public interface SoftDeletedUserTableHtsJdbcRepository
   int deleteByDatabaseIdTableIdDeletedAt(String databaseId, String tableId, Long deletedAt);
 
   /**
+   * Delete one soft deleted table row, identified by databaseId, tableId, and deletedAt, only if a
+   * restore can still take it: it has not expired at nowMs, and no purge job has claimed it. A
+   * claimed row is a hard-delete copy (purgeAfterMs <= deletedAtMs). The statement locks the row,
+   * so it and {@link #claimExpiredForPurge} cannot both succeed.
+   *
+   * @param databaseId
+   * @param tableId
+   * @param deletedAt
+   * @param nowMs the current time in milliseconds
+   * @return the number of rows deleted, 0 or 1
+   */
+  @Transactional
+  @Query(
+      "DELETE FROM SoftDeletedUserTableRow u"
+          + " WHERE lower(u.databaseId) = lower(:databaseId)"
+          + " AND lower(u.tableId) = lower(:tableId)"
+          + " AND u.deletedAtMs = :deletedAt"
+          + " AND (u.purgeAfterMs IS NULL"
+          + " OR (u.purgeAfterMs > u.deletedAtMs AND u.purgeAfterMs > :nowMs))")
+  @Modifying
+  int deleteRestorableByDatabaseIdTableIdDeletedAt(
+      String databaseId, String tableId, Long deletedAt, long nowMs);
+
+  /**
+   * Claim one expired soft deleted table row for a purge job: set its purgeAfterMs to its
+   * deletedAtMs, which makes it a hard-delete copy. Restore refuses such a row, and the cutoff
+   * purge keeps it. A row that is already claimed matches again, so the claim is idempotent.
+   *
+   * @param databaseId
+   * @param tableId
+   * @param deletedAt
+   * @param nowMs the current time in milliseconds
+   * @return the number of rows claimed, 0 or 1
+   */
+  @Transactional
+  @Query(
+      "UPDATE SoftDeletedUserTableRow u SET u.purgeAfterMs = u.deletedAtMs"
+          + " WHERE lower(u.databaseId) = lower(:databaseId)"
+          + " AND lower(u.tableId) = lower(:tableId)"
+          + " AND u.deletedAtMs = :deletedAt"
+          + " AND u.purgeAfterMs <= :nowMs")
+  @Modifying
+  int claimExpiredForPurge(String databaseId, String tableId, long deletedAt, long nowMs);
+
+  /**
    * Delete one soft deleted table row, identified by databaseId, tableId, and deletedAt, only if
    * its purgeAfterMs is at or before nowMs.
    *

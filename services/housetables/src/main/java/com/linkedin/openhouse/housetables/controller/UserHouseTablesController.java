@@ -50,6 +50,7 @@ public class UserHouseTablesController {
   private static final String HTS_TABLES_RESTORE_ENDPOINT = "/hts/tables/restore";
   private static final String HTS_TABLES_PURGE_ENDPOINT = "/hts/tables/purge";
   private static final String HTS_TABLES_PURGE_VERSION_ENDPOINT = "/hts/tables/purge/version";
+  private static final String HTS_TABLES_PURGE_CLAIM_ENDPOINT = "/hts/tables/purge/claim";
   private static final String HTS_ENTITIES_GENERAL_ENDPOINT = "/hts/entities";
   private static final String HTS_VIEWS_GENERAL_ENDPOINT = "/hts/views";
   private static final String HTS_VIEWS_QUERY_ENDPOINT_V1 = "/v1/hts/views/query";
@@ -435,10 +436,10 @@ public class UserHouseTablesController {
               + "purgeAfterMs, databaseId, tableId, and deletedAtMs. HTS sets the cutoff of the "
               + "scan on the first page: the earlier of expiredAsOfMs and the HTS clock minus a "
               + "safety margin (housetables.soft-delete.expired-list-safety-margin-ms, default 1 "
-              + "hour). All pages of the scan use that cutoff. Restore and purge compare "
-              + "purgeAfterMs with the clocks of different HTS hosts. The margin makes sure that "
-              + "no host can still restore a returned table, so a purge job can delete its files "
-              + "first. If more results follow, the response has the "
+              + "hour). All pages of the scan use that cutoff. A purge job must claim each returned "
+              + "table with PATCH /hts/tables/purge/claim before it deletes its files: a restore "
+              + "that read the table before it expired can still take it until the claim. If more "
+              + "results follow, the response has the "
               + OpenHouseSoftDeletedUserTableHtsApiHandler.NEXT_PAGE_TOKEN_HEADER
               + " header. To get the next page, send its value as pageToken. The token is opaque. "
               + "A response without the header is the last page.",
@@ -528,11 +529,49 @@ public class UserHouseTablesController {
   }
 
   @Operation(
+      summary = "Claim one expired Soft Deleted User Table version for a purge",
+      description =
+          "Claims the Soft Deleted User Table version identified by databaseId, tableId, and "
+              + "deletedAtMs for a purge job, only if the version has expired (purgeAfterMs <= now). "
+              + "The claim sets purgeAfterMs to deletedAtMs, so no restore can take the version, "
+              + "and DELETE /hts/tables/purge keeps it. A claim of a claimed version succeeds. A "
+              + "purge job must claim a version before it deletes its files, and then call DELETE "
+              + "/hts/tables/purge/version.",
+      tags = {"UserTable"})
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "204", description = "User Table PURGE CLAIM: NO_CONTENT"),
+        @ApiResponse(responseCode = "400", description = "User Table PURGE CLAIM: BAD_REQUEST"),
+        @ApiResponse(
+            responseCode = "404",
+            description = "User Table PURGE CLAIM: the version does not exist"),
+        @ApiResponse(
+            responseCode = "422",
+            description = "User Table PURGE CLAIM: the version has not expired")
+      })
+  @PatchMapping(value = HTS_TABLES_PURGE_CLAIM_ENDPOINT)
+  public ResponseEntity<Void> claimSoftDeletedUserTableVersionForPurge(
+      @RequestParam(value = "databaseId") String databaseId,
+      @RequestParam(value = "tableId") String tableId,
+      @RequestParam(value = "deletedAtMs") long deletedAtMs) {
+    com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
+        softDeletedTablesHtsApiHandler.claimEntityForPurge(
+            SoftDeletedUserTableKey.builder()
+                .databaseId(databaseId)
+                .tableId(tableId)
+                .deletedAtMs(deletedAtMs)
+                .build());
+    return new ResponseEntity<>(
+        apiResponse.getResponseBody(), apiResponse.getHttpHeaders(), apiResponse.getHttpStatus());
+  }
+
+  @Operation(
       summary = "Purge one expired Soft Deleted User Table version",
       description =
           "Permanently deletes the Soft Deleted User Table version identified by databaseId, tableId, and "
               + "deletedAtMs, only if the version has expired (purgeAfterMs <= now). A version that has not "
-              + "expired is kept because it can still be restored.",
+              + "expired is kept because it can still be restored. A purge job calls this after it "
+              + "claims the version with PATCH /hts/tables/purge/claim and deletes its files.",
       tags = {"UserTable"})
   @ApiResponses(
       value = {
