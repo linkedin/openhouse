@@ -1,8 +1,11 @@
 # Java namespace metadata
 
 Use the Iceberg 1.5 `OpenHouseCatalog` to manage optional database-level properties through
-Iceberg's `SupportsNamespaces` API. To read namespace properties, call `loadNamespaceMetadata`.
-Table properties are stored and read separately.
+Iceberg's `SupportsNamespaces` API. To read namespace properties, call `findNamespaceMetadata`.
+It returns `Optional.empty()` for missing metadata and declares read failures with the checked
+`NamespaceMetadataReadException`. `loadNamespaceMetadata` implements Iceberg's
+`SupportsNamespaces` contract and throws Iceberg exceptions instead. Table properties are stored
+and read separately.
 
 ## Which value applies to a table?
 

@@ -49,10 +49,6 @@ class StatsCollectionNamespaceTest {
     return TableDto.builder().databaseName(database).tableId(name).tableUuid(name).build();
   }
 
-  private static MockResponse defaults(String value) {
-    return defaults("sales", value);
-  }
-
   private static MockResponse defaults(String database, String value) {
     return new MockResponse()
         .setHeader("Content-Type", "application/json")
@@ -129,7 +125,7 @@ class StatsCollectionNamespaceTest {
       AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
       TableOperationsRepository operations = context.getBean(TableOperationsRepository.class);
       TableDto orders = table("orders");
-      tables.enqueue(defaults("true"));
+      tables.enqueue(defaults("sales", "true"));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
       assertThat(tables.takeRequest().getPath()).isEqualTo("/v1/openhouse/namespaces/sales");
       verify(operations).save(argThat(row -> row.getTableName().equals("orders")));

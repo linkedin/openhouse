@@ -24,8 +24,8 @@ import org.springframework.stereotype.Component;
  * All of the following must be true:
  *
  * <ol>
- *   <li><b>Opt-in.</b> The table sets {@code maintenance.optimizer.stats.enabled=true} or inherits
- *       that value from its database. An explicit table value takes precedence.
+ *   <li><b>Opt-in.</b> The table sets {@code maintenance.optimizer.stats.enabled=true} (any case)
+ *       or inherits that value from its database. An explicit table value takes precedence.
  *   <li><b>No <i>live</i> operation already in flight.</b> If the table has a non-CANCELED
  *       operation row — PENDING or in-progress (SCHEDULING/SCHEDULED) — the scheduler owns it and
  *       the analyzer stays out. A CANCELED row does not block. <b>Exception (deadline):</b> a

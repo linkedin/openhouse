@@ -29,6 +29,7 @@ import com.linkedin.openhouse.tables.client.model.GetAllDatabasesResponseBody;
 import com.linkedin.openhouse.tables.client.model.GetAllTablesResponseBody;
 import com.linkedin.openhouse.tables.client.model.GetAllViewsResponseBody;
 import com.linkedin.openhouse.tables.client.model.GetTableResponseBody;
+import com.linkedin.openhouse.tables.client.model.NamespaceResponse;
 import com.linkedin.openhouse.tables.client.model.UpdateAclPoliciesRequestBody;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesRequest;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesResponse;
@@ -529,17 +530,30 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
         pathSegment(namespace)
             .orElseThrow(
                 () -> new NamespaceMetadataReadException(namespace, invalidNamespace(namespace)));
+    Optional<ResponseEntity<NamespaceResponse>> response = readNamespace(namespace, segment);
+    Optional<NamespaceResponse> body =
+        response
+            .filter(entity -> entity.getStatusCode().is2xxSuccessful())
+            .map(ResponseEntity::getBody);
+    if (response.isPresent() && body.isEmpty()) {
+      throw new NamespaceMetadataReadException(
+          namespace, new RESTException("Namespace response is missing its body"));
+    }
+    return body.map(
+        present ->
+            Collections.unmodifiableMap(
+                new HashMap<>(
+                    Optional.ofNullable(present.getProperties())
+                        .orElseGet(Collections::emptyMap))));
+  }
+
+  /** Reads one namespace over HTTP. A 404 returns empty. */
+  private Optional<ResponseEntity<NamespaceResponse>> readNamespace(
+      Namespace namespace, String segment) throws NamespaceMetadataReadException {
     try {
       return namespaceApi
           .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, segment)
           .timeout(NAMESPACE_READ_TIMEOUT)
-          .map(OpenHouseCatalog::requireBody)
-          .map(
-              body ->
-                  Collections.unmodifiableMap(
-                      new HashMap<>(
-                          Optional.ofNullable(body.getProperties())
-                              .orElseGet(Collections::emptyMap))))
           .onErrorResume(WebClientResponseException.NotFound.class, missing -> Mono.empty())
           .blockOptional();
     } catch (RuntimeException failure) {
