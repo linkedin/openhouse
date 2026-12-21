@@ -9,6 +9,7 @@ import com.linkedin.openhouse.relocated.com.fasterxml.jackson.databind.JsonNode;
 import com.linkedin.openhouse.relocated.com.fasterxml.jackson.databind.ObjectMapper;
 import com.linkedin.openhouse.relocated.org.springframework.http.HttpStatus;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -99,6 +100,19 @@ class NamespaceMetadataTest {
             () -> catalog.findNamespaceMetadata(Namespace.of("sales", "orders")));
     assertTrue(invalid.getCause() instanceof ValidationException);
     assertEquals(3, tableService.getRequestCount());
+  }
+
+  @Test
+  void findNamespaceMetadataFailsWhenTheReadGetsNoResponse() {
+    tableService.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
+    NamespaceMetadataReadException failure =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(45),
+            () ->
+                assertThrows(
+                    NamespaceMetadataReadException.class,
+                    () -> catalog.findNamespaceMetadata(Namespace.of("sales"))));
+    assertTrue(failure.getCause() instanceof RESTException);
   }
 
   @Test

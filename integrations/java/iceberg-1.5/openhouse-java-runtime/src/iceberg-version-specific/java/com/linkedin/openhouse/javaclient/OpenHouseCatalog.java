@@ -556,8 +556,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   public static Optional<String> effectiveTableProperty(
       Map<String, String> tableProperties, Map<String, String> databaseProperties, String key) {
-    return Optional.ofNullable(
-        tableProperties.containsKey(key) ? tableProperties.get(key) : databaseProperties.get(key));
+    return Optional.ofNullable(tableProperties.getOrDefault(key, databaseProperties.get(key)));
   }
 
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */

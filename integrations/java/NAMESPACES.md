@@ -6,8 +6,10 @@ Table properties are stored and read separately.
 
 ## Which value applies to a table?
 
-For each key, the table value wins. The database supplies a default only if the table
-does not set that key. An empty string is a value: remove the table key to inherit again.
+Database properties do not change table properties. A reader that calls
+`effectiveTableProperty` uses the table value for a key, otherwise the database value. An
+empty string is a value: remove the table key to inherit again. The optimizer stats opt-in
+below is currently the only such reader.
 
 Apply the rule to properties that are already loaded. It performs no I/O:
 
@@ -33,9 +35,11 @@ determines which tables are eligible for collection:
 | Unset | `"false"` | `"false"` | Off by inheritance |
 | Unset | Unset | `Optional.empty()` | Off |
 
-A database without namespace metadata counts as unset. A failed read is an error, not
-an empty value. Changing a database default affects tables that inherit that key; tables
-with their own value keep it.
+A database without namespace metadata counts as unset. `findNamespaceMetadata` reports a
+failed read as `NamespaceMetadataReadException`, not as an empty value. The optimizer logs
+that failure and applies only explicit table values, so tables that inherit the key are off
+until a later read succeeds. Changing a database default affects tables that inherit that key
+only where a reader applies this rule; tables with their own value keep it.
 
 ## Supported operations
 
