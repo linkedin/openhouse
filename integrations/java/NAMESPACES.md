@@ -114,8 +114,9 @@ When the optimizer can't use database values, only table values apply:
 | Read fails: no response within 30 seconds, a missing token or privilege, or a trust store that rejects the server certificate | Yes | Yes | Off until a later read succeeds |
 | `optimizer.catalog.uri` unset | No | No | Off |
 
-Scans read databases one at a time, so a Tables Service that stops responding adds up to 30
-seconds per database to each scan, including for analyzers that don't use database values.
+Scans read databases one at a time. When a scan reads database values and the Tables Service
+stops responding, each read adds up to 30 seconds per database, which also delays the other
+analyzers in that scan.
 
 ## Version and deployment
 
