@@ -66,6 +66,14 @@ public interface OperationAnalyzer {
   }
 
   /**
+   * Whether {@link #isEnabled} reads {@link TableDto#getDatabaseProperties()}. {@code
+   * AnalyzerRunner} reads database properties only when a selected analyzer returns {@code true}.
+   */
+  default boolean readsDatabaseProperties() {
+    return false;
+  }
+
+  /**
    * Whether the given active op is a submitted job that has timed out — exceeded the stale-timeout
    * with no success. This "logical timeout" is derived, never persisted; the per-table retry
    * backoff counts it as a non-success alongside explicitly FAILED history.

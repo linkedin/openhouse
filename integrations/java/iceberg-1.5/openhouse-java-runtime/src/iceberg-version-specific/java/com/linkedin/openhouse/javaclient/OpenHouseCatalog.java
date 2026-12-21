@@ -531,20 +531,25 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
             .orElseThrow(
                 () -> new NamespaceMetadataReadException(namespace, invalidNamespace(namespace)));
     Optional<ResponseEntity<NamespaceResponse>> response = readNamespace(namespace, segment);
-    Optional<NamespaceResponse> body =
-        response
-            .filter(entity -> entity.getStatusCode().is2xxSuccessful())
-            .map(ResponseEntity::getBody);
-    if (response.isPresent() && body.isEmpty()) {
-      throw new NamespaceMetadataReadException(
-          namespace, new RESTException("Namespace response is missing its body"));
+    if (response.isEmpty()) {
+      return Optional.empty();
     }
-    return body.map(
-        present ->
-            Collections.unmodifiableMap(
-                new HashMap<>(
-                    Optional.ofNullable(present.getProperties())
-                        .orElseGet(Collections::emptyMap))));
+    ResponseEntity<NamespaceResponse> entity = response.get();
+    if (!entity.getStatusCode().is2xxSuccessful()) {
+      throw new NamespaceMetadataReadException(
+          namespace,
+          new RESTException("Unexpected namespace response: %s", entity.getStatusCodeValue()));
+    }
+    NamespaceResponse body =
+        Optional.ofNullable(entity.getBody())
+            .orElseThrow(
+                () ->
+                    new NamespaceMetadataReadException(
+                        namespace, new RESTException("Namespace response is missing its body")));
+    return Optional.of(
+        Collections.unmodifiableMap(
+            new HashMap<>(
+                Optional.ofNullable(body.getProperties()).orElseGet(Collections::emptyMap))));
   }
 
   /** Reads one namespace over HTTP. A 404 returns empty. */

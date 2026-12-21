@@ -83,7 +83,8 @@ public class AnalyzerRunner {
     if (request.getTable().isPresent()) {
       TableDto table = request.getTable().get();
       analyzeTable(
-          table.withDatabaseProperties(loadDatabaseProperties(table.getDatabaseName())), selected);
+          table.withDatabaseProperties(loadDatabaseProperties(selected, table.getDatabaseName())),
+          selected);
       return;
     }
     List<String> dbs =
@@ -98,8 +99,10 @@ public class AnalyzerRunner {
     log.info("Analysis complete for {}", request);
   }
 
-  private Map<String, String> loadDatabaseProperties(String database) {
-    if (catalog.isEmpty()) {
+  private Map<String, String> loadDatabaseProperties(
+      List<OperationAnalyzer> selected, String database) {
+    if (catalog.isEmpty()
+        || selected.stream().noneMatch(OperationAnalyzer::readsDatabaseProperties)) {
       return Map.of();
     }
     try {
@@ -216,7 +219,7 @@ public class AnalyzerRunner {
       String databaseName,
       Optional<String> tableName,
       Optional<String> tableUuid) {
-    Map<String, String> databaseProperties = loadDatabaseProperties(databaseName);
+    Map<String, String> databaseProperties = loadDatabaseProperties(selected, databaseName);
     List<TableDto> tables =
         statsRepo.find(Optional.of(databaseName), tableName, tableUuid, Pageable.unpaged()).stream()
             .filter(row -> row.getTableUuid() != null)

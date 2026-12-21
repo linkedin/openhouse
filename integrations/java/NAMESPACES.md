@@ -24,10 +24,7 @@ Optional<String> value =
     OpenHouseCatalog.effectiveTableProperty(table.properties(), databaseProperties, key);
 ```
 
-`findNamespaceMetadata` returns `Optional.empty()` when the database has no namespace metadata,
-so the database counts as unset. It throws the checked `NamespaceMetadataReadException` when the
-namespace is invalid or the read fails. Its cause is the Iceberg exception listed under
-"Permissions and failures." Each reader chooses its own fallback after a failed read.
+A database without namespace metadata counts as unset.
 
 ## Supported operations
 
@@ -36,7 +33,7 @@ namespace is invalid or the read fails. Its cause is the Iceberg exception liste
 | `createNamespace(namespace)` | Creates metadata with an empty property map. |
 | `createNamespace(namespace, properties)` | Creates metadata with the supplied properties. |
 | `loadNamespaceMetadata(namespace)` | Returns an immutable property map. Missing metadata throws `NoSuchNamespaceException`. No response within 30 seconds throws `RESTException`. |
-| `findNamespaceMetadata(namespace)` | Returns the immutable property map, or `Optional.empty()` for missing metadata. Other failures, including no response within 30 seconds, throw the checked `NamespaceMetadataReadException`. |
+| `findNamespaceMetadata(namespace)` | Returns the immutable property map, or `Optional.empty()` for missing metadata. An invalid namespace or a failed read, including no response within 30 seconds, throws the checked `NamespaceMetadataReadException`. Its cause is the Iceberg exception listed under "Permissions and failures." Each reader chooses its own fallback. |
 | `setProperties(namespace, updates)` | Applies sparse updates and returns whether the service acknowledged an updated key. |
 | `removeProperties(namespace, removals)` | Removes requested keys and returns whether any key was removed. |
 | `dropNamespace(namespace)` | Deletes the namespace metadata and leaves tables and views intact. Returns `true` on deletion or `false` if the metadata was absent. |
@@ -103,15 +100,17 @@ database. Neither path writes inherited values back to the table.
 Configure `optimizer.catalog.uri` in both the optimizer service and the standalone analyzer.
 It is the catalog's Tables Service URL for both table and namespace requests. Set
 `optimizer.catalog.auth-token` when the Tables Service authenticates requests; the catalog
-sends it as a bearer token. Set `optimizer.catalog.trust-store` when the URL uses HTTPS with
-a certificate the default trust store does not accept. The catalog identity needs
+sends it as a bearer token. An HTTPS URL requires `optimizer.catalog.trust-store` or the
+`TRUSTSTORE_LOCATION` environment variable; without either, the service fails to start. The
+catalog identity needs
 `GET_TABLE_METADATA` to read database values.
 
 If a read fails or gets no response within 30 seconds, the optimizer logs the failure and
 applies only table values, so tables that inherit the key are off until a later read
 succeeds. Without `optimizer.catalog.uri`, the optimizer reads no database values and logs
-nothing, so only table values apply. A missing token, trust store, or privilege causes a
-read failure, which the optimizer logs.
+nothing, so only table values apply. A missing token or privilege, or a trust store that
+rejects the server certificate, causes a read failure, which the optimizer logs. With
+`analyzer.stats.enabled=false`, the optimizer reads no database values.
 
 ## Version and deployment
 

@@ -117,6 +117,23 @@ class StatsCollectionNamespaceTest {
   }
 
   @Test
+  void noDatabaseReadWhenNoSelectedAnalyzerUsesDatabaseValues() throws Exception {
+    try (MockWebServer tables = new MockWebServer();
+        AnnotationConfigApplicationContext context =
+            optimizerContext(
+                "optimizer.catalog.uri=" + tables.url("/"),
+                "analyzer.stats.enabled=false",
+                "analyzer.ofd.enabled=true")) {
+      when(context.getBean(TableStatsRepository.class).find(any(), any(), any(), any()))
+          .thenReturn(List.of(table("orders").toRow()));
+      AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
+      runner.analyze(AnalyzeRequest.builder().databaseName("sales").build());
+      runner.analyze(AnalyzeRequest.builder().table(table("orders")).build());
+      assertThat(tables.getRequestCount()).isZero();
+    }
+  }
+
+  @Test
   void commitUsesDatabaseDefaultsWithoutPersistingThemAndKeepsOverridesOnLookupFailure()
       throws Exception {
     try (MockWebServer tables = new MockWebServer();
