@@ -75,7 +75,7 @@ class StatsCollectionNamespaceTest {
                 "analyzer.ofd.enabled=true")) {
       TableStatsRepository stats = context.getBean(TableStatsRepository.class);
       TableOperationsRepository operations = context.getBean(TableOperationsRepository.class);
-      when(stats.findDistinctDatabaseNames()).thenReturn(List.of("sales", "hr"));
+      when(stats.findDistinctDatabaseNames()).thenReturn(List.of("hr", "sales"));
       when(stats.find(eq(Optional.of("sales")), any(), any(), any()))
           .thenReturn(
               List.of(
@@ -113,11 +113,11 @@ class StatsCollectionNamespaceTest {
       AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
       AnalyzeRequest scan = AnalyzeRequest.builder().build();
       runner.analyze(scan);
-      RecordedRequest salesRead = tables.takeRequest(1, TimeUnit.SECONDS);
-      assertThat(salesRead.getPath()).isEqualTo("/v1/openhouse/namespaces/sales");
-      assertThat(salesRead.getHeader("Authorization")).isEqualTo("Bearer test-token");
+      RecordedRequest hrRead = tables.takeRequest(1, TimeUnit.SECONDS);
+      assertThat(hrRead.getPath()).isEqualTo("/v1/openhouse/namespaces/hr");
+      assertThat(hrRead.getHeader("Authorization")).isEqualTo("Bearer test-token");
       assertThat(tables.takeRequest(1, TimeUnit.SECONDS).getPath())
-          .isEqualTo("/v1/openhouse/namespaces/hr");
+          .isEqualTo("/v1/openhouse/namespaces/sales");
       assertThat(tables.getRequestCount()).isEqualTo(2);
       verify(operations)
           .save(

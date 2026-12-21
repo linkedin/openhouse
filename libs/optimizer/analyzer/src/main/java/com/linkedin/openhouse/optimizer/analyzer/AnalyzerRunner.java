@@ -232,10 +232,10 @@ public class AnalyzerRunner {
             .map(table -> table.withDatabaseProperties(databaseProperties))
             .collect(Collectors.toList());
     selected.forEach(
-        analyzer -> analyzeTables(analyzer, databaseName, tableName, tableUuid, tables));
+        analyzer -> runAnalyzerOnDatabase(analyzer, databaseName, tableName, tableUuid, tables));
   }
 
-  private void analyzeTables(
+  private void runAnalyzerOnDatabase(
       OperationAnalyzer analyzer,
       String databaseName,
       Optional<String> tableName,
