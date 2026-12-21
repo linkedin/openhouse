@@ -131,6 +131,14 @@ class SchedulerRunnerTest {
   // ---- Tests ----
 
   @Test
+  void replicationCannotBeSubmittedByTheBatchScheduler() {
+    org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+        .isThrownBy(() -> runner.schedule(REPLICATION, Optional.empty(), Optional.empty()))
+        .withMessageContaining("table UUID");
+    verifyNoInteractions(operationsRepo, jobsClient);
+  }
+
+  @Test
   void replicationSubmitsEachClaimedRowWithoutUsingBatchJobs() {
     String uuid = UUID.randomUUID().toString();
     TableOperationsRow first =
