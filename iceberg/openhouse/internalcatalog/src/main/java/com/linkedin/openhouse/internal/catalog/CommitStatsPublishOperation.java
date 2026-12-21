@@ -2,12 +2,18 @@ package com.linkedin.openhouse.internal.catalog;
 
 import static com.linkedin.openhouse.internal.catalog.mapper.HouseTableSerdeUtils.getCanonicalFieldName;
 
+import com.linkedin.openhouse.optimizer.expiration.SnapshotExpirationAssessment;
+import com.linkedin.openhouse.optimizer.expiration.TableSnapshots;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.iceberg.DataOperations;
 import org.apache.iceberg.Snapshot;
+import org.apache.iceberg.SnapshotRef;
 import org.apache.iceberg.SnapshotSummary;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.TableIdentifier;
@@ -33,6 +39,10 @@ import org.apache.iceberg.catalog.TableIdentifier;
  *       openhouse.} keys cannot be modified by users and would make the gate un-settable.
  * </ul>
  *
+ * <p>A deployment whose optimizer runs snapshot expiration constructs this operation with {@code
+ * publishAllTables}: snapshot expiration covers every table, so every commit is published whatever
+ * the per-table property says.
+ *
  * <p>A {@link CommitType#DROP} is published like any other change, as {@link CommitStats} with only
  * the table's identity. It is not gated by the per-table property: a drop has no metadata to read
  * the property from, the publisher must also clean up tables that opted out after publishing, and
@@ -52,9 +62,21 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
 
   private final CommitStatsPublisher publisher;
 
+  private final boolean publishAllTables;
+
   /** @param publisher transport the stats are published with; never null */
   public CommitStatsPublishOperation(CommitStatsPublisher publisher) {
+    this(publisher, false);
+  }
+
+  /**
+   * @param publisher transport the stats are published with; never null
+   * @param publishAllTables publish every table's commits, not only those of tables that set
+   *     {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP}
+   */
+  public CommitStatsPublishOperation(CommitStatsPublisher publisher, boolean publishAllTables) {
     this.publisher = Objects.requireNonNull(publisher, "publisher");
+    this.publishAllTables = publishAllTables;
   }
 
   @Override
@@ -65,6 +87,7 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
   @Override
   public void execute(PostCommitContext context) throws Exception {
     if (context.getCommitType() != CommitType.DROP
+        && !publishAllTables
         && !isCollectionEnabled(context.getCommittedMetadata())) {
       return;
     }
@@ -146,7 +169,11 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
                     properties.get(getCanonicalFieldName("tableId")), tableIdentifier.name()))
             .tableLocation(committedMetadata.location())
             .tableVersion(properties.get(getCanonicalFieldName("tableVersion")))
-            .tableProperties(Collections.unmodifiableMap(properties));
+            .tableProperties(Collections.unmodifiableMap(properties))
+            .snapshotExpiration(
+                SnapshotExpirationAssessment.assess(
+                    tableSnapshots(committedMetadata),
+                    Instant.ofEpochMilli(committedMetadata.lastUpdatedMillis())));
 
     Snapshot currentSnapshot = committedMetadata.currentSnapshot();
     if (currentSnapshot != null) {
@@ -164,6 +191,55 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
                   .build());
     }
     return Optional.of(builder.build());
+  }
+
+  /**
+   * The committed metadata's snapshots, branches, tags and properties, as the assessment reads
+   * them.
+   */
+  static TableSnapshots tableSnapshots(TableMetadata metadata) {
+    return TableSnapshots.builder()
+        .metadataUpdatedAt(Instant.ofEpochMilli(metadata.lastUpdatedMillis()))
+        .snapshots(
+            metadata.snapshots().stream()
+                .map(
+                    snapshot ->
+                        TableSnapshots.Snapshot.builder()
+                            .snapshotId(snapshot.snapshotId())
+                            .parentSnapshotId(snapshot.parentId())
+                            .createdAt(Instant.ofEpochMilli(snapshot.timestampMillis()))
+                            .removedData(removedData(snapshot))
+                            .build())
+                .collect(Collectors.toList()))
+        .references(
+            metadata.refs().entrySet().stream()
+                .map(reference -> reference(reference.getKey(), reference.getValue()))
+                .collect(Collectors.toList()))
+        .properties(metadata.properties())
+        .build();
+  }
+
+  private static TableSnapshots.Reference reference(String name, SnapshotRef reference) {
+    return TableSnapshots.Reference.builder()
+        .name(name)
+        .snapshotId(reference.snapshotId())
+        .branch(reference.isBranch())
+        .maxRefAgeMillis(reference.maxRefAgeMs())
+        .minSnapshotsToKeep(reference.minSnapshotsToKeep())
+        .build();
+  }
+
+  /** A delete, or any commit that removed data files or rows. */
+  private static boolean removedData(Snapshot snapshot) {
+    Map<String, String> summary =
+        snapshot.summary() == null ? Collections.emptyMap() : snapshot.summary();
+    return DataOperations.DELETE.equals(snapshot.operation())
+        || Optional.ofNullable(parseLong(summary.get(SnapshotSummary.DELETED_FILES_PROP)))
+            .filter(deletedFiles -> deletedFiles > 0)
+            .isPresent()
+        || Optional.ofNullable(parseLong(summary.get(SnapshotSummary.DELETED_RECORDS_PROP)))
+            .filter(deletedRecords -> deletedRecords > 0)
+            .isPresent();
   }
 
   /** Parse a summary value to Long, tolerating null/malformed values (returns null). */

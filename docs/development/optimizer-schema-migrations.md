@@ -6,6 +6,7 @@ committed with its entity change.
 
 The optimizer can share a database with HouseTables. Migrations may only change these tables:
 
+- `snapshot_expiration`
 - `table_operations`
 - `table_operations_history`
 - `table_stats`
@@ -327,7 +328,7 @@ table-level grants. The shared production account can still access HouseTables:
 
 | Tables | Privileges |
 |--------|------------|
-| `table_operations`, `table_operations_history`, `table_stats`, `table_stats_history` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, `INDEX` |
+| `snapshot_expiration`, `table_operations`, `table_operations_history`, `table_stats`, `table_stats_history` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, `INDEX` |
 | `optimizer_schema_history` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `INDEX`. Flyway creates the table and then adds its index with `CREATE INDEX`. Without `INDEX` it keeps the table but skips the index. |
 
 Grant these privileges before the service first starts. MySQL allows table-level grants before the

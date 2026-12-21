@@ -48,6 +48,12 @@ public class TableStatsDto {
   private Instant updatedAt;
 
   /**
+   * The commit's snapshot expiration assessment, when the publisher sent one. Stored in {@code
+   * snapshot_expiration}, not {@code table_stats}, so it is null when read from a stats row.
+   */
+  private SnapshotExpirationDto snapshotExpiration;
+
+  /**
    * Project to the current-state {@code table_stats} row. Snapshot only; deltas live on history.
    */
   public com.linkedin.openhouse.optimizer.db.TableStatsRow toRow() {

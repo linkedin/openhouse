@@ -4,10 +4,18 @@ import static com.linkedin.openhouse.internal.catalog.mapper.HouseTableSerdeUtil
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import org.apache.iceberg.DataOperations;
+import org.apache.iceberg.Snapshot;
+import org.apache.iceberg.SnapshotRef;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.junit.jupiter.api.Assertions;
@@ -101,6 +109,54 @@ public class CommitStatsPublishOperationTest {
     op.execute(new PostCommitContext(TABLE, null, CommitType.DROP, null));
 
     Assertions.assertTrue(published.isEmpty());
+  }
+
+  @Test
+  void testPublishAllTablesPublishesWithoutTheTableProperty() throws Exception {
+    List<CommitStats> publishedForAllTables = new ArrayList<>();
+    new CommitStatsPublishOperation(publishedForAllTables::add, true)
+        .execute(
+            new PostCommitContext(
+                TABLE,
+                metadataWith(propsWith("uuid-123", null)),
+                CommitType.METADATA_UPDATE,
+                "uuid-123"));
+
+    Assertions.assertEquals(1, publishedForAllTables.size());
+  }
+
+  @Test
+  void testPublishedStatsCarryTheSnapshotExpirationAssessmentAsOfTheCommit() throws Exception {
+    Instant committedAt = Instant.parse("2026-12-21T12:00:00Z");
+    Instant replacedAt = committedAt.minus(Duration.ofDays(4));
+    TableMetadata md = metadataWith(propsWith("uuid-123", "true"));
+    when(md.lastUpdatedMillis()).thenReturn(committedAt.toEpochMilli());
+    List<Snapshot> snapshots =
+        Arrays.asList(
+            snapshot(1L, null, replacedAt, DataOperations.APPEND),
+            snapshot(2L, 1L, committedAt, DataOperations.DELETE));
+    when(md.snapshots()).thenReturn(snapshots);
+    when(md.refs())
+        .thenReturn(Collections.singletonMap("main", SnapshotRef.branchBuilder(2L).build()));
+
+    op.execute(new PostCommitContext(TABLE, md, CommitType.DATA_UPDATE, "uuid-123"));
+
+    CommitStats stats = published.get(0);
+    Assertions.assertEquals(
+        Optional.of(replacedAt.plus(Duration.ofDays(3))),
+        stats.getSnapshotExpiration().getExpirableSince());
+    Assertions.assertEquals(committedAt, stats.getSnapshotExpiration().getMetadataUpdatedAt());
+    Assertions.assertTrue(stats.getSnapshotExpiration().isRetainedDeletes());
+  }
+
+  private static Snapshot snapshot(long id, Long parentId, Instant createdAt, String operation) {
+    Snapshot snapshot = mock(Snapshot.class);
+    when(snapshot.snapshotId()).thenReturn(id);
+    when(snapshot.parentId()).thenReturn(parentId);
+    when(snapshot.timestampMillis()).thenReturn(createdAt.toEpochMilli());
+    when(snapshot.operation()).thenReturn(operation);
+    when(snapshot.summary()).thenReturn(Collections.emptyMap());
+    return snapshot;
   }
 
   @Test

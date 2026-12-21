@@ -56,6 +56,7 @@ class OptimizerSchemaMigrationsTest {
 
   private static final String[] OPTIMIZER_TABLES = {
     "optimizer_schema_history",
+    "snapshot_expiration",
     "table_metrics",
     "table_operations",
     "table_operations_history",

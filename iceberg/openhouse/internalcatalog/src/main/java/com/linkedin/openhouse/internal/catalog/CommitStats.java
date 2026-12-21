@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.internal.catalog;
 
+import com.linkedin.openhouse.optimizer.expiration.SnapshotExpirationAssessment;
 import java.util.Map;
 import lombok.Builder;
 import lombok.Value;
@@ -69,6 +70,13 @@ public class CommitStats {
 
   /** Table properties at commit time (includes maintenance opt-in flags). */
   Map<String, String> tableProperties;
+
+  /**
+   * Whether snapshot expiration has work on the committed table, read from its snapshot list as of
+   * the commit. Present for every commit with metadata, including metadata-only commits such as a
+   * history policy change or snapshot expiration's own commit; null for a drop.
+   */
+  SnapshotExpirationAssessment snapshotExpiration;
 
   /** Per-commit delta metrics, derived from the committed snapshot's summary. */
   @Value

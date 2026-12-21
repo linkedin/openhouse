@@ -8,11 +8,13 @@ import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
+import com.linkedin.openhouse.optimizer.model.SnapshotExpirationDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsHistoryDto;
+import com.linkedin.openhouse.optimizer.repository.SnapshotExpirationRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
@@ -46,6 +48,7 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   private final TableOperationsHistoryRepository historyRepository;
   private final TableStatsRepository statsRepository;
   private final TableStatsHistoryRepository statsHistoryRepository;
+  private final SnapshotExpirationRepository snapshotExpirationRepository;
   private final AnalyzerRunner analyzerRunner;
 
   // --- TableOperations ---
@@ -170,11 +173,34 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
             .recordedAt(now)
             .build());
 
-    // 3. Non-blocking trigger of commit-driven analysis as upsertTableStats does not need response
+    // 3. Keep the table's newest snapshot expiration assessment, before analysis reads it.
+    Optional.ofNullable(stats.getSnapshotExpiration()).ifPresent(this::recordSnapshotExpiration);
+
+    // 4. Non-blocking trigger of commit-driven analysis as upsertTableStats does not need response
     //    from analyze, reusing the in-memory stats (no re-read).
     triggerCommitDrivenAnalysis(TableDto.fromRow(saved));
 
     return TableStatsDto.fromRow(saved);
+  }
+
+  /**
+   * Store the assessment unless the stored one read newer metadata. Notifications can arrive out of
+   * order, and an older commit's assessment must not replace a newer one.
+   */
+  private void recordSnapshotExpiration(SnapshotExpirationDto assessment) {
+    boolean supersedesStored =
+        snapshotExpirationRepository
+            .findForUpdate(assessment.getTableUuid())
+            .map(stored -> assessment.supersedes(SnapshotExpirationDto.fromRow(stored)))
+            .orElse(true);
+    if (supersedesStored) {
+      snapshotExpirationRepository.save(assessment.toRow());
+    }
+  }
+
+  @Override
+  public Optional<SnapshotExpirationDto> getSnapshotExpiration(String tableUuid) {
+    return snapshotExpirationRepository.findById(tableUuid).map(SnapshotExpirationDto::fromRow);
   }
 
   /**
@@ -214,11 +240,14 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
     // and offline (CDC) use and ages out by TTL. No analysis is triggered: the table is gone.
     int stats = statsRepository.deleteByTableUuid(tableUuid);
     int operations = operationsRepository.deleteByTableUuid(tableUuid);
+    int snapshotExpiration = snapshotExpirationRepository.deleteByTableUuid(tableUuid);
     log.info(
-        "Deleted current optimizer state for tableUuid {}: stats={}, operations={}",
+        "Deleted current optimizer state for tableUuid {}: stats={}, operations={},"
+            + " snapshotExpiration={}",
         tableUuid,
         stats,
-        operations);
+        operations,
+        snapshotExpiration);
   }
 
   @Override

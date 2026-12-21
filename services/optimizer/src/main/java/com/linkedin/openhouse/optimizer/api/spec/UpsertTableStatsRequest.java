@@ -31,6 +31,9 @@ public class UpsertTableStatsRequest {
   /** Current table properties snapshot (e.g. maintenance opt-in flags). */
   private Map<String, String> tableProperties;
 
+  /** Whether snapshot expiration has work on the table as of this commit; optional. */
+  private SnapshotExpiration snapshotExpiration;
+
   /**
    * Build the internal-model {@link com.linkedin.openhouse.optimizer.model.TableStatsDto} described
    * by this request. {@code tableUuid} comes from the URL path, not the body. {@code updatedAt} is
@@ -47,6 +50,10 @@ public class UpsertTableStatsRequest {
         .databaseName(databaseName)
         .tableName(tableName)
         .tableProperties(tableProperties != null ? tableProperties : Collections.emptyMap())
+        .snapshotExpiration(
+            snapshotExpiration == null
+                ? null
+                : snapshotExpiration.toModel(tableUuid, databaseName, tableName))
         .build();
   }
 }

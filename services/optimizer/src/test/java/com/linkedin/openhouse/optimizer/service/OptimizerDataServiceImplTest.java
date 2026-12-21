@@ -14,6 +14,7 @@ import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
+import com.linkedin.openhouse.optimizer.model.SnapshotExpirationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
@@ -435,6 +436,56 @@ class OptimizerDataServiceImplTest {
     assertThat(statsHistoryRepository.find(tableUuid, Optional.empty(), PageRequest.of(0, 10)))
         .hasSize(1);
     assertThat(operationsHistoryRepository.find(tableUuid, PageRequest.of(0, 10))).hasSize(1);
+  }
+
+  @Test
+  void upsertTableStats_keepsTheNewestSnapshotExpirationAssessment() {
+    String tableUuid = UUID.randomUUID().toString();
+    Instant newerCommit = Instant.parse("2026-12-21T12:00:00Z");
+    Instant olderCommit = newerCommit.minus(1, ChronoUnit.HOURS);
+    service.upsertTableStats(statsWithAssessment(tableUuid, newerCommit, newerCommit));
+    service.upsertTableStats(statsWithAssessment(tableUuid, olderCommit, olderCommit));
+
+    assertThat(service.getSnapshotExpiration(tableUuid))
+        .map(SnapshotExpirationDto::getMetadataUpdatedAt)
+        .contains(newerCommit);
+
+    Instant reassessedLater = newerCommit.plus(1, ChronoUnit.DAYS);
+    service.upsertTableStats(statsWithAssessment(tableUuid, newerCommit, reassessedLater));
+
+    assertThat(service.getSnapshotExpiration(tableUuid))
+        .map(SnapshotExpirationDto::getAssessedAt)
+        .contains(reassessedLater);
+  }
+
+  @Test
+  void deleteTableData_removesSnapshotExpirationAssessment() {
+    String tableUuid = UUID.randomUUID().toString();
+    Instant committedAt = Instant.parse("2026-12-21T12:00:00Z");
+    service.upsertTableStats(statsWithAssessment(tableUuid, committedAt, committedAt));
+
+    service.deleteTableData(tableUuid);
+
+    assertThat(service.getSnapshotExpiration(tableUuid)).isEmpty();
+  }
+
+  private static TableStatsDto statsWithAssessment(
+      String tableUuid, Instant metadataUpdatedAt, Instant assessedAt) {
+    return TableStatsDto.builder()
+        .tableUuid(tableUuid)
+        .databaseName("db1")
+        .tableName("tbl1")
+        .snapshotExpiration(
+            SnapshotExpirationDto.builder()
+                .tableUuid(tableUuid)
+                .databaseName("db1")
+                .tableName("tbl1")
+                .metadataUpdatedAt(metadataUpdatedAt)
+                .assessedAt(assessedAt)
+                .expirableSince(metadataUpdatedAt.minus(1, ChronoUnit.HOURS))
+                .retainedDeletes(true)
+                .build())
+        .build();
   }
 
   @Test

@@ -3,6 +3,7 @@ package com.linkedin.openhouse.optimizer.service;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
+import com.linkedin.openhouse.optimizer.model.SnapshotExpirationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
@@ -60,6 +61,9 @@ public interface OptimizerDataService {
 
   /** Return the stats row for {@code tableUuid}, or empty if none exists. */
   Optional<TableStatsDto> getTableStats(String tableUuid);
+
+  /** The table's newest snapshot expiration assessment, if one was received. */
+  Optional<SnapshotExpirationDto> getSnapshotExpiration(String tableUuid);
 
   /**
    * Delete the current optimizer state for {@code tableUuid} — its stats row and its queued/active
