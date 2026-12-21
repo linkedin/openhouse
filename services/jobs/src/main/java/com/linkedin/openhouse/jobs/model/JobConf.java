@@ -40,6 +40,11 @@ public class JobConf {
      * BatchedSnapshotExpirationSparkApp}.
      */
     SNAPSHOT_EXPIRATION_BATCH,
+    /**
+     * Daily snapshot expiration reconciliation and audit of whole databases. See {@code
+     * SnapshotExpirationReconciliationSparkApp}.
+     */
+    SNAPSHOT_EXPIRATION_RECONCILIATION,
     STAGED_FILES_DELETION,
     DATA_COMPACTION,
     ORPHAN_DIRECTORY_DELETION,

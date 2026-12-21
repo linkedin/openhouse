@@ -4,11 +4,14 @@ import com.linkedin.openhouse.client.ssl.OptimizerApiClientFactory;
 import com.linkedin.openhouse.jobs.util.RetryUtil;
 import com.linkedin.openhouse.optimizer.client.api.SnapshotExpirationControllerApi;
 import com.linkedin.openhouse.optimizer.client.api.TableOperationsControllerApi;
+import com.linkedin.openhouse.optimizer.client.api.TableStatsControllerApi;
 import com.linkedin.openhouse.optimizer.client.invoker.ApiClient;
 import com.linkedin.openhouse.optimizer.client.model.RecordSnapshotExpirationRequest;
 import com.linkedin.openhouse.optimizer.client.model.SnapshotExpiration;
 import com.linkedin.openhouse.optimizer.client.model.TableOperationsHistory;
+import com.linkedin.openhouse.optimizer.client.model.TableStats;
 import com.linkedin.openhouse.optimizer.client.model.UpdateOperationRequest;
+import com.linkedin.openhouse.optimizer.client.model.UpsertTableStatsRequest;
 import java.net.MalformedURLException;
 import java.time.Duration;
 import java.util.Objects;
@@ -37,6 +40,7 @@ public class OptimizerServiceClient {
   private final RetryTemplate retryTemplate;
   private final TableOperationsControllerApi api;
   private final SnapshotExpirationControllerApi snapshotExpirationApi;
+  private final TableStatsControllerApi statsApi;
 
   public OptimizerServiceClient(String baseUrl) {
     this(baseUrl, null);
@@ -50,20 +54,47 @@ public class OptimizerServiceClient {
     this(
         retryTemplate,
         new TableOperationsControllerApi(apiClient),
-        new SnapshotExpirationControllerApi(apiClient));
+        new SnapshotExpirationControllerApi(apiClient),
+        new TableStatsControllerApi(apiClient));
   }
 
   OptimizerServiceClient(RetryTemplate retryTemplate, TableOperationsControllerApi api) {
-    this(retryTemplate, api, new SnapshotExpirationControllerApi(api.getApiClient()));
+    this(
+        retryTemplate,
+        api,
+        new SnapshotExpirationControllerApi(api.getApiClient()),
+        new TableStatsControllerApi(api.getApiClient()));
   }
 
   OptimizerServiceClient(
       RetryTemplate retryTemplate,
       TableOperationsControllerApi api,
-      SnapshotExpirationControllerApi snapshotExpirationApi) {
+      SnapshotExpirationControllerApi snapshotExpirationApi,
+      TableStatsControllerApi statsApi) {
     this.retryTemplate = retryTemplate;
     this.api = api;
     this.snapshotExpirationApi = snapshotExpirationApi;
+    this.statsApi = statsApi;
+  }
+
+  /**
+   * Writes the table's current stats and properties, with its snapshot expiration assessment, as a
+   * commit would.
+   *
+   * @return the stored stats, or {@link Optional#empty()} if the call failed after retries.
+   */
+  public Optional<TableStats> upsertTableStats(String tableUuid, UpsertTableStatsRequest request) {
+    Objects.requireNonNull(tableUuid, "tableUuid");
+    Objects.requireNonNull(request, "request");
+    return Optional.ofNullable(
+        RetryUtil.executeWithRetry(
+            retryTemplate,
+            (RetryCallback<TableStats, Exception>)
+                context ->
+                    statsApi
+                        .upsertTableStats(tableUuid, request)
+                        .block(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS)),
+            null));
   }
 
   /**

@@ -7,9 +7,12 @@ import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
 import com.linkedin.openhouse.optimizer.scheduler.SchedulerRunner;
+import com.linkedin.openhouse.optimizer.scheduler.SnapshotExpirationReconciliationLauncher;
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.account.DummyAccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.client.JobsServiceClient;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -40,6 +43,27 @@ public class SchedulerConfig {
   @Bean
   public JobsServiceClient jobsServiceClient(WebClient jobsWebClient) {
     return new JobsServiceClient(jobsWebClient, clusterId);
+  }
+
+  /**
+   * The daily snapshot expiration reconciliation over {@code reconciled-databases}: the databases
+   * the optimizer owns for snapshot expiration plus those in shadow.
+   */
+  @Bean
+  public SnapshotExpirationReconciliationLauncher snapshotExpirationReconciliationLauncher(
+      JobsServiceClient jobsClient,
+      @Value("${optimizer.scheduler.snapshot-expiration.reconciled-databases:}")
+          String reconciledDatabases,
+      @Value("${optimizer.scheduler.snapshot-expiration.launch-account:}") String launchAccount,
+      @Value("${optimizer.scheduler.results-endpoint}") String resultsEndpoint) {
+    return new SnapshotExpirationReconciliationLauncher(
+        jobsClient,
+        Arrays.stream(reconciledDatabases.split(","))
+            .map(String::trim)
+            .filter(database -> !database.isEmpty())
+            .collect(Collectors.toList()),
+        launchAccount,
+        resultsEndpoint);
   }
 
   @Bean

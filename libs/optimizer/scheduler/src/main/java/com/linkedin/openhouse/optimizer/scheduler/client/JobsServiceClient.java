@@ -47,6 +47,38 @@ public class JobsServiceClient {
       List<String> tableNames,
       List<String> operationIds,
       String resultsEndpoint) {
+    return submit(
+        jobName,
+        jobType,
+        proxyUser,
+        List.of(
+            "--tableNames",
+            String.join(",", tableNames),
+            "--operationIds",
+            String.join(",", operationIds),
+            "--resultsEndpoint",
+            resultsEndpoint));
+  }
+
+  /**
+   * Launch a job over whole databases, such as snapshot expiration reconciliation. Returns the job
+   * id, or empty if the Jobs Service did not accept the job.
+   */
+  public Optional<String> launchForDatabases(
+      String jobName,
+      String jobType,
+      String proxyUser,
+      List<String> databases,
+      String resultsEndpoint) {
+    return submit(
+        jobName,
+        jobType,
+        proxyUser,
+        List.of("--databases", String.join(",", databases), "--resultsEndpoint", resultsEndpoint));
+  }
+
+  private Optional<String> submit(
+      String jobName, String jobType, String proxyUser, List<String> jobArgs) {
     try {
       ObjectNode body = MAPPER.createObjectNode();
       body.put("jobName", jobName);
@@ -57,12 +89,7 @@ public class JobsServiceClient {
       jobConf.put("proxyUser", proxyUser);
 
       ArrayNode args = jobConf.putArray("args");
-      args.add("--tableNames");
-      args.add(String.join(",", tableNames));
-      args.add("--operationIds");
-      args.add(String.join(",", operationIds));
-      args.add("--resultsEndpoint");
-      args.add(resultsEndpoint);
+      jobArgs.forEach(args::add);
 
       String responseBody =
           webClient

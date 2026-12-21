@@ -63,6 +63,11 @@ jobs:
         args: ["--deleteFiles", "--backupDir", ".backup"]
         << : *apps-defaults
         << : *livy-engine
+      - type: SNAPSHOT_EXPIRATION_RECONCILIATION
+        class-name: com.linkedin.openhouse.jobs.spark.SnapshotExpirationReconciliationSparkApp
+        args: []
+        << : *apps-defaults
+        << : *livy-engine
       - type: ORPHAN_FILES_DELETION_BATCH
         class-name: com.linkedin.openhouse.jobs.spark.BatchedOrphanFilesDeletionSparkApp
         args: ["--backupDir", ".backup"]

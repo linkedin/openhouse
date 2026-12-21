@@ -61,7 +61,7 @@ import org.apache.iceberg.TableProperties;
 public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
 
   /** Canonical OpenHouse property holding the stable table UUID. */
-  private static final String TABLE_UUID_PROPERTY = "openhouse.tableUUID";
+  static final String TABLE_UUID_PROPERTY = "openhouse.tableUUID";
 
   private final List<BatchEntry> entries;
   private final String resultsEndpoint;
@@ -243,13 +243,7 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
       return;
     }
     try {
-      SnapshotExpiration body =
-          new SnapshotExpiration()
-              .metadataUpdatedAt(utc(assessment.getMetadataUpdatedAt()))
-              .assessedAt(utc(assessment.getAssessedAt()))
-              .expirableSince(assessment.getExpirableSince().map(this::utc).orElse(null))
-              .nextDueAt(assessment.getNextDueAt().map(this::utc).orElse(null))
-              .retainedDeletes(assessment.isRetainedDeletes());
+      SnapshotExpiration body = toApi(assessment);
       client
           .get()
           .recordSnapshotExpiration(
@@ -263,7 +257,19 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
     }
   }
 
-  private OffsetDateTime utc(Instant instant) {
+  /** The assessment as the optimizer API carries it. */
+  static SnapshotExpiration toApi(SnapshotExpirationAssessment assessment) {
+    return new SnapshotExpiration()
+        .metadataUpdatedAt(utc(assessment.getMetadataUpdatedAt()))
+        .assessedAt(utc(assessment.getAssessedAt()))
+        .expirableSince(
+            assessment.getExpirableSince().map(BatchedSnapshotExpirationSparkApp::utc).orElse(null))
+        .nextDueAt(
+            assessment.getNextDueAt().map(BatchedSnapshotExpirationSparkApp::utc).orElse(null))
+        .retainedDeletes(assessment.isRetainedDeletes());
+  }
+
+  private static OffsetDateTime utc(Instant instant) {
     return instant.atOffset(ZoneOffset.UTC);
   }
 
