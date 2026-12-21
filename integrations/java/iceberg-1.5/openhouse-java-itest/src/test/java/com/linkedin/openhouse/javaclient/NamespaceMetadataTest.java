@@ -69,14 +69,14 @@ class NamespaceMetadataTest {
     Map<String, String> database = Collections.singletonMap("retention", "30d");
     assertEquals(
         Optional.of(""),
-        OpenHouseCatalog.effectiveTableProperty(
+        OpenHouseCatalog.effectiveValue(
             Collections.singletonMap("retention", ""), database, "retention"));
     assertEquals(
         Optional.of("30d"),
-        OpenHouseCatalog.effectiveTableProperty(Collections.emptyMap(), database, "retention"));
+        OpenHouseCatalog.effectiveValue(Collections.emptyMap(), database, "retention"));
     assertEquals(
         Optional.empty(),
-        OpenHouseCatalog.effectiveTableProperty(Collections.emptyMap(), database, "missing"));
+        OpenHouseCatalog.effectiveValue(Collections.emptyMap(), database, "missing"));
   }
 
   @Test

@@ -101,7 +101,7 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
 
   @Override
   public boolean isEnabled(TableDto table) {
-    return OpenHouseCatalog.effectiveTableProperty(
+    return OpenHouseCatalog.effectiveValue(
             table.getTableProperties(), table.getDatabaseProperties(), STATS_ENABLED_PROPERTY)
         .map(Boolean::parseBoolean)
         .orElse(false);

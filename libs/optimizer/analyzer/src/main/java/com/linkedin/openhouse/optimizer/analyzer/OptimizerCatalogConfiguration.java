@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
 class OptimizerCatalogConfiguration {
   @Bean
   @ConditionalOnProperty(name = "optimizer.catalog.uri")
-  OpenHouseCatalog openHouseCatalog(
+  OpenHouseCatalog catalog(
       @Value("${optimizer.catalog.uri}") String uri,
       @Value("${optimizer.catalog.auth-token:}") String token,
       @Value("${optimizer.catalog.trust-store:}") String trustStore) {

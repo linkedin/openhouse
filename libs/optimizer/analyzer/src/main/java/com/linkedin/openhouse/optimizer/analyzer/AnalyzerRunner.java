@@ -84,7 +84,7 @@ public class AnalyzerRunner {
       TableDto table = request.getTable().get();
       analyzeTable(
           table.withDatabaseProperties(
-              loadDatabaseProperties(selected, table.getDatabaseName(), List.of(table))),
+              loadProperties(selected, table.getDatabaseName(), List.of(table))),
           selected);
       return;
     }
@@ -100,7 +100,7 @@ public class AnalyzerRunner {
     log.info("Analysis complete for {}", request);
   }
 
-  private Map<String, String> loadDatabaseProperties(
+  private Map<String, String> loadProperties(
       List<OperationAnalyzer> selected, String database, List<TableDto> tables) {
     if (catalog.isEmpty()
         || selected.stream()
@@ -226,16 +226,15 @@ public class AnalyzerRunner {
             .filter(row -> row.getTableUuid() != null)
             .map(TableDto::fromRow)
             .collect(Collectors.toList());
-    Map<String, String> databaseProperties = loadDatabaseProperties(selected, databaseName, stored);
+    Map<String, String> databaseProperties = loadProperties(selected, databaseName, stored);
     List<TableDto> tables =
         stored.stream()
             .map(table -> table.withDatabaseProperties(databaseProperties))
             .collect(Collectors.toList());
-    selected.forEach(
-        analyzer -> runAnalyzerOnDatabase(analyzer, databaseName, tableName, tableUuid, tables));
+    selected.forEach(analyzer -> analyze(analyzer, databaseName, tableName, tableUuid, tables));
   }
 
-  private void runAnalyzerOnDatabase(
+  private void analyze(
       OperationAnalyzer analyzer,
       String databaseName,
       Optional<String> tableName,

@@ -512,7 +512,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
     try {
-      return readNamespace(namespace).requireProperties(namespace);
+      return read(namespace).requireProperties(namespace);
     } catch (NamespaceMetadataReadException failure) {
       throw failure.icebergFailure();
     }
@@ -526,15 +526,14 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   public Optional<Map<String, String>> findNamespaceMetadata(Namespace namespace)
       throws NamespaceMetadataReadException {
-    return readNamespace(namespace).properties(namespace);
+    return read(namespace).properties(namespace);
   }
 
   /** Reads one namespace over HTTP. A 404 is kept as the missing-namespace result. */
-  private NamespaceRead readNamespace(Namespace namespace) throws NamespaceMetadataReadException {
+  private NamespaceRead read(Namespace namespace) throws NamespaceMetadataReadException {
     String segment =
         pathSegment(namespace)
-            .orElseThrow(
-                () -> new NamespaceMetadataReadException(namespace, invalidNamespace(namespace)));
+            .orElseThrow(() -> new NamespaceMetadataReadException(namespace, invalid(namespace)));
     try {
       return namespaceApi
           .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, segment)
@@ -551,24 +550,6 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     } catch (RuntimeException failure) {
       throw new NamespaceMetadataReadException(namespace, namespaceFailure(failure));
     }
-  }
-
-  private static Map<String, String> namespaceProperties(
-      Namespace namespace, ResponseEntity<NamespaceResponse> entity)
-      throws NamespaceMetadataReadException {
-    if (!entity.getStatusCode().is2xxSuccessful()) {
-      throw new NamespaceMetadataReadException(
-          namespace,
-          new RESTException("Unexpected namespace response: %s", entity.getStatusCodeValue()));
-    }
-    NamespaceResponse body =
-        Optional.ofNullable(entity.getBody())
-            .orElseThrow(
-                () ->
-                    new NamespaceMetadataReadException(
-                        namespace, new RESTException("Namespace response is missing its body")));
-    return Collections.unmodifiableMap(
-        new HashMap<>(Optional.ofNullable(body.getProperties()).orElseGet(Collections::emptyMap)));
   }
 
   /** One namespace read: {@link FoundNamespace} or {@link MissingNamespace}. */
@@ -595,13 +576,26 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     @Override
     Optional<Map<String, String>> properties(Namespace namespace)
         throws NamespaceMetadataReadException {
-      return Optional.of(namespaceProperties(namespace, response));
+      return Optional.of(requireProperties(namespace));
     }
 
     @Override
     Map<String, String> requireProperties(Namespace namespace)
         throws NamespaceMetadataReadException {
-      return namespaceProperties(namespace, response);
+      if (!response.getStatusCode().is2xxSuccessful()) {
+        throw new NamespaceMetadataReadException(
+            namespace,
+            new RESTException("Unexpected namespace response: %s", response.getStatusCodeValue()));
+      }
+      NamespaceResponse body =
+          Optional.ofNullable(response.getBody())
+              .orElseThrow(
+                  () ->
+                      new NamespaceMetadataReadException(
+                          namespace, new RESTException("Namespace response is missing its body")));
+      return Collections.unmodifiableMap(
+          new HashMap<>(
+              Optional.ofNullable(body.getProperties()).orElseGet(Collections::emptyMap)));
     }
   }
 
@@ -629,7 +623,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    * Returns the table value for {@code key}, otherwise the database default, or empty when neither
    * map defines it. An empty table value is a value and does not fall back. Performs no I/O.
    */
-  public static Optional<String> effectiveTableProperty(
+  public static Optional<String> effectiveValue(
       Map<String, String> tableProperties, Map<String, String> databaseProperties, String key) {
     return Optional.ofNullable(tableProperties.getOrDefault(key, databaseProperties.get(key)));
   }
@@ -687,7 +681,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   }
 
   private static String namespacePathSegment(Namespace namespace) {
-    return pathSegment(namespace).orElseThrow(() -> invalidNamespace(namespace));
+    return pathSegment(namespace).orElseThrow(() -> invalid(namespace));
   }
 
   private static Optional<String> pathSegment(Namespace namespace) {
@@ -699,7 +693,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
                 !name.isEmpty() && !name.equals(".") && !name.equals("..") && !name.contains("/"));
   }
 
-  private static ValidationException invalidNamespace(Namespace namespace) {
+  private static ValidationException invalid(Namespace namespace) {
     return new ValidationException("Namespace '%s' must be one path segment", namespace);
   }
 

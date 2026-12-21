@@ -10,7 +10,7 @@ and read separately.
 ## Which value applies to a table?
 
 Database properties do not change table properties. A reader that calls
-`effectiveTableProperty` uses the table value for a key, otherwise the database value. An
+`effectiveValue` uses the table value for a key, otherwise the database value. An
 empty string is a value: remove the table key to inherit again. The optimizer stats opt-in,
 described under "Enable optimizer stats collection for a database," is currently the only
 such reader.
@@ -21,7 +21,7 @@ Apply the rule to properties that are already loaded. It performs no I/O:
 Map<String, String> databaseProperties =
     catalog.findNamespaceMetadata(tableId.namespace()).orElse(Collections.emptyMap());
 Optional<String> value =
-    OpenHouseCatalog.effectiveTableProperty(table.properties(), databaseProperties, key);
+    OpenHouseCatalog.effectiveValue(table.properties(), databaseProperties, key);
 ```
 
 A database without namespace metadata counts as unset.
