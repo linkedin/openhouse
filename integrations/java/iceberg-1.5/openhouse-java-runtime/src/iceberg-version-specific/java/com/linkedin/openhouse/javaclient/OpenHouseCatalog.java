@@ -506,13 +506,14 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   /**
    * Loads immutable namespace properties. A missing namespace throws {@link
-   * NoSuchNamespaceException}. No response within 30 seconds throws {@link RESTException}.
+   * NoSuchNamespaceException} caused by the 404 response. No response within 30 seconds throws
+   * {@link RESTException}.
    */
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
     try {
-      return findNamespaceMetadata(namespace)
-          .orElseThrow(() -> new NoSuchNamespaceException("Namespace metadata does not exist"));
+      NamespaceRead read = readNamespace(namespace);
+      return namespaceProperties(namespace, read).orElseThrow(read::missingNamespace);
     } catch (NamespaceMetadataReadException failure) {
       throw failure.icebergFailure();
     }
@@ -526,15 +527,36 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   public Optional<Map<String, String>> findNamespaceMetadata(Namespace namespace)
       throws NamespaceMetadataReadException {
+    return namespaceProperties(namespace, readNamespace(namespace));
+  }
+
+  /** Reads one namespace over HTTP. A 404 is kept as the missing-namespace result. */
+  private NamespaceRead readNamespace(Namespace namespace) throws NamespaceMetadataReadException {
     String segment =
         pathSegment(namespace)
             .orElseThrow(
                 () -> new NamespaceMetadataReadException(namespace, invalidNamespace(namespace)));
-    Optional<ResponseEntity<NamespaceResponse>> response = readNamespace(namespace, segment);
-    if (response.isEmpty()) {
+    try {
+      return namespaceApi
+          .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, segment)
+          .timeout(NAMESPACE_READ_TIMEOUT)
+          .map(NamespaceRead::found)
+          .onErrorResume(
+              WebClientResponseException.NotFound.class,
+              missing -> Mono.just(NamespaceRead.missing(missing)))
+          .blockOptional()
+          .orElseGet(NamespaceRead::absent);
+    } catch (RuntimeException failure) {
+      throw new NamespaceMetadataReadException(namespace, namespaceFailure(failure));
+    }
+  }
+
+  private static Optional<Map<String, String>> namespaceProperties(
+      Namespace namespace, NamespaceRead read) throws NamespaceMetadataReadException {
+    if (read.response.isEmpty()) {
       return Optional.empty();
     }
-    ResponseEntity<NamespaceResponse> entity = response.get();
+    ResponseEntity<NamespaceResponse> entity = read.response.get();
     if (!entity.getStatusCode().is2xxSuccessful()) {
       throw new NamespaceMetadataReadException(
           namespace,
@@ -552,17 +574,34 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
                 Optional.ofNullable(body.getProperties()).orElseGet(Collections::emptyMap))));
   }
 
-  /** Reads one namespace over HTTP. A 404 returns empty. */
-  private Optional<ResponseEntity<NamespaceResponse>> readNamespace(
-      Namespace namespace, String segment) throws NamespaceMetadataReadException {
-    try {
-      return namespaceApi
-          .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, segment)
-          .timeout(NAMESPACE_READ_TIMEOUT)
-          .onErrorResume(WebClientResponseException.NotFound.class, missing -> Mono.empty())
-          .blockOptional();
-    } catch (RuntimeException failure) {
-      throw new NamespaceMetadataReadException(namespace, namespaceFailure(failure));
+  /** One namespace read: the response, or the 404 that reported the namespace missing. */
+  private static final class NamespaceRead {
+    private final Optional<ResponseEntity<NamespaceResponse>> response;
+    private final Optional<WebClientResponseException.NotFound> notFound;
+
+    private NamespaceRead(
+        Optional<ResponseEntity<NamespaceResponse>> response,
+        Optional<WebClientResponseException.NotFound> notFound) {
+      this.response = response;
+      this.notFound = notFound;
+    }
+
+    static NamespaceRead found(ResponseEntity<NamespaceResponse> response) {
+      return new NamespaceRead(Optional.of(response), Optional.empty());
+    }
+
+    static NamespaceRead missing(WebClientResponseException.NotFound notFound) {
+      return new NamespaceRead(Optional.empty(), Optional.of(notFound));
+    }
+
+    static NamespaceRead absent() {
+      return new NamespaceRead(Optional.empty(), Optional.empty());
+    }
+
+    NoSuchNamespaceException missingNamespace() {
+      return notFound
+          .map(cause -> new NoSuchNamespaceException(cause, "Namespace metadata does not exist"))
+          .orElseGet(() -> new NoSuchNamespaceException("Namespace metadata does not exist"));
     }
   }
 

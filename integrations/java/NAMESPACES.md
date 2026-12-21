@@ -67,8 +67,9 @@ requests reach the matching Tables Service and HouseTables namespace routes befo
 
 ## Operational behavior
 
-Namespace metadata operations share the Tables Service client, including its timeouts and
-connection-reset retry behavior.
+Namespace metadata operations share the Tables Service client and its connection-reset retry
+behavior. `loadNamespaceMetadata` and `findNamespaceMetadata` fail if no response arrives
+within 30 seconds; updates and drops have no response limit.
 Interruption cancels the pending request and restores the thread's interrupted status.
 
 A failed mutation may have committed even when the response was lost. Load the current metadata

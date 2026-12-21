@@ -8,6 +8,7 @@ import com.linkedin.openhouse.gen.tables.client.invoker.ApiClient;
 import com.linkedin.openhouse.relocated.com.fasterxml.jackson.databind.JsonNode;
 import com.linkedin.openhouse.relocated.com.fasterxml.jackson.databind.ObjectMapper;
 import com.linkedin.openhouse.relocated.org.springframework.http.HttpStatus;
+import com.linkedin.openhouse.relocated.org.springframework.web.reactive.function.client.WebClientResponseException;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
@@ -313,6 +314,9 @@ class NamespaceMetadataTest {
               }
             });
     assertEquals(expected, failure.getClass());
+    if (failure instanceof NoSuchNamespaceException) {
+      assertTrue(failure.getCause() instanceof WebClientResponseException.NotFound);
+    }
     assertEquals(1, tableService.getRequestCount());
   }
 
