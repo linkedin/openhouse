@@ -62,6 +62,9 @@ public interface OptimizerDataService {
   /** Return the stats row for {@code tableUuid}, or empty if none exists. */
   Optional<TableStatsDto> getTableStats(String tableUuid);
 
+  /** Keep {@code assessment} unless the stored one read newer metadata, and return the one kept. */
+  SnapshotExpirationDto recordSnapshotExpiration(SnapshotExpirationDto assessment);
+
   /** The table's newest snapshot expiration assessment, if one was received. */
   Optional<SnapshotExpirationDto> getSnapshotExpiration(String tableUuid);
 

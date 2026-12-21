@@ -61,13 +61,27 @@ public class SchedulerRunner {
   private final String resultsEndpoint;
   private final Map<OperationTypeDto, BinPacker> registry;
 
+  /**
+   * Operation types whose jobs launch under one fixed account instead of the table creator's. Such
+   * a type does not depend on {@value #TABLE_CREATOR_PROPERTY}, so a table without it is still
+   * scheduled.
+   */
+  private final Map<OperationTypeDto, String> launchAccounts;
+
   public SchedulerRunner(
       TableOperationsRepository operationsRepo,
       TableStatsRepository statsRepo,
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
       String resultsEndpoint) {
-    this(operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint, Map.of());
+    this(
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        Map.of(),
+        Map.of());
   }
 
   private SchedulerRunner(
@@ -76,13 +90,15 @@ public class SchedulerRunner {
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
       String resultsEndpoint,
-      Map<OperationTypeDto, BinPacker> registry) {
+      Map<OperationTypeDto, BinPacker> registry,
+      Map<OperationTypeDto, String> launchAccounts) {
     this.operationsRepo = operationsRepo;
     this.statsRepo = statsRepo;
     this.jobsClient = jobsClient;
     this.accountResolver = accountResolver;
     this.resultsEndpoint = resultsEndpoint;
     this.registry = registry;
+    this.launchAccounts = launchAccounts;
   }
 
   /**
@@ -93,8 +109,39 @@ public class SchedulerRunner {
   public SchedulerRunner registerOperation(OperationTypeDto type, BinPacker packer) {
     HashMap<OperationTypeDto, BinPacker> next = new HashMap<>(registry);
     next.put(type, packer);
+    HashMap<OperationTypeDto, String> nextAccounts = new HashMap<>(launchAccounts);
+    nextAccounts.remove(type);
     return new SchedulerRunner(
-        operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint, Map.copyOf(next));
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        Map.copyOf(next),
+        Map.copyOf(nextAccounts));
+  }
+
+  /**
+   * Like {@link #registerOperation(OperationTypeDto, BinPacker)}, but every job of {@code type}
+   * launches under {@code launchAccount} rather than the account resolved from each table's
+   * creator.
+   */
+  public SchedulerRunner registerOperation(
+      OperationTypeDto type, BinPacker packer, String launchAccount) {
+    if (!StringUtils.hasText(launchAccount)) {
+      throw new IllegalArgumentException("A launch account is required for " + type);
+    }
+    SchedulerRunner registered = registerOperation(type, packer);
+    HashMap<OperationTypeDto, String> nextAccounts = new HashMap<>(registered.launchAccounts);
+    nextAccounts.put(type, launchAccount);
+    return new SchedulerRunner(
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        registered.registry,
+        Map.copyOf(nextAccounts));
   }
 
   public Set<OperationTypeDto> getRegisteredOperationTypes() {
@@ -156,7 +203,8 @@ public class SchedulerRunner {
                       .map(rows -> rows.stream().min(oldestFirst).orElseThrow())
                       .map(TableOperationDto::fromRow)
                       .collect(Collectors.toList());
-              groupOperations(operations, statsByTableUuid)
+              groupOperations(
+                      operations, statsByTableUuid, Optional.ofNullable(launchAccounts.get(type)))
                   .forEach(
                       (group, groupedOperations) ->
                           packer
@@ -166,12 +214,22 @@ public class SchedulerRunner {
   }
 
   private Map<SchedulingGroup, List<TableOperationDto>> groupOperations(
-      List<TableOperationDto> operations, Map<String, TableStatsDto> statsByTableUuid) {
+      List<TableOperationDto> operations,
+      Map<String, TableStatsDto> statsByTableUuid,
+      Optional<String> launchAccount) {
     Map<SchedulingGroup, List<TableOperationDto>> groups = new HashMap<>();
     for (TableOperationDto operation : operations) {
       TableStatsDto stats = statsByTableUuid.get(operation.getTableUuid());
       if (stats == null) {
         log.warn("Skipping operation {}: missing table stats", operation.getId());
+        continue;
+      }
+      if (launchAccount.isPresent()) {
+        groups
+            .computeIfAbsent(
+                new SchedulingGroup(operation.getDatabaseName(), launchAccount.get()),
+                ignored -> new ArrayList<>())
+            .add(operation);
         continue;
       }
       String creator = stats.getTableProperties().get(TABLE_CREATOR_PROPERTY);

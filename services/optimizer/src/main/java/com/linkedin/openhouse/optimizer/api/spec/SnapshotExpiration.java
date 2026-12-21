@@ -33,6 +33,16 @@ public class SnapshotExpiration {
   /** Whether a retained snapshot removed data that an older retained snapshot still references. */
   private boolean retainedDeletes;
 
+  public static SnapshotExpiration fromModel(SnapshotExpirationDto model) {
+    return SnapshotExpiration.builder()
+        .metadataUpdatedAt(model.getMetadataUpdatedAt())
+        .assessedAt(model.getAssessedAt())
+        .expirableSince(model.getExpirableSince())
+        .nextDueAt(model.getNextDueAt())
+        .retainedDeletes(model.isRetainedDeletes())
+        .build();
+  }
+
   public SnapshotExpirationDto toModel(String tableUuid, String databaseName, String tableName) {
     return SnapshotExpirationDto.builder()
         .tableUuid(tableUuid)

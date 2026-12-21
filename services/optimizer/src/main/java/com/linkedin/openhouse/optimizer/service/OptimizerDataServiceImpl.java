@@ -185,17 +185,19 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
 
   /**
    * Store the assessment unless the stored one read newer metadata. Notifications can arrive out of
-   * order, and an older commit's assessment must not replace a newer one.
+   * order, and an older commit's assessment must not replace a newer one. Returns the assessment
+   * kept.
    */
-  private void recordSnapshotExpiration(SnapshotExpirationDto assessment) {
-    boolean supersedesStored =
+  @Override
+  @Transactional
+  public SnapshotExpirationDto recordSnapshotExpiration(SnapshotExpirationDto assessment) {
+    Optional<SnapshotExpirationDto> stored =
         snapshotExpirationRepository
             .findForUpdate(assessment.getTableUuid())
-            .map(stored -> assessment.supersedes(SnapshotExpirationDto.fromRow(stored)))
-            .orElse(true);
-    if (supersedesStored) {
-      snapshotExpirationRepository.save(assessment.toRow());
-    }
+            .map(SnapshotExpirationDto::fromRow)
+            .filter(existing -> !assessment.supersedes(existing));
+    return stored.orElseGet(
+        () -> SnapshotExpirationDto.fromRow(snapshotExpirationRepository.save(assessment.toRow())));
   }
 
   @Override

@@ -28,6 +28,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +48,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class SchedulerRunnerIntegrationTest {
   private static final String RESULTS_ENDPOINT = "http://optimizer/operations";
+  private static final long TERABYTE = 1_000_000_000_000L;
 
   @Configuration
   @EnableAutoConfiguration
@@ -73,7 +75,7 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // SNAPSHOT_EXPIRATION is not registered with the scheduler.
+  // SNAPSHOT_EXPIRATION launches under one account; see schedule_snapshotExpiration_*.
   @EnumSource(
       value = OperationTypeDto.class,
       names = "SNAPSHOT_EXPIRATION",
@@ -107,7 +109,7 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // SNAPSHOT_EXPIRATION is not registered with the scheduler.
+  // SNAPSHOT_EXPIRATION launches under one account; see schedule_snapshotExpiration_*.
   @EnumSource(
       value = OperationTypeDto.class,
       names = "SNAPSHOT_EXPIRATION",
@@ -128,7 +130,7 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // SNAPSHOT_EXPIRATION is not registered with the scheduler.
+  // SNAPSHOT_EXPIRATION launches under one account; see schedule_snapshotExpiration_*.
   @EnumSource(
       value = OperationTypeDto.class,
       names = "SNAPSHOT_EXPIRATION",
@@ -163,6 +165,21 @@ class SchedulerRunnerIntegrationTest {
     runner.schedule(type);
 
     assertSubmitted(type, "alice", row);
+    verifyNoMoreInteractions(jobsClient);
+  }
+
+  @Test
+  void schedule_snapshotExpiration_packsBySizeUnderTheLaunchAccount() {
+    OperationTypeDto type = OperationTypeDto.SNAPSHOT_EXPIRATION;
+    TableOperationsRow noCreator = seed(type, "db1", "a", null, TERABYTE);
+    TableOperationsRow small = seed(type, "db1", "b", "alice", 2 * TERABYTE);
+    TableOperationsRow atCap = seed(type, "db1", "c", "alice", 10 * TERABYTE);
+    stubSuccessfulLaunch();
+
+    runner.schedule(type);
+
+    assertSubmitted(type, "svc-openhouse", small, noCreator);
+    assertSubmitted(type, "svc-openhouse", atCap);
     verifyNoMoreInteractions(jobsClient);
   }
 
@@ -220,7 +237,7 @@ class SchedulerRunnerIntegrationTest {
   }
 
   private TableOperationsRow seed(
-      OperationTypeDto type, String database, String table, String creator, long files) {
+      OperationTypeDto type, String database, String table, String creator, long weight) {
     String tableUuid = UUID.randomUUID().toString();
     Instant now = Instant.now();
     statsRepo.save(
@@ -228,7 +245,9 @@ class SchedulerRunnerIntegrationTest {
             .tableUuid(tableUuid)
             .databaseName(database)
             .tableName(table)
-            .snapshot(SnapshotMetrics.builder().numCurrentFiles(files).build())
+            // The weight is the file count for file-packed types and the size for size-packed ones.
+            .snapshot(
+                SnapshotMetrics.builder().numCurrentFiles(weight).tableSizeBytes(weight).build())
             .tableProperties(creator == null ? Map.of() : Map.of("openhouse.tableCreator", creator))
             .updatedAt(now)
             .build());

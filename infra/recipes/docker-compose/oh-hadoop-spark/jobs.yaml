@@ -58,6 +58,11 @@ jobs:
           <<: *spark-defaults
           "spark.driver.memory": "2g"
         << : *livy-engine
+      - type: SNAPSHOT_EXPIRATION_BATCH
+        class-name: com.linkedin.openhouse.jobs.spark.BatchedSnapshotExpirationSparkApp
+        args: ["--deleteFiles", "--backupDir", ".backup"]
+        << : *apps-defaults
+        << : *livy-engine
       - type: ORPHAN_FILES_DELETION_BATCH
         class-name: com.linkedin.openhouse.jobs.spark.BatchedOrphanFilesDeletionSparkApp
         args: ["--backupDir", ".backup"]
