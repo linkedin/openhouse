@@ -6,13 +6,13 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
-import java.util.Locale;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 import lombok.Value;
 
 /**
- * The expiration limits snapshot expiration applies to one table, read from its table properties.
+ * The limits snapshot expiration applies to one table, read from its table properties.
  *
  * <p>The values match what the snapshot expiration job applies, so the assessment and the job agree
  * on what is removable:
@@ -21,9 +21,9 @@ import lombok.Value;
  *   <li>The age limit comes from the OpenHouse history policy ({@code policies.history.maxAge} and
  *       {@code granularity}). Without one, the job applies three days.
  *   <li>The version limit comes from {@code policies.history.versions}; zero means no limit.
- *   <li>The branch and tag age comes from {@code history.expire.max-ref-age-ms}. OpenHouse stamps
- *       seven days on every commit; a table that has not committed since lacks the stamp and is
- *       treated as having it.
+ *   <li>The branch and tag age comes from {@code history.expire.max-ref-age-ms}. OpenHouse sets
+ *       seven days on any commit without it. For a table last committed before OpenHouse began
+ *       doing so, the assessment applies seven days.
  *   <li>The minimum snapshots kept on a branch comes from {@code
  *       history.expire.min-snapshots-to-keep}, which Iceberg defaults to one.
  * </ul>
@@ -33,7 +33,7 @@ public class SnapshotExpirationPolicy {
   /** Age limit the snapshot expiration job applies when the table has no history policy. */
   public static final Duration DEFAULT_MAX_SNAPSHOT_AGE = Duration.ofDays(3);
 
-  /** Branch and tag age limit OpenHouse stamps on every commit. */
+  /** Branch and tag age limit OpenHouse sets on any commit without one. */
   public static final Duration DEFAULT_MAX_REF_AGE = Duration.ofDays(7);
 
   static final String POLICIES_PROPERTY = "policies";
@@ -52,7 +52,7 @@ public class SnapshotExpirationPolicy {
    */
   Duration maxRefAge;
 
-  /** Newest snapshots of each branch that are always kept. */
+  /** Newest snapshots of each branch that the age phase keeps, unless the branch sets its own. */
   int minSnapshotsToKeep;
 
   /** Reads the policy from a table's properties, applying the job's defaults for absent values. */
@@ -98,16 +98,12 @@ public class SnapshotExpirationPolicy {
         .flatMap(
             maxAge ->
                 granularity
-                    .flatMap(SnapshotExpirationPolicy::chronoUnit)
+                    .flatMap(
+                        name ->
+                            Arrays.stream(ChronoUnit.values())
+                                .filter(unit -> unit.name().equalsIgnoreCase(name + "S"))
+                                .findFirst())
                     .map(unit -> unit.getDuration().multipliedBy(maxAge)));
-  }
-
-  private static Optional<ChronoUnit> chronoUnit(String granularity) {
-    try {
-      return Optional.of(ChronoUnit.valueOf(granularity.toUpperCase(Locale.ROOT) + "S"));
-    } catch (IllegalArgumentException unknownGranularity) {
-      return Optional.empty();
-    }
   }
 
   private static Optional<Integer> positiveInt(JsonElement value) {

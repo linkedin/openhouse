@@ -6,13 +6,14 @@ import com.linkedin.openhouse.optimizer.expiration.SnapshotExpirationAssessment;
 import com.linkedin.openhouse.optimizer.expiration.TableSnapshots;
 import java.time.Instant;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.Snapshot;
-import org.apache.iceberg.SnapshotRef;
 import org.apache.iceberg.SnapshotSummary;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.TableIdentifier;
@@ -38,9 +39,11 @@ import org.apache.iceberg.catalog.TableIdentifier;
  *       openhouse.} keys cannot be modified by users and would make the gate un-settable.
  * </ul>
  *
- * <p>A deployment whose optimizer runs snapshot expiration constructs this operation with {@code
- * publishAllTables}: snapshot expiration covers every table, so every commit is published whatever
- * the per-table property says.
+ * <p>A deployment whose optimizer runs snapshot expiration constructs this operation with the
+ * databases that snapshot expiration covers, or {@value #ALL_DATABASES} for every database. Every
+ * commit to a table in a listed database is published whatever the per-table property says, so the
+ * optimizer can assess snapshot expiration for each of those tables. With an empty set, the
+ * per-table property alone decides.
  *
  * <p>A {@link CommitType#DROP} is published like any other change, as {@link CommitStats} with only
  * the table's identity. It is not gated by the per-table property: a drop has no metadata to read
@@ -57,25 +60,34 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
   public static final String COMMIT_STATS_COLLECTION_ENABLED_PROP =
       "optimizer.commitStatsCollectionEnabled";
 
+  /** Entry in the published databases that stands for every database. */
+  public static final String ALL_DATABASES = "*";
+
   private static final String OPERATION_NAME = "commit-stats-publish";
 
   private final CommitStatsPublisher publisher;
 
-  private final boolean publishAllTables;
+  /** Lower-cased database names whose every commit is published, or {@value #ALL_DATABASES}. */
+  private final Set<String> publishedDatabases;
 
   /** @param publisher transport the stats are published with; never null */
   public CommitStatsPublishOperation(CommitStatsPublisher publisher) {
-    this(publisher, false);
+    this(publisher, Collections.emptySet());
   }
 
   /**
    * @param publisher transport the stats are published with; never null
-   * @param publishAllTables publish every table's commits, not only those of tables that set
-   *     {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP}
+   * @param publishedDatabases databases whose every commit is published, compared without case, or
+   *     {@value #ALL_DATABASES} for every database. Tables in other databases are published only
+   *     when they set {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP}.
    */
-  public CommitStatsPublishOperation(CommitStatsPublisher publisher, boolean publishAllTables) {
+  public CommitStatsPublishOperation(
+      CommitStatsPublisher publisher, Set<String> publishedDatabases) {
     this.publisher = Objects.requireNonNull(publisher, "publisher");
-    this.publishAllTables = publishAllTables;
+    this.publishedDatabases =
+        publishedDatabases.stream()
+            .map(database -> database.toLowerCase(Locale.ROOT))
+            .collect(Collectors.toSet());
   }
 
   @Override
@@ -86,7 +98,7 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
   @Override
   public void execute(PostCommitContext context) throws Exception {
     if (context.getCommitType() != CommitType.DROP
-        && !publishAllTables
+        && !isDatabasePublished(context.getTableIdentifier())
         && !isCollectionEnabled(context.getCommittedMetadata())) {
       return;
     }
@@ -94,6 +106,12 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
     if (stats.isPresent()) {
       publisher.publish(stats.get());
     }
+  }
+
+  private boolean isDatabasePublished(TableIdentifier tableIdentifier) {
+    return publishedDatabases.contains(ALL_DATABASES)
+        || publishedDatabases.contains(
+            tableIdentifier.namespace().toString().toLowerCase(Locale.ROOT));
   }
 
   private static boolean isCollectionEnabled(TableMetadata committedMetadata) {
@@ -204,32 +222,31 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
                 .map(
                     snapshot ->
                         TableSnapshots.Snapshot.builder()
-                            .snapshotId(snapshot.snapshotId())
-                            .parentSnapshotId(snapshot.parentId())
+                            .id(snapshot.snapshotId())
+                            .parentId(Optional.ofNullable(snapshot.parentId()))
                             .createdAt(Instant.ofEpochMilli(snapshot.timestampMillis()))
-                            .removedData(
-                                TableSnapshots.removesData(
-                                    snapshot.operation(),
-                                    snapshot.summary() == null
-                                        ? Collections.emptyMap()
-                                        : snapshot.summary()))
+                            .operation(Optional.ofNullable(snapshot.operation()))
+                            .summary(
+                                Optional.ofNullable(snapshot.summary())
+                                    .orElse(Collections.emptyMap()))
                             .build())
                 .collect(Collectors.toList()))
         .references(
             metadata.refs().entrySet().stream()
-                .map(reference -> reference(reference.getKey(), reference.getValue()))
+                .map(
+                    entry ->
+                        TableSnapshots.Reference.builder()
+                            .name(entry.getKey())
+                            .snapshotId(entry.getValue().snapshotId())
+                            .branch(entry.getValue().isBranch())
+                            .maxRefAgeMillis(Optional.ofNullable(entry.getValue().maxRefAgeMs()))
+                            .maxSnapshotAgeMillis(
+                                Optional.ofNullable(entry.getValue().maxSnapshotAgeMs()))
+                            .minSnapshotsToKeep(
+                                Optional.ofNullable(entry.getValue().minSnapshotsToKeep()))
+                            .build())
                 .collect(Collectors.toList()))
         .properties(metadata.properties())
-        .build();
-  }
-
-  private static TableSnapshots.Reference reference(String name, SnapshotRef reference) {
-    return TableSnapshots.Reference.builder()
-        .name(name)
-        .snapshotId(reference.snapshotId())
-        .branch(reference.isBranch())
-        .maxRefAgeMillis(reference.maxRefAgeMs())
-        .minSnapshotsToKeep(reference.minSnapshotsToKeep())
         .build();
   }
 

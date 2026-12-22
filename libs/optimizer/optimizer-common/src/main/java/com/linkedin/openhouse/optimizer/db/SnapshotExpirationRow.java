@@ -52,15 +52,21 @@ public class SnapshotExpirationRow {
   @Column(name = "assessed_at", nullable = false, columnDefinition = "TIMESTAMP(6)")
   private Instant assessedAt;
 
-  /** Earliest moment among items removable at assessment; null when nothing was removable. */
+  /**
+   * Earliest moment a snapshot that still reaches deleted data became removable; null when none was
+   * removable at assessment.
+   */
   @Column(name = "expirable_since", columnDefinition = "TIMESTAMP(6)")
   private Instant expirableSince;
 
-  /** When the next item becomes removable if the table does not change; null when none will. */
+  /**
+   * When the next snapshot that still reaches deleted data becomes removable if the table does not
+   * change; null when none will.
+   */
   @Column(name = "next_due_at", columnDefinition = "TIMESTAMP(6)")
   private Instant nextDueAt;
 
-  /** Whether a retained snapshot removed data that an older retained snapshot still references. */
+  /** Whether a retained snapshot can still see data that a later commit removed. */
   @Column(name = "retained_deletes", nullable = false)
   private boolean retainedDeletes;
 }

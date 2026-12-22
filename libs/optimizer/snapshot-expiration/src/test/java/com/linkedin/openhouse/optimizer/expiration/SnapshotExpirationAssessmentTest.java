@@ -20,7 +20,10 @@ class SnapshotExpirationAssessmentTest {
   @Test
   void singleSnapshotIsDormant() {
     SnapshotExpirationAssessment assessment =
-        assess(Arrays.asList(snapshot(1, null, NOW.minus(Duration.ofDays(30)))), main(1), props());
+        assess(
+            Arrays.asList(snapshot(1, Optional.empty(), NOW.minus(Duration.ofDays(30)))),
+            main(1),
+            props());
 
     assertEquals(Optional.empty(), assessment.getExpirableSince());
     assertEquals(Optional.empty(), assessment.getNextDueAt());
@@ -31,9 +34,9 @@ class SnapshotExpirationAssessmentTest {
     SnapshotExpirationAssessment assessment =
         assess(
             Arrays.asList(
-                snapshot(1, null, NOW.minus(Duration.ofDays(30))),
-                snapshot(2, 1L, NOW.minus(Duration.ofDays(20))),
-                snapshot(3, 2L, NOW.minus(Duration.ofHours(1)))),
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofDays(30))),
+                snapshot(2, Optional.of(1L), NOW.minus(Duration.ofDays(20))),
+                snapshot(3, Optional.of(2L), NOW.minus(Duration.ofHours(1)))),
             main(3),
             props());
 
@@ -48,8 +51,8 @@ class SnapshotExpirationAssessmentTest {
     SnapshotExpirationAssessment assessment =
         assess(
             Arrays.asList(
-                snapshot(1, null, replaced),
-                deletingSnapshot(2, 1L, NOW.minus(Duration.ofDays(1)))),
+                snapshot(1, Optional.empty(), replaced),
+                deletingSnapshot(2, Optional.of(1L), NOW.minus(Duration.ofDays(1)))),
             main(2),
             props());
 
@@ -64,10 +67,10 @@ class SnapshotExpirationAssessmentTest {
     SnapshotExpirationAssessment assessment =
         assess(
             Arrays.asList(
-                snapshot(1, null, beforeDelete),
-                deletingSnapshot(2, 1L, NOW.minus(Duration.ofHours(20))),
-                snapshot(3, 2L, NOW.minus(Duration.ofHours(10))),
-                snapshot(4, 3L, NOW)),
+                snapshot(1, Optional.empty(), beforeDelete),
+                deletingSnapshot(2, Optional.of(1L), NOW.minus(Duration.ofHours(20))),
+                snapshot(3, Optional.of(2L), NOW.minus(Duration.ofHours(10))),
+                snapshot(4, Optional.of(3L), NOW)),
             main(4),
             props());
 
@@ -76,11 +79,29 @@ class SnapshotExpirationAssessmentTest {
   }
 
   @Test
+  void tableReplaceExposesEverySnapshotBeforeIt() {
+    Instant firstBeforeReplace = NOW.minus(Duration.ofDays(5));
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), firstBeforeReplace),
+                snapshot(2, Optional.of(1L), NOW.minus(Duration.ofDays(4))),
+                snapshot(3, Optional.empty(), NOW.minus(Duration.ofHours(1)))),
+            main(3),
+            props());
+
+    assertEquals(
+        Optional.of(firstBeforeReplace.plus(Duration.ofDays(3))), assessment.getExpirableSince());
+    assertTrue(assessment.isRetainedDeletes());
+  }
+
+  @Test
   void historyPolicyAgeReplacesDefault() {
     Instant replaced = NOW.minus(Duration.ofHours(30));
     SnapshotExpirationAssessment assessment =
         assess(
-            Arrays.asList(snapshot(1, null, replaced), deletingSnapshot(2, 1L, NOW)),
+            Arrays.asList(
+                snapshot(1, Optional.empty(), replaced), deletingSnapshot(2, Optional.of(1L), NOW)),
             main(2),
             props("policies", "{\"history\":{\"maxAge\":\"24\",\"granularity\":\"HOUR\"}}"));
 
@@ -92,10 +113,34 @@ class SnapshotExpirationAssessmentTest {
     SnapshotExpirationAssessment assessment =
         assess(
             Arrays.asList(
-                snapshot(1, null, NOW.minus(Duration.ofDays(10))),
-                deletingSnapshot(2, 1L, NOW.minus(Duration.ofDays(9)))),
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofDays(10))),
+                deletingSnapshot(2, Optional.of(1L), NOW.minus(Duration.ofDays(9)))),
             main(2),
             props("history.expire.min-snapshots-to-keep", "2"));
+
+    assertEquals(Optional.empty(), assessment.getExpirableSince());
+    assertEquals(Optional.empty(), assessment.getNextDueAt());
+    assertTrue(assessment.isRetainedDeletes());
+  }
+
+  @Test
+  void mainsOwnMinimumSnapshotsReplacesTheTables() {
+    List<TableSnapshots.Reference> references =
+        Arrays.asList(
+            TableSnapshots.Reference.builder()
+                .name("main")
+                .snapshotId(2)
+                .branch(true)
+                .minSnapshotsToKeep(Optional.of(2))
+                .build());
+
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofDays(10))),
+                deletingSnapshot(2, Optional.of(1L), NOW.minus(Duration.ofDays(9)))),
+            references,
+            props());
 
     assertEquals(Optional.empty(), assessment.getExpirableSince());
     assertEquals(Optional.empty(), assessment.getNextDueAt());
@@ -112,7 +157,8 @@ class SnapshotExpirationAssessmentTest {
     SnapshotExpirationAssessment assessment =
         assess(
             Arrays.asList(
-                snapshot(1, null, tagged), deletingSnapshot(2, 1L, NOW.minus(Duration.ofHours(1)))),
+                snapshot(1, Optional.empty(), tagged),
+                deletingSnapshot(2, Optional.of(1L), NOW.minus(Duration.ofHours(1)))),
             references,
             props());
 
@@ -122,6 +168,24 @@ class SnapshotExpirationAssessmentTest {
 
   @Test
   void tagPastTableRefAgeIsDue() {
+    Instant tagged = NOW.minus(Duration.ofDays(6));
+    List<TableSnapshots.Reference> references =
+        Arrays.asList(
+            main(2).get(0), TableSnapshots.Reference.builder().name("audit").snapshotId(1).build());
+
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), tagged),
+                deletingSnapshot(2, Optional.of(1L), NOW.minus(Duration.ofHours(1)))),
+            references,
+            props("history.expire.max-ref-age-ms", String.valueOf(Duration.ofDays(5).toMillis())));
+
+    assertEquals(Optional.of(tagged.plus(Duration.ofDays(5))), assessment.getExpirableSince());
+  }
+
+  @Test
+  void droppedTagLeavesItsSnapshotUntilTheSnapshotAgesOut() {
     Instant tagged = NOW.minus(Duration.ofDays(2));
     List<TableSnapshots.Reference> references =
         Arrays.asList(
@@ -130,11 +194,13 @@ class SnapshotExpirationAssessmentTest {
     SnapshotExpirationAssessment assessment =
         assess(
             Arrays.asList(
-                snapshot(1, null, tagged), deletingSnapshot(2, 1L, NOW.minus(Duration.ofHours(1)))),
+                snapshot(1, Optional.empty(), tagged),
+                deletingSnapshot(2, Optional.of(1L), NOW.minus(Duration.ofHours(1)))),
             references,
             props("history.expire.max-ref-age-ms", String.valueOf(Duration.ofDays(1).toMillis())));
 
-    assertEquals(Optional.of(tagged.plus(Duration.ofDays(1))), assessment.getExpirableSince());
+    assertEquals(Optional.empty(), assessment.getExpirableSince());
+    assertEquals(Optional.of(tagged.plus(Duration.ofDays(3))), assessment.getNextDueAt());
   }
 
   @Test
@@ -146,8 +212,8 @@ class SnapshotExpirationAssessmentTest {
     SnapshotExpirationAssessment assessment =
         assess(
             Arrays.asList(
-                snapshot(1, null, NOW.minus(Duration.ofDays(30))),
-                snapshot(2, 1L, NOW.minus(Duration.ofHours(1)))),
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofDays(30))),
+                snapshot(2, Optional.of(1L), NOW.minus(Duration.ofHours(1)))),
             references,
             props());
 
@@ -156,15 +222,87 @@ class SnapshotExpirationAssessmentTest {
   }
 
   @Test
+  void branchOwnRefAgeReplacesTheTables() {
+    Instant branched = NOW.minus(Duration.ofDays(5));
+    List<TableSnapshots.Reference> references =
+        Arrays.asList(
+            main(2).get(0),
+            TableSnapshots.Reference.builder()
+                .name("audit")
+                .snapshotId(1)
+                .branch(true)
+                .maxRefAgeMillis(Optional.of(Duration.ofDays(4).toMillis()))
+                .build());
+
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), branched),
+                deletingSnapshot(2, Optional.of(1L), NOW.minus(Duration.ofHours(1)))),
+            references,
+            props());
+
+    assertEquals(Optional.of(branched.plus(Duration.ofDays(4))), assessment.getExpirableSince());
+  }
+
+  @Test
+  void branchOwnSnapshotAgeKeepsItsSnapshotsBeforeADelete() {
+    Instant beforeDelete = NOW.minus(Duration.ofDays(5));
+    List<TableSnapshots.Reference> references =
+        Arrays.asList(
+            main(1).get(0),
+            TableSnapshots.Reference.builder()
+                .name("audit")
+                .snapshotId(3)
+                .branch(true)
+                .maxRefAgeMillis(Optional.of(Duration.ofDays(60).toMillis()))
+                .maxSnapshotAgeMillis(Optional.of(Duration.ofDays(30).toMillis()))
+                .build());
+
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofDays(10))),
+                snapshot(2, Optional.of(1L), beforeDelete),
+                deletingSnapshot(3, Optional.of(2L), NOW.minus(Duration.ofDays(4)))),
+            references,
+            props());
+
+    assertEquals(Optional.empty(), assessment.getExpirableSince());
+    assertEquals(Optional.of(beforeDelete.plus(Duration.ofDays(30))), assessment.getNextDueAt());
+  }
+
+  @Test
+  void branchMinimumKeepsASnapshotBeforeADeleteUntilTheBranchIsDropped() {
+    Instant branchDelete = NOW.minus(Duration.ofDays(4));
+    List<TableSnapshots.Reference> references =
+        Arrays.asList(
+            main(1).get(0),
+            TableSnapshots.Reference.builder().name("audit").snapshotId(3).branch(true).build());
+
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofDays(10))),
+                snapshot(2, Optional.of(1L), NOW.minus(Duration.ofDays(5))),
+                deletingSnapshot(3, Optional.of(2L), branchDelete)),
+            references,
+            props("history.expire.min-snapshots-to-keep", "2"));
+
+    assertEquals(Optional.empty(), assessment.getExpirableSince());
+    assertEquals(Optional.of(branchDelete.plus(Duration.ofDays(7))), assessment.getNextDueAt());
+  }
+
+  @Test
   void versionLimitMakesSnapshotsBeforeADeleteDueWhenTheLimitWasExceeded() {
     Instant third = NOW.minus(Duration.ofHours(2));
     SnapshotExpirationAssessment assessment =
         assess(
             Arrays.asList(
-                snapshot(1, null, NOW.minus(Duration.ofHours(4))),
-                snapshot(2, 1L, NOW.minus(Duration.ofHours(3))),
-                snapshot(3, 2L, third),
-                deletingSnapshot(4, 3L, NOW.minus(Duration.ofHours(1)))),
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofHours(4))),
+                snapshot(2, Optional.of(1L), NOW.minus(Duration.ofHours(3))),
+                snapshot(3, Optional.of(2L), third),
+                deletingSnapshot(4, Optional.of(3L), NOW.minus(Duration.ofHours(1)))),
             main(4),
             props("policies", "{\"history\":{\"versions\":2}}"));
 
@@ -172,28 +310,115 @@ class SnapshotExpirationAssessmentTest {
   }
 
   @Test
+  void versionLimitKeepsTheNewestVersionsOfEveryBranch() {
+    Instant branchDelete = NOW.minus(Duration.ofHours(1));
+    Instant branchBeforeDelete = NOW.minus(Duration.ofHours(2));
+    List<TableSnapshots.Reference> references =
+        Arrays.asList(
+            main(3).get(0),
+            TableSnapshots.Reference.builder().name("audit").snapshotId(5).branch(true).build());
+
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofHours(5))),
+                snapshot(2, Optional.of(1L), NOW.minus(Duration.ofHours(4))),
+                snapshot(3, Optional.of(2L), NOW.minus(Duration.ofHours(3))),
+                snapshot(4, Optional.of(1L), branchBeforeDelete),
+                deletingSnapshot(5, Optional.of(4L), branchDelete)),
+            references,
+            props("policies", "{\"history\":{\"versions\":2}}"));
+
+    assertEquals(Optional.of(branchDelete), assessment.getExpirableSince());
+    assertEquals(
+        Optional.of(branchBeforeDelete.plus(Duration.ofDays(3))), assessment.getNextDueAt());
+  }
+
+  @Test
+  void versionLimitMakesASnapshotOffEveryBranchDueFromCreation() {
+    Instant rolledBack = NOW.minus(Duration.ofHours(3));
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofHours(4))),
+                snapshot(2, Optional.of(1L), rolledBack),
+                deletingSnapshot(3, Optional.of(2L), NOW.minus(Duration.ofHours(2)))),
+            main(1),
+            props("policies", "{\"history\":{\"versions\":1}}"));
+
+    assertEquals(Optional.of(rolledBack), assessment.getExpirableSince());
+  }
+
+  @Test
   void retainedDeletesNeedTheReplacedSnapshotStillPresent() {
     List<TableSnapshots.Snapshot> withParent =
-        Arrays.asList(snapshot(1, null, NOW), deletingSnapshot(2, 1L, NOW));
-    List<TableSnapshots.Snapshot> parentExpired = Arrays.asList(deletingSnapshot(2, 1L, NOW));
+        Arrays.asList(
+            snapshot(1, Optional.empty(), NOW), deletingSnapshot(2, Optional.of(1L), NOW));
+    List<TableSnapshots.Snapshot> parentExpired =
+        Arrays.asList(deletingSnapshot(2, Optional.of(1L), NOW));
 
     assertTrue(assess(withParent, main(2), props()).isRetainedDeletes());
     assertFalse(assess(parentExpired, main(2), props()).isRetainedDeletes());
   }
 
   @Test
-  void rowRemovalIncludesMergeOnReadDeletesAndExcludesCompaction() {
-    assertTrue(TableSnapshots.removesData("delete", Collections.emptyMap()));
-    assertTrue(
-        TableSnapshots.removesData(
-            "overwrite", Collections.singletonMap("deleted-data-files", "3")));
-    assertTrue(
-        TableSnapshots.removesData(
-            "overwrite", Collections.singletonMap("added-position-deletes", "10")));
-    assertFalse(
-        TableSnapshots.removesData("replace", Collections.singletonMap("deleted-data-files", "3")));
-    assertFalse(
-        TableSnapshots.removesData("append", Collections.singletonMap("added-data-files", "3")));
+  void overwriteThatDeletedDataFilesRemovesRows() {
+    Instant replaced = NOW.minus(Duration.ofDays(4));
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), replaced),
+                TableSnapshots.Snapshot.builder()
+                    .id(2)
+                    .parentId(Optional.of(1L))
+                    .createdAt(NOW.minus(Duration.ofDays(1)))
+                    .operation(Optional.of("overwrite"))
+                    .summary(Collections.singletonMap("deleted-data-files", "3"))
+                    .build()),
+            main(2),
+            props());
+
+    assertEquals(Optional.of(replaced.plus(Duration.ofDays(3))), assessment.getExpirableSince());
+  }
+
+  @Test
+  void mergeOnReadDeleteRemovesRows() {
+    Instant replaced = NOW.minus(Duration.ofDays(4));
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), replaced),
+                TableSnapshots.Snapshot.builder()
+                    .id(2)
+                    .parentId(Optional.of(1L))
+                    .createdAt(NOW.minus(Duration.ofDays(1)))
+                    .operation(Optional.of("overwrite"))
+                    .summary(Collections.singletonMap("added-position-deletes", "10"))
+                    .build()),
+            main(2),
+            props());
+
+    assertEquals(Optional.of(replaced.plus(Duration.ofDays(3))), assessment.getExpirableSince());
+  }
+
+  @Test
+  void compactionRemovesNoRows() {
+    SnapshotExpirationAssessment assessment =
+        assess(
+            Arrays.asList(
+                snapshot(1, Optional.empty(), NOW.minus(Duration.ofDays(4))),
+                TableSnapshots.Snapshot.builder()
+                    .id(2)
+                    .parentId(Optional.of(1L))
+                    .createdAt(NOW.minus(Duration.ofDays(1)))
+                    .operation(Optional.of("replace"))
+                    .summary(Collections.singletonMap("deleted-data-files", "3"))
+                    .build()),
+            main(2),
+            props());
+
+    assertEquals(Optional.empty(), assessment.getExpirableSince());
+    assertFalse(assessment.isRetainedDeletes());
   }
 
   @Test
@@ -221,21 +446,25 @@ class SnapshotExpirationAssessmentTest {
         NOW);
   }
 
-  private static TableSnapshots.Snapshot snapshot(long id, Long parentId, Instant createdAt) {
+  private static TableSnapshots.Snapshot snapshot(
+      long id, Optional<Long> parentId, Instant createdAt) {
     return TableSnapshots.Snapshot.builder()
-        .snapshotId(id)
-        .parentSnapshotId(parentId)
+        .id(id)
+        .parentId(parentId)
         .createdAt(createdAt)
+        .operation(Optional.of("append"))
+        .summary(Collections.emptyMap())
         .build();
   }
 
   private static TableSnapshots.Snapshot deletingSnapshot(
-      long id, Long parentId, Instant createdAt) {
+      long id, Optional<Long> parentId, Instant createdAt) {
     return TableSnapshots.Snapshot.builder()
-        .snapshotId(id)
-        .parentSnapshotId(parentId)
+        .id(id)
+        .parentId(parentId)
         .createdAt(createdAt)
-        .removedData(true)
+        .operation(Optional.of("delete"))
+        .summary(Collections.emptyMap())
         .build();
   }
 
