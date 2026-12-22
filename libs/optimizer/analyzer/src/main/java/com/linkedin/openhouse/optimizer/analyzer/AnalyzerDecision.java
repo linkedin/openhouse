@@ -4,6 +4,7 @@ import com.linkedin.openhouse.optimizer.model.TableDto;
 import java.util.Map;
 import java.util.Optional;
 import lombok.Builder;
+import lombok.NonNull;
 import lombok.Singular;
 import lombok.Value;
 
@@ -26,9 +27,9 @@ public class AnalyzerDecision {
   /** The table has not set the operation's opt-in property to {@code true}. */
   public static final String NOT_OPTED_IN = "NOT_OPTED_IN";
 
-  AnalyzerVerdict verdict;
+  @NonNull AnalyzerVerdict verdict;
 
-  String reason;
+  @NonNull String reason;
 
   @Singular Map<String, String> details;
 

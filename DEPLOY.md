@@ -249,12 +249,20 @@ the build. Review the SQL before you deploy.
 
 #### Analyzer Decision Audit
 
-For every table and operation type it evaluates, the Analyzer records one decision: a verdict of
-`DISABLED` (the table has not opted in, or the operation runs only on primary tables), `YES` (the
-table needs the operation) or `NO` (the table has opted in and does not need it now), a reason code
-such as `NEVER_RUN` or `WITHIN_SUCCESS_INTERVAL`, and operation-specific details such as the time of
-the last successful run. The record describes the Analyzer's judgment; whether a `YES` produced a
-`PENDING` row on that pass is in `table_operations`.
+For every table and operation type it evaluates, the Analyzer records one decision with a verdict,
+a reason code such as `NEVER_RUN` or `WITHIN_SUCCESS_INTERVAL`, and operation-specific details such
+as the time of the last successful run. The verdicts are:
+
+1. `DISABLED`: the table has not opted in, or the operation runs only on primary tables.
+2. `YES`: the table needs the operation.
+3. `NO`: the table has opted in and does not need the operation now.
+
+The record describes the Analyzer's judgment. Whether a `YES` produced a `PENDING` row on that pass
+is in `table_operations`.
+
+The Analyzer decides `NO` from its own success interval, and the Optimizer service writes
+`next_eligible_at` from its success interval when a run completes. Set `OFD_SUCCESS_RETRY_HOURS` and
+`STATS_SUCCESS_RETRY_HOURS` to the same values in both apps.
 
 The default `LoggingAnalyzerDecisionAuditor` writes each decision to its logger at `DEBUG`. To send
 decisions elsewhere, register a Spring bean that implements `AnalyzerDecisionAuditor`; it replaces

@@ -266,10 +266,10 @@ public class AnalyzerRunner {
    * Process phase (shared by the commit-driven {@link #analyzeTable} and the full-scan {@link
    * #analyzeDatabase}): evaluate one {@code (analyzer, table)} against the table's already-loaded
    * current operation and latest history. The analyzer's decision (DISABLED, YES or NO, with its
-   * reason) is recorded first; after a YES, the active-op, retry-backoff and cadence gates decide
-   * whether to persist a PENDING operation on this pass. Keeping this phase separate from the load
-   * phase lets the commit path reuse the in-memory stats while sharing the identical opt-in /
-   * active-op / cadence decision. Returns whether a PENDING op was created.
+   * reason) is recorded first; after a YES, the scheduling gates (active op, retry backoff, next
+   * eligible time) decide whether to persist a PENDING operation on this pass. Keeping this phase
+   * separate from the load phase lets the commit path reuse the in-memory stats while sharing the
+   * same decision and scheduling gates. Returns whether a PENDING op was created.
    *
    * <p>Named for what it does — analyze and record a PENDING recommendation; it does <i>not</i>
    * schedule a job (the scheduler claims PENDING rows and submits jobs).
@@ -318,8 +318,8 @@ public class AnalyzerRunner {
   }
 
   /**
-   * Records one decision through the {@link AnalyzerDecisionAuditor}. An audit failure is logged
-   * and the pass continues, so the audit sink cannot stall maintenance.
+   * Records one decision through the {@link AnalyzerDecisionAuditor}. When recording fails, the
+   * runner logs a warning and continues to the scheduling gates.
    */
   private void audit(OperationAnalyzer analyzer, TableDto table, AnalyzerDecision decision) {
     AnalyzerDecisionEvent event =

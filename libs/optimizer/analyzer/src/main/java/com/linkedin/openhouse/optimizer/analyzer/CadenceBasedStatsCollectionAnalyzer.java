@@ -101,14 +101,9 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
   }
 
   @Override
-  public boolean isEnabled(TableDto table) {
-    return "true".equals(table.getTableProperties().get(STATS_ENABLED_PROPERTY));
-  }
-
-  @Override
   public AnalyzerDecision decide(
       TableDto table, Optional<TableOperationsHistoryDto> latestHistory) {
-    if (!isEnabled(table)) {
+    if (!"true".equals(table.getTableProperties().get(STATS_ENABLED_PROPERTY))) {
       return AnalyzerDecision.notOptedIn(STATS_ENABLED_PROPERTY, table);
     }
     return cadencePolicy.decide(latestHistory);

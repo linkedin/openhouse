@@ -25,16 +25,11 @@ public interface OperationAnalyzer {
   OperationTypeDto getOperationType();
 
   /**
-   * Returns {@code true} if this operation is opted-in for the given table. {@link #decide} returns
-   * {@link AnalyzerVerdict#DISABLED} for a table that returns {@code false}.
-   */
-  boolean isEnabled(TableDto table);
-
-  /**
    * The analyzer's judgment on whether {@code table} needs this operation, with the reason and its
-   * evidence. {@link AnalyzerRunner} records every decision through the {@link
-   * AnalyzerDecisionAuditor} and applies scheduling mechanics (active-op dedup, retry backoff, the
-   * PENDING write) only after a {@link AnalyzerVerdict#YES}.
+   * evidence. A table that has not opted in to the operation is {@link AnalyzerVerdict#DISABLED}.
+   * {@link AnalyzerRunner} records every decision through the {@link AnalyzerDecisionAuditor} and
+   * applies the scheduling gates (active op, retry backoff, next eligible time) and the PENDING
+   * write only after a {@link AnalyzerVerdict#YES}.
    *
    * @param table the table entry
    * @param latestHistory the most recent completed run for this (table, type), or empty
@@ -49,8 +44,7 @@ public interface OperationAnalyzer {
    * <p>Default {@code true} — react to every commit (table stats collection wants near-real-time
    * freshness). An operation that only cares about specific changes (e.g. a replication table
    * property change) overrides this to return {@code false} for irrelevant commits. This is only a
-   * trigger pre-filter; the actual schedule-or-not decision still goes through {@link
-   * #shouldSchedule} (opt-in, active-op dedup, cadence).
+   * trigger pre-filter; the table still goes through {@link #decide} and the scheduling gates.
    *
    * @param table the committed table's current state
    */

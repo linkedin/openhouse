@@ -107,14 +107,9 @@ public class CadenceBasedOrphanFilesDeletionAnalyzer implements OperationAnalyze
   }
 
   @Override
-  public boolean isEnabled(TableDto table) {
-    return "true".equals(table.getTableProperties().get(OFD_ENABLED_PROPERTY));
-  }
-
-  @Override
   public AnalyzerDecision decide(
       TableDto table, Optional<TableOperationsHistoryDto> latestHistory) {
-    if (!isEnabled(table)) {
+    if (!"true".equals(table.getTableProperties().get(OFD_ENABLED_PROPERTY))) {
       return AnalyzerDecision.notOptedIn(OFD_ENABLED_PROPERTY, table);
     }
     return cadencePolicy.decide(latestHistory);

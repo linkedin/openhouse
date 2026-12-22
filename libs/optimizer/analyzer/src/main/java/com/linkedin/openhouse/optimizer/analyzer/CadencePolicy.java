@@ -148,13 +148,13 @@ public class CadencePolicy {
    */
   public AnalyzerDecision decide(Optional<TableOperationsHistoryDto> latestHistory) {
     return latestHistory
-        .map(this::decideFromLastRun)
+        .map(this::decide)
         .orElseGet(
             () ->
                 AnalyzerDecision.builder().verdict(AnalyzerVerdict.YES).reason(NEVER_RUN).build());
   }
 
-  private AnalyzerDecision decideFromLastRun(TableOperationsHistoryDto lastRun) {
+  private AnalyzerDecision decide(TableOperationsHistoryDto lastRun) {
     if (lastRun.getStatus() != HistoryStatusDto.SUCCESS) {
       return AnalyzerDecision.builder()
           .verdict(AnalyzerVerdict.YES)

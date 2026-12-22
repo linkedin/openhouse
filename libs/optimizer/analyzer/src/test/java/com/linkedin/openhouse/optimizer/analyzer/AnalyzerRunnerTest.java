@@ -15,6 +15,7 @@ import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
+import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
@@ -72,7 +73,7 @@ class AnalyzerRunnerTest {
         .thenReturn(Collections.emptyList());
     when(historyRepo.find(eq("uuid-1"), any())).thenReturn(Collections.emptyList());
     when(analyzer.triggersOnCommit(table)).thenReturn(true);
-    when(analyzer.decide(eq(table), any()))
+    when(analyzer.decide(table, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -120,7 +121,7 @@ class AnalyzerRunnerTest {
 
     runner.analyze(AnalyzeRequest.builder().table(replica).build());
 
-    // Audited as DISABLED before the analyzer is consulted, and nothing is scheduled.
+    // Audited as DISABLED before the analyzer is consulted; the pass ends at the audit.
     ArgumentCaptor<AnalyzerDecisionEvent> captor =
         ArgumentCaptor.forClass(AnalyzerDecisionEvent.class);
     verify(auditor).record(captor.capture());
@@ -157,7 +158,7 @@ class AnalyzerRunnerTest {
     when(historyRepo.find(eq("uuid-1"), any())).thenReturn(Collections.emptyList());
     when(analyzer.triggersOnCommit(replica)).thenReturn(true);
     when(analyzer.runsOnReplica()).thenReturn(true);
-    when(analyzer.decide(eq(replica), any()))
+    when(analyzer.decide(replica, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -203,8 +204,8 @@ class AnalyzerRunnerTest {
             any()))
         .thenReturn(Collections.emptyList());
     // Latest run FAILED → not healthy → the runner walks recent submissions to measure the streak.
-    when(historyRepo.findLatest(eq(OFD_DB), any()))
-        .thenReturn(List.of(failedHistoryRow("op-1", Instant.now().minusSeconds(100))));
+    TableOperationsHistoryRow latestRun = failedHistoryRow("op-1", Instant.now().minusSeconds(100));
+    when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(List.of(latestRun));
     // Three submissions, each with a FAILED outcome (history shares the submission's op id).
     when(operationsRepo.findRecentSubmissions(eq("uuid-1"), eq(OFD_DB), any()))
         .thenReturn(
@@ -218,11 +219,11 @@ class AnalyzerRunnerTest {
                 failedHistoryRow("op-1", Instant.now().minusSeconds(100)),
                 failedHistoryRow("op-2", Instant.now().minusSeconds(200)),
                 failedHistoryRow("op-3", Instant.now().minusSeconds(300))));
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.of(TableOperationsHistoryDto.fromRow(latestRun))))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
+                .reason(CadencePolicy.LAST_RUN_FAILED)
                 .build());
     when(analyzer.shouldSchedule(eq(expectedTable), any(), any(), eq(3))).thenReturn(false);
 
@@ -255,7 +256,7 @@ class AnalyzerRunnerTest {
             eq(Optional.empty()),
             any()))
         .thenReturn(List.of(staleOp));
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -308,7 +309,7 @@ class AnalyzerRunnerTest {
     when(historyRepo.findRecent(eq("uuid-1"), eq(OFD_DB), any()))
         .thenReturn(Collections.emptyList());
     when(analyzer.isActiveOpTimedOut(any())).thenReturn(true);
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -370,7 +371,7 @@ class AnalyzerRunnerTest {
             any()))
         .thenReturn(Collections.emptyList());
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -417,7 +418,7 @@ class AnalyzerRunnerTest {
         .thenReturn(List.of(statsEntity));
     stubOpsFind(List.of(priorOp));
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -455,23 +456,22 @@ class AnalyzerRunnerTest {
         .thenReturn(List.of(statsEntity));
     stubOpsFind(List.of(priorOp));
     // Latest run SUCCEEDED → the streak resets regardless of the prior attempt count.
-    when(historyRepo.findLatest(eq(OFD_DB), any()))
-        .thenReturn(
-            List.of(
-                TableOperationsHistoryRow.builder()
-                    .id("prior-op")
-                    .tableUuid("uuid-1")
-                    .databaseName(DB)
-                    .tableName("tbl1")
-                    .operationType(OFD_DB)
-                    .completedAt(Instant.now().minusSeconds(8_000))
-                    .status(com.linkedin.openhouse.optimizer.db.HistoryStatus.SUCCESS)
-                    .build()));
-    when(analyzer.decide(eq(expectedTable), any()))
+    TableOperationsHistoryRow latestRun =
+        TableOperationsHistoryRow.builder()
+            .id("prior-op")
+            .tableUuid("uuid-1")
+            .databaseName(DB)
+            .tableName("tbl1")
+            .operationType(OFD_DB)
+            .completedAt(Instant.now().minusSeconds(8_000))
+            .status(com.linkedin.openhouse.optimizer.db.HistoryStatus.SUCCESS)
+            .build();
+    when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(List.of(latestRun));
+    when(analyzer.decide(expectedTable, Optional.of(TableOperationsHistoryDto.fromRow(latestRun))))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
+                .reason(CadencePolicy.SUCCESS_INTERVAL_ELAPSED)
                 .build());
     when(analyzer.shouldSchedule(eq(expectedTable), any(), any(), anyInt())).thenReturn(true);
 
@@ -512,7 +512,7 @@ class AnalyzerRunnerTest {
             any()))
         .thenReturn(List.of(existingEntity));
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -548,7 +548,7 @@ class AnalyzerRunnerTest {
             any()))
         .thenReturn(Collections.emptyList());
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.DISABLED)
@@ -596,7 +596,7 @@ class AnalyzerRunnerTest {
             any()))
         .thenReturn(List.of(scheduled));
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -664,7 +664,7 @@ class AnalyzerRunnerTest {
         .thenReturn(Collections.emptyList());
     when(historyRepo.find(eq("uuid-1"), any())).thenReturn(Collections.emptyList());
     when(analyzer.triggersOnCommit(table)).thenReturn(true);
-    when(analyzer.decide(eq(table), any()))
+    when(analyzer.decide(table, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -699,7 +699,7 @@ class AnalyzerRunnerTest {
             any()))
         .thenReturn(Collections.emptyList());
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)
@@ -764,8 +764,18 @@ class AnalyzerRunnerTest {
     when(statsRepo.find(eq(Optional.of(DB)), eq(Optional.empty()), eq(Optional.empty()), any()))
         .thenReturn(List.of(statsEntity));
     stubOpsFind(Collections.emptyList());
-    when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
-    when(analyzer.decide(eq(expectedTable), any()))
+    TableOperationsHistoryRow latestRun =
+        TableOperationsHistoryRow.builder()
+            .id("op-1")
+            .tableUuid("uuid-1")
+            .databaseName(DB)
+            .tableName("tbl1")
+            .operationType(OFD_DB)
+            .completedAt(Instant.parse("2026-12-22T10:00:00Z"))
+            .status(com.linkedin.openhouse.optimizer.db.HistoryStatus.SUCCESS)
+            .build();
+    when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(List.of(latestRun));
+    when(analyzer.decide(expectedTable, Optional.of(TableOperationsHistoryDto.fromRow(latestRun))))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.NO)
@@ -796,7 +806,7 @@ class AnalyzerRunnerTest {
         .thenReturn(List.of(statsEntity));
     stubOpsFind(Collections.emptyList());
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
-    when(analyzer.decide(eq(expectedTable), any()))
+    when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
                 .verdict(AnalyzerVerdict.YES)

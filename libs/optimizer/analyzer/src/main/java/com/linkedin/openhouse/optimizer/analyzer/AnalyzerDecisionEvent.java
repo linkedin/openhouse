@@ -3,6 +3,7 @@ package com.linkedin.openhouse.optimizer.analyzer;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import java.time.Instant;
 import lombok.Builder;
+import lombok.NonNull;
 import lombok.Value;
 
 /**
@@ -15,9 +16,9 @@ import lombok.Value;
 public class AnalyzerDecisionEvent {
 
   /** When the analyzer made the decision. */
-  Instant decidedAt;
+  @NonNull Instant decidedAt;
 
-  OperationTypeDto operationType;
+  @NonNull OperationTypeDto operationType;
 
   String tableUuid;
 
@@ -25,5 +26,5 @@ public class AnalyzerDecisionEvent {
 
   String tableName;
 
-  AnalyzerDecision decision;
+  @NonNull AnalyzerDecision decision;
 }

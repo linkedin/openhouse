@@ -10,8 +10,8 @@ public enum AnalyzerVerdict {
   DISABLED,
 
   /**
-   * The table needs the operation. The runner then applies scheduling mechanics (active-op dedup,
-   * retry backoff) to decide when a PENDING operation is written.
+   * The table needs the operation. The runner then applies the scheduling gates (active op, retry
+   * backoff, next eligible time) to decide when a PENDING operation is written.
    */
   YES,
 

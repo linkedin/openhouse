@@ -37,23 +37,6 @@ class CadenceBasedStatsCollectionAnalyzerTest {
     assertThat(analyzer.getOperationType()).isEqualTo(OperationTypeDto.TABLE_STATS_COLLECTION);
   }
 
-  // --- isEnabled (opt-in) ---
-
-  @Test
-  void isEnabled_returnsTrue_whenPropertySet() {
-    assertThat(analyzer.isEnabled(tableWithProperty(true))).isTrue();
-  }
-
-  @Test
-  void isEnabled_returnsFalse_whenPropertyFalse() {
-    assertThat(analyzer.isEnabled(tableWithProperty(false))).isFalse();
-  }
-
-  @Test
-  void isEnabled_returnsFalse_whenTablePropertiesEmpty() {
-    assertThat(analyzer.isEnabled(TableDto.builder().tableUuid("uuid").build())).isFalse();
-  }
-
   // --- decide: the stats-collection judgment and its evidence ---
 
   @Test
@@ -65,6 +48,17 @@ class CadenceBasedStatsCollectionAnalyzerTest {
     assertThat(decision.getDetails())
         .isEqualTo(
             Map.of("optInProperty", "maintenance.optimizer.stats.enabled", "optInValue", "false"));
+  }
+
+  @Test
+  void decide_isDisabled_withOptInPropertyOnly_whenTablePropertiesEmpty() {
+    AnalyzerDecision decision =
+        analyzer.decide(TableDto.builder().tableUuid("uuid").build(), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
+    assertThat(decision.getReason()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getDetails())
+        .isEqualTo(Map.of("optInProperty", "maintenance.optimizer.stats.enabled"));
   }
 
   @Test
