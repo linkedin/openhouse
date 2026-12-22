@@ -19,8 +19,14 @@ import lombok.Value;
 /**
  * Whether a table has snapshot expiration work, read from its snapshot list.
  *
- * <p>Each item snapshot expiration could remove (a snapshot or a stale branch or tag) has the
- * moment it became, or will become, removable. The assessment keeps two of those moments:
+ * <p>Work exists only where expiration makes deleted data unreachable. A retained snapshot is
+ * <i>exposing</i> when a later commit on its line removed data it can still see, so time travel to
+ * it reaches deleted data. A table that only appends, or only compacts, has no exposing snapshot
+ * and never has work, however many snapshots it keeps.
+ *
+ * <p>Each exposing item snapshot expiration could remove (an exposing snapshot, or a stale branch
+ * or tag on one) has the moment it became, or will become, removable. The assessment keeps two of
+ * those moments:
  *
  * <ul>
  *   <li>{@link #getExpirableSince()}: the earliest moment among items removable now. The table is
@@ -30,9 +36,7 @@ import lombok.Value;
  * </ul>
  *
  * <p>The assessment follows the snapshot expiration job's two phases: snapshots older than the age
- * limit go first, then, if more snapshots remain than the version limit, the oldest beyond it. When
- * a rule is uncertain it errs toward reporting work: the cost of a mistake is one job that removes
- * nothing, while missing work would leave expired data reachable.
+ * limit go first, then, if more snapshots remain than the version limit, the oldest beyond it.
  */
 @Value
 public class SnapshotExpirationAssessment {
@@ -48,10 +52,7 @@ public class SnapshotExpirationAssessment {
 
   Instant nextDueAt;
 
-  /**
-   * Whether a retained snapshot removed data, so that an older retained snapshot still references
-   * data the table no longer has.
-   */
+  /** Whether any retained snapshot is exposing, removable now or not. */
   boolean retainedDeletes;
 
   public Optional<Instant> getExpirableSince() {
@@ -69,6 +70,7 @@ public class SnapshotExpirationAssessment {
     Map<Long, TableSnapshots.Snapshot> snapshotsById =
         table.getSnapshots().stream()
             .collect(Collectors.toMap(TableSnapshots.Snapshot::getSnapshotId, Function.identity()));
+    Set<Long> exposing = exposingSnapshots(snapshotsById);
 
     List<TableSnapshots.Reference> liveReferences =
         table.getReferences().stream()
@@ -86,10 +88,10 @@ public class SnapshotExpirationAssessment {
 
     List<Instant> removableMoments =
         Stream.of(
-                expiredReferenceMoments(table, snapshotsById, policy),
-                agedSnapshotMoments(table, keptByReferences, policy),
+                expiredReferenceMoments(table, snapshotsById, exposing, policy),
+                agedSnapshotMoments(table, keptByReferences, exposing, policy),
                 excessVersionMoments(
-                    table, snapshotsById, liveReferences, keptByReferences, policy, now))
+                    table, snapshotsById, liveReferences, keptByReferences, exposing, policy, now))
             .flatMap(Function.identity())
             .collect(Collectors.toList());
 
@@ -104,14 +106,20 @@ public class SnapshotExpirationAssessment {
             .filter(moment -> moment.isAfter(now))
             .min(Comparator.naturalOrder())
             .orElse(null),
-        table.getSnapshots().stream()
-            .anyMatch(
-                snapshot ->
-                    snapshot.isRemovedData()
-                        && snapshot
-                            .getParentSnapshotId()
-                            .filter(snapshotsById::containsKey)
-                            .isPresent()));
+        !exposing.isEmpty());
+  }
+
+  /**
+   * Snapshots that can still see data a later commit removed: the parent of each data-removing
+   * snapshot and that parent's retained ancestors.
+   */
+  private static Set<Long> exposingSnapshots(Map<Long, TableSnapshots.Snapshot> snapshotsById) {
+    return snapshotsById.values().stream()
+        .filter(TableSnapshots.Snapshot::isRemovedData)
+        .map(TableSnapshots.Snapshot::getParentSnapshotId)
+        .filter(Optional::isPresent)
+        .flatMap(parent -> ancestry(parent.get(), snapshotsById).stream())
+        .collect(Collectors.toSet());
   }
 
   /**
@@ -133,20 +141,26 @@ public class SnapshotExpirationAssessment {
   private static Stream<Instant> expiredReferenceMoments(
       TableSnapshots table,
       Map<Long, TableSnapshots.Snapshot> snapshotsById,
+      Set<Long> exposing,
       SnapshotExpirationPolicy policy) {
     return table.getReferences().stream()
-        .filter(reference -> snapshotsById.containsKey(reference.getSnapshotId()))
+        .filter(reference -> exposing.contains(reference.getSnapshotId()))
         .map(reference -> referenceRemovableAt(reference, snapshotsById, policy))
         .filter(Optional::isPresent)
         .map(Optional::get);
   }
 
   /**
-   * Snapshots outside every live reference's kept set become removable once older than the limit.
+   * Exposing snapshots outside every live reference's kept set become removable once older than the
+   * limit.
    */
   private static Stream<Instant> agedSnapshotMoments(
-      TableSnapshots table, Set<Long> keptByReferences, SnapshotExpirationPolicy policy) {
+      TableSnapshots table,
+      Set<Long> keptByReferences,
+      Set<Long> exposing,
+      SnapshotExpirationPolicy policy) {
     return table.getSnapshots().stream()
+        .filter(snapshot -> exposing.contains(snapshot.getSnapshotId()))
         .filter(snapshot -> !keptByReferences.contains(snapshot.getSnapshotId()))
         .map(snapshot -> snapshot.getCreatedAt().plus(policy.getMaxSnapshotAge()));
   }
@@ -163,6 +177,7 @@ public class SnapshotExpirationAssessment {
       Map<Long, TableSnapshots.Snapshot> snapshotsById,
       List<TableSnapshots.Reference> liveReferences,
       Set<Long> keptByReferences,
+      Set<Long> exposing,
       SnapshotExpirationPolicy policy,
       Instant now) {
     int maxVersions = policy.getMaxVersions();
@@ -195,6 +210,7 @@ public class SnapshotExpirationAssessment {
             .boxed()
             .collect(Collectors.toMap(mainAncestry::get, Function.identity()));
     return remainingAfterAgePhase.stream()
+        .filter(snapshot -> exposing.contains(snapshot.getSnapshotId()))
         .filter(snapshot -> !keptByOtherReferences.contains(snapshot.getSnapshotId()))
         .filter(
             snapshot ->
