@@ -12,15 +12,111 @@ import static org.mockito.Mockito.when;
 import com.linkedin.openhouse.cluster.storage.Storage;
 import com.linkedin.openhouse.cluster.storage.StorageManager;
 import com.linkedin.openhouse.cluster.storage.StorageType;
+import com.linkedin.openhouse.cluster.storage.hdfs.HdfsStorageClient;
+import com.linkedin.openhouse.cluster.storage.local.LocalStorageClient;
 import com.linkedin.openhouse.cluster.storage.s3.S3StorageClient;
 import java.util.Collections;
 import java.util.Optional;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.FileSystem;
 import org.apache.iceberg.aws.s3.S3FileIO;
 import org.apache.iceberg.azure.adlsv2.ADLSFileIO;
+import org.apache.iceberg.hadoop.HadoopFileIO;
+import org.apache.iceberg.io.FileIO;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.s3.S3Client;
 
 public class FileIOConfigTest {
+
+  @Test
+  public void testProvideHdfsFileIOReturnsNullWhenUnconfigured() {
+    StorageManager storageManager = mock(StorageManager.class);
+    when(storageManager.findStorage(StorageType.HDFS)).thenReturn(Optional.empty());
+
+    FileIOConfig config = new FileIOConfig();
+    config.storageManager = storageManager;
+
+    assertNull(config.provideHdfsFileIO());
+  }
+
+  @Test
+  public void testProvideHdfsFileIOReturnsFileIOWhenConfigured() {
+    StorageManager storageManager = mock(StorageManager.class);
+    Storage storage = mock(Storage.class);
+    HdfsStorageClient client = mock(HdfsStorageClient.class);
+    FileSystem fileSystem = mock(FileSystem.class);
+    when(storageManager.findStorage(StorageType.HDFS)).thenReturn(Optional.of(storage));
+    doReturn(client).when(storage).getClient();
+    when(client.getNativeClient()).thenReturn(fileSystem);
+    when(fileSystem.getConf()).thenReturn(new Configuration(false));
+
+    FileIOConfig config = new FileIOConfig();
+    config.storageManager = storageManager;
+
+    HadoopFileIO fileIO = config.provideHdfsFileIO();
+    assertNotNull(fileIO);
+  }
+
+  @Test
+  public void testProvideHdfsFileIOPropagatesInitializationFailure() {
+    StorageManager storageManager = mock(StorageManager.class);
+    Storage storage = mock(Storage.class);
+    IllegalArgumentException rootCause = new IllegalArgumentException("invalid HDFS endpoint");
+    when(storageManager.findStorage(StorageType.HDFS)).thenReturn(Optional.of(storage));
+    when(storage.getClient()).thenThrow(rootCause);
+
+    FileIOConfig config = new FileIOConfig();
+    config.storageManager = storageManager;
+
+    IllegalArgumentException thrown =
+        assertThrows(IllegalArgumentException.class, config::provideHdfsFileIO);
+    assertSame(rootCause, thrown);
+  }
+
+  @Test
+  public void testProvideLocalFileIOReturnsNullWhenUnconfigured() {
+    StorageManager storageManager = mock(StorageManager.class);
+    when(storageManager.findStorage(StorageType.LOCAL)).thenReturn(Optional.empty());
+
+    FileIOConfig config = new FileIOConfig();
+    config.storageManager = storageManager;
+
+    assertNull(config.provideLocalFileIO());
+  }
+
+  @Test
+  public void testProvideLocalFileIOReturnsFileIOWhenConfigured() {
+    StorageManager storageManager = mock(StorageManager.class);
+    Storage storage = mock(Storage.class);
+    LocalStorageClient client = mock(LocalStorageClient.class);
+    FileSystem fileSystem = mock(FileSystem.class);
+    when(storageManager.findStorage(StorageType.LOCAL)).thenReturn(Optional.of(storage));
+    doReturn(client).when(storage).getClient();
+    when(client.getNativeClient()).thenReturn(fileSystem);
+    when(fileSystem.getConf()).thenReturn(new Configuration(false));
+
+    FileIOConfig config = new FileIOConfig();
+    config.storageManager = storageManager;
+
+    FileIO fileIO = config.provideLocalFileIO();
+    assertNotNull(fileIO);
+  }
+
+  @Test
+  public void testProvideLocalFileIOPropagatesInitializationFailure() {
+    StorageManager storageManager = mock(StorageManager.class);
+    Storage storage = mock(Storage.class);
+    IllegalArgumentException rootCause = new IllegalArgumentException("invalid local root path");
+    when(storageManager.findStorage(StorageType.LOCAL)).thenReturn(Optional.of(storage));
+    when(storage.getClient()).thenThrow(rootCause);
+
+    FileIOConfig config = new FileIOConfig();
+    config.storageManager = storageManager;
+
+    IllegalArgumentException thrown =
+        assertThrows(IllegalArgumentException.class, config::provideLocalFileIO);
+    assertSame(rootCause, thrown);
+  }
 
   @Test
   public void testProvideS3FileIOReturnsNullWhenUnconfigured() {
