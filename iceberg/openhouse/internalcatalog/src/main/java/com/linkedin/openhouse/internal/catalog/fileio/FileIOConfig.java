@@ -1,8 +1,10 @@
 package com.linkedin.openhouse.internal.catalog.fileio;
 
+import com.linkedin.openhouse.cluster.storage.Storage;
 import com.linkedin.openhouse.cluster.storage.StorageManager;
 import com.linkedin.openhouse.cluster.storage.StorageType;
 import java.util.Map;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.iceberg.aws.s3.S3FileIO;
@@ -36,16 +38,13 @@ public class FileIOConfig {
    */
   @Bean("HdfsFileIO")
   HadoopFileIO provideHdfsFileIO() {
-    try {
-      FileSystem fs =
-          (FileSystem) storageManager.getStorage(StorageType.HDFS).getClient().getNativeClient();
-      return new HadoopFileIO(fs.getConf());
-    } catch (IllegalArgumentException e) {
-      // If the HDFS storage type is not configured, return null
-      // Spring doesn't define the bean if the return value is null
-      log.debug("HDFS storage type is not configured", e);
+    Optional<Storage> storage = storageManager.findStorage(StorageType.HDFS);
+    if (!storage.isPresent()) {
+      log.debug("HDFS storage type is not configured");
       return null;
     }
+    FileSystem fs = (FileSystem) storage.get().getClient().getNativeClient();
+    return new HadoopFileIO(fs.getConf());
   }
 
   /**
@@ -55,16 +54,13 @@ public class FileIOConfig {
    */
   @Bean("LocalFileIO")
   FileIO provideLocalFileIO() {
-    try {
-      FileSystem fs =
-          (FileSystem) storageManager.getStorage(StorageType.LOCAL).getClient().getNativeClient();
-      return new HadoopFileIO(fs.getConf());
-    } catch (IllegalArgumentException e) {
-      // If the Local storage type is not configured, return null
-      // Spring doesn't define the bean if the return value is null
-      log.debug("Local storage type is not configured", e);
+    Optional<Storage> storage = storageManager.findStorage(StorageType.LOCAL);
+    if (!storage.isPresent()) {
+      log.debug("Local storage type is not configured");
       return null;
     }
+    FileSystem fs = (FileSystem) storage.get().getClient().getNativeClient();
+    return new HadoopFileIO(fs.getConf());
   }
 
   /**
@@ -74,23 +70,17 @@ public class FileIOConfig {
    */
   @Bean("S3FileIO")
   S3FileIO provideS3FileIO() {
+    Optional<Storage> storage = storageManager.findStorage(StorageType.S3);
+    if (!storage.isPresent()) {
+      log.debug("S3 storage type is not configured");
+      return null;
+    }
     try {
-      S3Client s3 =
-          (S3Client) storageManager.getStorage(StorageType.S3).getClient().getNativeClient();
+      S3Client s3 = (S3Client) storage.get().getClient().getNativeClient();
       return new S3FileIO(() -> s3);
     } catch (IllegalArgumentException e) {
-      // If S3 storage is not configured then return null, otherwise throw an exception.
-      try {
-        storageManager.getStorage(StorageType.S3);
-      } catch (IllegalArgumentException err) {
-        // S3 storage type is not configured. Return null.
-        // Spring doesn't define the bean if the return value is null
-        log.debug("S3 storage type is not configured", err);
-        return null;
-      }
-      // S3 storage configured but could not instantiate S3FileIO.
       throw new IllegalArgumentException(
-          "S3 storage configured but could not initialize S3FileIO" + e.getMessage());
+          "S3 storage configured but could not initialize S3FileIO: " + e.getMessage(), e);
     }
   }
 
@@ -101,16 +91,19 @@ public class FileIOConfig {
    */
   @Bean
   ADLSFileIO provideADLSFileIO() {
+    Optional<Storage> storage = storageManager.findStorage(StorageType.ADLS);
+    if (!storage.isPresent()) {
+      log.debug("ADLS storage type is not configured");
+      return null;
+    }
     try {
-      // get the already-created FileIO from the ADLS Manager
       ADLSFileIO fileIO = new ADLSFileIO();
-      Map props = storageManager.getStorage(StorageType.ADLS).getProperties();
+      Map<String, String> props = storage.get().getProperties();
       fileIO.initialize(props);
       return fileIO;
     } catch (IllegalArgumentException e) {
-      // If the ADLS storage type is not configured, return null
-      // Spring doesn't define the bean if the return value is null
-      return null;
+      throw new IllegalArgumentException(
+          "ADLS storage configured but could not initialize ADLSFileIO: " + e.getMessage(), e);
     }
   }
 }
