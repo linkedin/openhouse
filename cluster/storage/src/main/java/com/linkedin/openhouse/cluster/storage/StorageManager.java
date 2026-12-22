@@ -81,19 +81,29 @@ public class StorageManager {
   }
 
   /**
+   * Find the configured storage for the given storage type.
+   *
+   * @param storageType the storage type
+   * @return the configured storage if present
+   */
+  public Optional<Storage> findStorage(StorageType.Type storageType) {
+    return storages.stream()
+        .filter(storage -> storage.getType().equals(storageType) && storage.isConfigured())
+        .findFirst();
+  }
+
+  /**
    * Get the storage based on the storage type.
    *
    * @param storageType the storage type
    * @return the storage
    */
   public Storage getStorage(StorageType.Type storageType) {
-    for (Storage storage : storages) {
-      if (storage.getType().equals(storageType) && storage.isConfigured()) {
-        return storage;
-      }
-    }
-    throw new IllegalArgumentException(
-        "No configured storage found for type: " + storageType.getValue());
+    return findStorage(storageType)
+        .orElseThrow(
+            () ->
+                new IllegalArgumentException(
+                    "No configured storage found for type: " + storageType.getValue()));
   }
 
   /**
