@@ -14,7 +14,6 @@ import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.client.JobsServiceClient;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
@@ -62,9 +62,8 @@ public class SchedulerRunner {
   private final Map<OperationTypeDto, BinPacker> registry;
 
   /**
-   * Operation types whose jobs launch under one fixed account instead of the table creator's. Such
-   * a type does not depend on {@value #TABLE_CREATOR_PROPERTY}, so a table without it is still
-   * scheduled.
+   * Operation types whose jobs launch under one fixed account instead of the table creator's, so a
+   * table without {@value #TABLE_CREATOR_PROPERTY} is still scheduled.
    */
   private final Map<OperationTypeDto, String> launchAccounts;
 
@@ -217,38 +216,40 @@ public class SchedulerRunner {
       List<TableOperationDto> operations,
       Map<String, TableStatsDto> statsByTableUuid,
       Optional<String> launchAccount) {
-    Map<SchedulingGroup, List<TableOperationDto>> groups = new HashMap<>();
-    for (TableOperationDto operation : operations) {
-      TableStatsDto stats = statsByTableUuid.get(operation.getTableUuid());
-      if (stats == null) {
-        log.warn("Skipping operation {}: missing table stats", operation.getId());
-        continue;
-      }
-      if (launchAccount.isPresent()) {
-        groups
-            .computeIfAbsent(
-                new SchedulingGroup(operation.getDatabaseName(), launchAccount.get()),
-                ignored -> new ArrayList<>())
-            .add(operation);
-        continue;
-      }
-      String creator = stats.getTableProperties().get(TABLE_CREATOR_PROPERTY);
-      if (!StringUtils.hasText(creator)) {
-        log.warn("Skipping operation {}: missing {}", operation.getId(), TABLE_CREATOR_PROPERTY);
-        continue;
-      }
-      String account = accountResolver.resolve(creator);
-      if (!StringUtils.hasText(account)) {
-        log.warn("Skipping operation {}: creator resolved to an empty account", operation.getId());
-        continue;
-      }
-      groups
-          .computeIfAbsent(
-              new SchedulingGroup(operation.getDatabaseName(), account),
-              ignored -> new ArrayList<>())
-          .add(operation);
+    return operations.stream()
+        .flatMap(
+            operation -> {
+              Optional<TableStatsDto> stats =
+                  Optional.ofNullable(statsByTableUuid.get(operation.getTableUuid()));
+              if (stats.isEmpty()) {
+                log.warn("Skipping operation {}: missing table stats", operation.getId());
+                return Stream.empty();
+              }
+              return launchAccount.or(() -> creatorAccount(operation, stats.get()))
+                  .map(
+                      account ->
+                          Map.entry(
+                              new SchedulingGroup(operation.getDatabaseName(), account), operation))
+                  .stream();
+            })
+        .collect(
+            Collectors.groupingBy(
+                Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+  }
+
+  /** The account resolved from the table's creator; empty, with a log line, when there is none. */
+  private Optional<String> creatorAccount(TableOperationDto operation, TableStatsDto stats) {
+    String creator = stats.getTableProperties().get(TABLE_CREATOR_PROPERTY);
+    if (!StringUtils.hasText(creator)) {
+      log.warn("Skipping operation {}: missing {}", operation.getId(), TABLE_CREATOR_PROPERTY);
+      return Optional.empty();
     }
-    return groups;
+    String account = accountResolver.resolve(creator);
+    if (!StringUtils.hasText(account)) {
+      log.warn("Skipping operation {}: creator resolved to an empty account", operation.getId());
+      return Optional.empty();
+    }
+    return Optional.of(account);
   }
 
   @Value
