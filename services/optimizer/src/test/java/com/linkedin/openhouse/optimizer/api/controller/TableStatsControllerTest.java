@@ -27,7 +27,7 @@ class TableStatsControllerTest {
   @Autowired MockMvc mockMvc;
   @Autowired EntityManager entityManager;
 
-  // Replace the real analyzer so no analysis runs during these tests.
+  // Mock the analyzer that each upsert triggers, so these tests cover the stats API alone.
   @MockBean AnalyzerRunner analyzerRunner;
 
   @Test
