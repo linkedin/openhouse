@@ -2,8 +2,6 @@ package com.linkedin.openhouse.internal.catalog;
 
 import static com.linkedin.openhouse.internal.catalog.mapper.HouseTableSerdeUtils.getCanonicalFieldName;
 
-import com.linkedin.openhouse.optimizer.expiration.SnapshotExpirationAssessment;
-import com.linkedin.openhouse.optimizer.expiration.TableSnapshots;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Locale;
@@ -29,21 +27,17 @@ import org.apache.iceberg.catalog.TableIdentifier;
  * PostCommitOperationRunner} then collects it and runs it within its bounded, async,
  * timeout-guarded envelope.
  *
- * <p><b>Enablement.</b> A commit is published only when both are true:
+ * <p><b>Enablement.</b> A commit is published only when the global runner switch {@code
+ * cluster.tables.postcommit.enabled} (owns the seam) is on, and either of these is true:
  *
  * <ul>
- *   <li><b>Global runner switch</b> {@code cluster.tables.postcommit.enabled} (owns the seam), and
  *   <li><b>Per-table opt-in</b> table property {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP}{@code
  *       =true}. This is a plain user property (no reserved {@code openhouse.} prefix) so table
  *       owners can set it via {@code ALTER TABLE ... SET TBLPROPERTIES}; reserved {@code
  *       openhouse.} keys cannot be modified by users and would make the gate un-settable.
+ *   <li><b>Published database</b>: the deployment constructs this operation with the table's
+ *       database, or with {@value #ALL_DATABASES} for every database.
  * </ul>
- *
- * <p>A deployment whose optimizer runs snapshot expiration constructs this operation with the
- * databases that snapshot expiration covers, or {@value #ALL_DATABASES} for every database. Every
- * commit to a table in a listed database is published whatever the per-table property says, so the
- * optimizer can assess snapshot expiration for each of those tables. With an empty set, the
- * per-table property alone decides.
  *
  * <p>A {@link CommitType#DROP} is published like any other change, as {@link CommitStats} with only
  * the table's identity. It is not gated by the per-table property: a drop has no metadata to read
@@ -150,8 +144,9 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
    * Extract {@link CommitStats} from a successful Iceberg commit. Returns empty when the table has
    * no stable UUID (nothing to key on). Current-state totals and the per-commit {@link
    * CommitStats.Delta} are populated from the current snapshot summary when present; for a commit
-   * with no new snapshot (metadata-only) they are left null, so the publish is properties-only and
-   * reports the same current state as the prior commit.
+   * with no new snapshot (metadata-only) they are left null, so the publish reports the same
+   * current state as the prior commit. Every commit carries the committed metadata's snapshots,
+   * branches and tags.
    *
    * <p>The database/table name is read from the committed {@code openhouse.databaseId} / {@code
    * openhouse.tableId} properties rather than {@code tableIdentifier}, which on a rename still
@@ -187,10 +182,50 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
             .tableLocation(committedMetadata.location())
             .tableVersion(properties.get(getCanonicalFieldName("tableVersion")))
             .tableProperties(Collections.unmodifiableMap(properties))
-            .snapshotExpiration(
-                SnapshotExpirationAssessment.assess(
-                    tableSnapshots(committedMetadata),
-                    Instant.ofEpochMilli(committedMetadata.lastUpdatedMillis())));
+            .snapshots(
+                committedMetadata.snapshots().stream()
+                    .map(
+                        snapshot -> {
+                          Map<String, String> summary =
+                              Optional.ofNullable(snapshot.summary())
+                                  .orElse(Collections.emptyMap());
+                          return CommitStats.Snapshot.builder()
+                              .snapshotId(snapshot.snapshotId())
+                              .parentId(Optional.ofNullable(snapshot.parentId()))
+                              .committedAt(Instant.ofEpochMilli(snapshot.timestampMillis()))
+                              .operation(Optional.ofNullable(snapshot.operation()))
+                              .addedDataFiles(
+                                  summaryCount(summary, SnapshotSummary.ADDED_FILES_PROP))
+                              .deletedDataFiles(
+                                  summaryCount(summary, SnapshotSummary.DELETED_FILES_PROP))
+                              .addedRecords(
+                                  summaryCount(summary, SnapshotSummary.ADDED_RECORDS_PROP))
+                              .deletedRecords(
+                                  summaryCount(summary, SnapshotSummary.DELETED_RECORDS_PROP))
+                              .addedDeleteFiles(
+                                  summaryCount(summary, SnapshotSummary.ADDED_DELETE_FILES_PROP))
+                              .removedDeleteFiles(
+                                  summaryCount(summary, SnapshotSummary.REMOVED_DELETE_FILES_PROP))
+                              .build();
+                        })
+                    .collect(Collectors.toList()))
+            .refs(
+                committedMetadata.refs().entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .map(
+                        entry ->
+                            CommitStats.SnapshotRef.builder()
+                                .name(entry.getKey())
+                                .snapshotId(entry.getValue().snapshotId())
+                                .branch(entry.getValue().isBranch())
+                                .maxRefAgeMillis(
+                                    Optional.ofNullable(entry.getValue().maxRefAgeMs()))
+                                .maxSnapshotAgeMillis(
+                                    Optional.ofNullable(entry.getValue().maxSnapshotAgeMs()))
+                                .minSnapshotsToKeep(
+                                    Optional.ofNullable(entry.getValue().minSnapshotsToKeep()))
+                                .build())
+                    .collect(Collectors.toList()));
 
     Snapshot currentSnapshot = committedMetadata.currentSnapshot();
     if (currentSnapshot != null) {
@@ -211,43 +246,11 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
   }
 
   /**
-   * The committed metadata's snapshots, branches, tags and properties, as the assessment reads
-   * them.
+   * A count from a snapshot summary. Iceberg omits a count of zero, so an absent count is 0; a
+   * malformed one is also 0, as {@link #parseLong} tolerates it.
    */
-  static TableSnapshots tableSnapshots(TableMetadata metadata) {
-    return TableSnapshots.builder()
-        .metadataUpdatedAt(Instant.ofEpochMilli(metadata.lastUpdatedMillis()))
-        .snapshots(
-            metadata.snapshots().stream()
-                .map(
-                    snapshot ->
-                        TableSnapshots.Snapshot.builder()
-                            .id(snapshot.snapshotId())
-                            .parentId(Optional.ofNullable(snapshot.parentId()))
-                            .createdAt(Instant.ofEpochMilli(snapshot.timestampMillis()))
-                            .operation(Optional.ofNullable(snapshot.operation()))
-                            .summary(
-                                Optional.ofNullable(snapshot.summary())
-                                    .orElse(Collections.emptyMap()))
-                            .build())
-                .collect(Collectors.toList()))
-        .references(
-            metadata.refs().entrySet().stream()
-                .map(
-                    entry ->
-                        TableSnapshots.Reference.builder()
-                            .name(entry.getKey())
-                            .snapshotId(entry.getValue().snapshotId())
-                            .branch(entry.getValue().isBranch())
-                            .maxRefAgeMillis(Optional.ofNullable(entry.getValue().maxRefAgeMs()))
-                            .maxSnapshotAgeMillis(
-                                Optional.ofNullable(entry.getValue().maxSnapshotAgeMs()))
-                            .minSnapshotsToKeep(
-                                Optional.ofNullable(entry.getValue().minSnapshotsToKeep()))
-                            .build())
-                .collect(Collectors.toList()))
-        .properties(metadata.properties())
-        .build();
+  private static long summaryCount(Map<String, String> summary, String key) {
+    return Optional.ofNullable(parseLong(summary.get(key))).orElse(0L);
   }
 
   /** Parse a summary value to Long, tolerating null/malformed values (returns null). */

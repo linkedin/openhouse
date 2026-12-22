@@ -8,13 +8,11 @@ import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
-import com.linkedin.openhouse.optimizer.model.SnapshotExpirationDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsHistoryDto;
-import com.linkedin.openhouse.optimizer.repository.SnapshotExpirationRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
@@ -48,7 +46,6 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   private final TableOperationsHistoryRepository historyRepository;
   private final TableStatsRepository statsRepository;
   private final TableStatsHistoryRepository statsHistoryRepository;
-  private final SnapshotExpirationRepository snapshotExpirationRepository;
   private final AnalyzerRunner analyzerRunner;
 
   // --- TableOperations ---
@@ -152,6 +149,14 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
                         .tableName(stats.getTableName())
                         .snapshot(stats.toSnapshotRow())
                         .tableProperties(stats.getTableProperties())
+                        .snapshots(
+                            stats.getSnapshots().stream()
+                                .map(TableStatsDto.Snapshot::toDb)
+                                .collect(Collectors.toList()))
+                        .refs(
+                            stats.getRefs().stream()
+                                .map(TableStatsDto.SnapshotRef::toDb)
+                                .collect(Collectors.toList()))
                         .updatedAt(now)
                         .build())
             .orElse(stats.toBuilder().updatedAt(now).build().toRow());
@@ -173,43 +178,11 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
             .recordedAt(now)
             .build());
 
-    // 3. Keep the table's newest snapshot expiration assessment. Analysis starts before this
-    //    transaction commits, so it receives the kept assessment in memory with the stats.
-    TableDto table = TableDto.fromRow(saved);
-    TableDto analyzed =
-        Optional.ofNullable(stats.getSnapshotExpiration())
-            .map(this::recordSnapshotExpiration)
-            .map(table::withSnapshotExpiration)
-            .orElse(table);
-
-    // 4. Non-blocking trigger of commit-driven analysis as upsertTableStats does not need response
+    // 3. Non-blocking trigger of commit-driven analysis as upsertTableStats does not need response
     //    from analyze, reusing the in-memory stats (no re-read).
-    triggerCommitDrivenAnalysis(analyzed);
+    triggerCommitDrivenAnalysis(TableDto.fromRow(saved));
 
     return TableStatsDto.fromRow(saved);
-  }
-
-  /**
-   * Store the assessment unless the stored one read newer metadata, and return the one kept.
-   * Notifications can arrive out of order, and an older commit's assessment must not replace a
-   * newer one.
-   */
-  private SnapshotExpirationDto recordSnapshotExpiration(SnapshotExpirationDto assessment) {
-    Optional<SnapshotExpirationDto> newerStored =
-        snapshotExpirationRepository
-            .findForUpdate(assessment.getTableUuid())
-            .map(SnapshotExpirationDto::fromRow)
-            .filter(stored -> !assessment.supersedes(stored));
-    if (newerStored.isPresent()) {
-      return newerStored.get();
-    }
-    snapshotExpirationRepository.save(assessment.toRow());
-    return assessment;
-  }
-
-  @Override
-  public Optional<SnapshotExpirationDto> getSnapshotExpiration(String tableUuid) {
-    return snapshotExpirationRepository.findById(tableUuid).map(SnapshotExpirationDto::fromRow);
   }
 
   /**
@@ -243,21 +216,17 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   @Override
   @Transactional
   public void deleteTableData(String tableUuid) {
-    // Purge only the table's current state: its stats row (so the analyzer stops seeing it), its
-    // queued/active operations (so nothing is scheduled for a vanished table) and its snapshot
-    // expiration assessment. All three deletes are idempotent and run in one transaction. History
-    // (stats and operations) is kept for historical
+    // Purge only the table's current state: its stats row (so the analyzer stops seeing it) and its
+    // queued/active operations (so nothing is scheduled for a vanished table). Both deletes are
+    // idempotent and run in one transaction. History (stats and operations) is kept for historical
     // and offline (CDC) use and ages out by TTL. No analysis is triggered: the table is gone.
     int stats = statsRepository.deleteByTableUuid(tableUuid);
     int operations = operationsRepository.deleteByTableUuid(tableUuid);
-    int snapshotExpiration = snapshotExpirationRepository.deleteByTableUuid(tableUuid);
     log.info(
-        "Deleted current optimizer state for tableUuid {}: stats={}, operations={},"
-            + " snapshotExpiration={}",
+        "Deleted current optimizer state for tableUuid {}: stats={}, operations={}",
         tableUuid,
         stats,
-        operations,
-        snapshotExpiration);
+        operations);
   }
 
   @Override
