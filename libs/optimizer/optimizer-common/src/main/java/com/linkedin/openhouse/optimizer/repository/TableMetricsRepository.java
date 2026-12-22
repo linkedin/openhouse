@@ -14,15 +14,15 @@ import org.springframework.transaction.annotation.Transactional;
 public interface TableMetricsRepository
     extends JpaRepository<TableMetricsRow, TableMetricsId>, TableMetricsRepositoryCustom {
 
-  /** Return all latest observations for {@code tableUuid}. */
+  /** Return all latest metrics for {@code tableUuid}. */
   List<TableMetricsRow> findByTableUuid(String tableUuid);
 
-  /** Return all latest observations for {@code (tableUuid, source)}. */
+  /** Return all latest metrics for {@code (tableUuid, source)}. */
   List<TableMetricsRow> findByTableUuidAndSource(String tableUuid, String source);
 
   /**
-   * Delete all observations for {@code tableUuid}. Used when a table is dropped so stale rows do
-   * not linger in the exporter's denominator.
+   * Delete all metrics for {@code tableUuid}. Used when a table is dropped so stale rows do not
+   * linger in the exporter's denominator.
    */
   @Transactional
   @Modifying(flushAutomatically = true, clearAutomatically = true)
@@ -31,135 +31,116 @@ public interface TableMetricsRepository
 
   /**
    * Index-only aggregate over {@code idx_table_metrics_export (source, metric, observed_at, value)}
-   * for {@code due_at} epoch-ms metrics. Returns cumulative counts of fresh tables whose overdue
-   * age ({@code now - value}) is within each fixed bucket boundary ({@code null} counts as caught
-   * up in {@code le0Count}), alongside {@code totalCount}, {@code staleCount}, {@code brokenCount}
-   * ({@code value <= 0}), and live total overdue milliseconds ({@code freshSum}).
+   * for {@code due_at} epoch-ms metrics.
+   *
+   * <p>Returns strictly cumulative counts for each window {@code W} in {@code 1h..14d}:
+   *
+   * <ul>
+   *   <li>{@code freshLe*Count}: rows observed within {@code W} ({@code observed_at >= now - W}).
+   *   <li>{@code dueLe*Count}: rows confirmed compliant within {@code W} ({@code observed_at >= now
+   *       - W AND (value IS NULL OR value >= now - W)}). A table last observed 10 days ago cannot
+   *       claim to be within {@code 72h}.
+   *   <li>{@code totalCount}: total rows for {@code (source, metric)}.
+   *   <li>{@code brokenCount}: rows with {@code value <= 0}.
+   * </ul>
    */
   @Query(
       "SELECT "
           + "COUNT(r) AS totalCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt < :freshnessCutoff THEN 1L ELSE 0L END), 0L) AS staleCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND r.value IS NOT NULL AND r.value <= 0.0 THEN 1L ELSE 0L END), 0L) AS brokenCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value >= :cut0) THEN 1L ELSE 0L END), 0L) AS le0Count, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value >= :cut1h) THEN 1L ELSE 0L END), 0L) AS le1hCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value >= :cut6h) THEN 1L ELSE 0L END), 0L) AS le6hCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value >= :cut12h) THEN 1L ELSE 0L END), 0L) AS le12hCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value >= :cut24h) THEN 1L ELSE 0L END), 0L) AS le24hCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value >= :cut48h) THEN 1L ELSE 0L END), 0L) AS le48hCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value >= :cut72h) THEN 1L ELSE 0L END), 0L) AS le72hCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value >= :cut7d) THEN 1L ELSE 0L END), 0L) AS le7dCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value >= :cut14d) THEN 1L ELSE 0L END), 0L) AS le14dCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND r.value IS NOT NULL AND r.value > 0.0 AND r.value < :cut0 THEN (:cut0 - r.value) ELSE 0.0 END), 0.0) AS freshSum "
+          + "COALESCE(SUM(CASE WHEN r.value IS NOT NULL AND r.value <= 0.0 THEN 1L ELSE 0L END), 0L) AS brokenCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t1h THEN 1L ELSE 0L END), 0L) AS freshLe1hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t6h THEN 1L ELSE 0L END), 0L) AS freshLe6hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t12h THEN 1L ELSE 0L END), 0L) AS freshLe12hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t24h THEN 1L ELSE 0L END), 0L) AS freshLe24hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t48h THEN 1L ELSE 0L END), 0L) AS freshLe48hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t72h THEN 1L ELSE 0L END), 0L) AS freshLe72hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t7d THEN 1L ELSE 0L END), 0L) AS freshLe7dCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t14d THEN 1L ELSE 0L END), 0L) AS freshLe14dCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t1h AND (r.value IS NULL OR r.value >= :ms1h) THEN 1L ELSE 0L END), 0L) AS dueLe1hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t6h AND (r.value IS NULL OR r.value >= :ms6h) THEN 1L ELSE 0L END), 0L) AS dueLe6hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t12h AND (r.value IS NULL OR r.value >= :ms12h) THEN 1L ELSE 0L END), 0L) AS dueLe12hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t24h AND (r.value IS NULL OR r.value >= :ms24h) THEN 1L ELSE 0L END), 0L) AS dueLe24hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t48h AND (r.value IS NULL OR r.value >= :ms48h) THEN 1L ELSE 0L END), 0L) AS dueLe48hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t72h AND (r.value IS NULL OR r.value >= :ms72h) THEN 1L ELSE 0L END), 0L) AS dueLe72hCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t7d AND (r.value IS NULL OR r.value >= :ms7d) THEN 1L ELSE 0L END), 0L) AS dueLe7dCount, "
+          + "COALESCE(SUM(CASE WHEN r.observedAt >= :t14d AND (r.value IS NULL OR r.value >= :ms14d) THEN 1L ELSE 0L END), 0L) AS dueLe14dCount "
           + "FROM TableMetricsRow r "
           + "WHERE r.source = :source AND r.metric = :metric")
   AgeBucketSummary summarizeAgeBuckets(
       @Param("source") String source,
       @Param("metric") String metric,
-      @Param("freshnessCutoff") Instant freshnessCutoff,
-      @Param("cut0") double cut0,
-      @Param("cut1h") double cut1h,
-      @Param("cut6h") double cut6h,
-      @Param("cut12h") double cut12h,
-      @Param("cut24h") double cut24h,
-      @Param("cut48h") double cut48h,
-      @Param("cut72h") double cut72h,
-      @Param("cut7d") double cut7d,
-      @Param("cut14d") double cut14d);
+      @Param("t1h") Instant t1h,
+      @Param("t6h") Instant t6h,
+      @Param("t12h") Instant t12h,
+      @Param("t24h") Instant t24h,
+      @Param("t48h") Instant t48h,
+      @Param("t72h") Instant t72h,
+      @Param("t7d") Instant t7d,
+      @Param("t14d") Instant t14d,
+      @Param("ms1h") double ms1h,
+      @Param("ms6h") double ms6h,
+      @Param("ms12h") double ms12h,
+      @Param("ms24h") double ms24h,
+      @Param("ms48h") double ms48h,
+      @Param("ms72h") double ms72h,
+      @Param("ms7d") double ms7d,
+      @Param("ms14d") double ms14d);
 
   /**
    * Index-only aggregate over {@code idx_table_metrics_export (source, metric, observed_at, value)}
-   * for rules where {@code value <= threshold} is good.
+   * for sum metrics (e.g. {@code due_bytes}).
    */
   @Query(
       "SELECT "
-          + "COALESCE(SUM(CASE WHEN r.observedAt < :freshnessCutoff THEN 1L ELSE 0L END), 0L) AS staleCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value > :threshold) THEN 1L ELSE 0L END), 0L) AS badCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND r.value IS NOT NULL AND r.value <= :threshold THEN 1L ELSE 0L END), 0L) AS goodCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND r.value IS NOT NULL THEN r.value ELSE 0.0 END), 0.0) AS freshSum "
+          + "COUNT(r) AS totalCount, "
+          + "COALESCE(SUM(COALESCE(r.value, 0.0)), 0.0) AS valueSum "
           + "FROM TableMetricsRow r "
           + "WHERE r.source = :source AND r.metric = :metric")
-  MetricSummary summarizeLte(
-      @Param("source") String source,
-      @Param("metric") String metric,
-      @Param("freshnessCutoff") Instant freshnessCutoff,
-      @Param("threshold") double threshold);
+  SumSummary summarizeSum(@Param("source") String source, @Param("metric") String metric);
 
-  /**
-   * Index-only aggregate over {@code idx_table_metrics_export (source, metric, observed_at, value)}
-   * for rules where {@code value >= threshold} is good (e.g. ratio/efficiency metrics).
-   */
-  @Query(
-      "SELECT "
-          + "COALESCE(SUM(CASE WHEN r.observedAt < :freshnessCutoff THEN 1L ELSE 0L END), 0L) AS staleCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND (r.value IS NULL OR r.value < :threshold) THEN 1L ELSE 0L END), 0L) AS badCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND r.value IS NOT NULL AND r.value >= :threshold THEN 1L ELSE 0L END), 0L) AS goodCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND r.value IS NOT NULL THEN r.value ELSE 0.0 END), 0.0) AS freshSum "
-          + "FROM TableMetricsRow r "
-          + "WHERE r.source = :source AND r.metric = :metric")
-  MetricSummary summarizeGte(
-      @Param("source") String source,
-      @Param("metric") String metric,
-      @Param("freshnessCutoff") Instant freshnessCutoff,
-      @Param("threshold") double threshold);
+  /** Projection returned by {@link #summarizeSum}. */
+  interface SumSummary {
+    long getTotalCount();
 
-  /**
-   * Index-only aggregate over {@code idx_table_metrics_export (source, metric, observed_at, value)}
-   * for aggregate-only rules (no good/bad threshold yet; tracks freshness and fresh value sum).
-   */
-  @Query(
-      "SELECT "
-          + "COALESCE(SUM(CASE WHEN r.observedAt < :freshnessCutoff THEN 1L ELSE 0L END), 0L) AS staleCount, "
-          + "0L AS badCount, "
-          + "0L AS goodCount, "
-          + "COALESCE(SUM(CASE WHEN r.observedAt >= :freshnessCutoff AND r.value IS NOT NULL THEN r.value ELSE 0.0 END), 0.0) AS freshSum "
-          + "FROM TableMetricsRow r "
-          + "WHERE r.source = :source AND r.metric = :metric")
-  MetricSummary summarizeAggregate(
-      @Param("source") String source,
-      @Param("metric") String metric,
-      @Param("freshnessCutoff") Instant freshnessCutoff);
-
-  /**
-   * Projection returned by {@link #summarizeLte}, {@link #summarizeGte}, and {@link
-   * #summarizeAggregate}.
-   */
-  interface MetricSummary {
-    long getStaleCount();
-
-    long getBadCount();
-
-    long getGoodCount();
-
-    double getFreshSum();
+    double getValueSum();
   }
 
   /** Cumulative age-bucket projection returned by {@link #summarizeAgeBuckets}. */
   interface AgeBucketSummary {
     long getTotalCount();
 
-    long getStaleCount();
-
     long getBrokenCount();
 
-    long getLe0Count();
+    long getFreshLe1hCount();
 
-    long getLe1hCount();
+    long getFreshLe6hCount();
 
-    long getLe6hCount();
+    long getFreshLe12hCount();
 
-    long getLe12hCount();
+    long getFreshLe24hCount();
 
-    long getLe24hCount();
+    long getFreshLe48hCount();
 
-    long getLe48hCount();
+    long getFreshLe72hCount();
 
-    long getLe72hCount();
+    long getFreshLe7dCount();
 
-    long getLe7dCount();
+    long getFreshLe14dCount();
 
-    long getLe14dCount();
+    long getDueLe1hCount();
 
-    double getFreshSum();
+    long getDueLe6hCount();
+
+    long getDueLe12hCount();
+
+    long getDueLe24hCount();
+
+    long getDueLe48hCount();
+
+    long getDueLe72hCount();
+
+    long getDueLe7dCount();
+
+    long getDueLe14dCount();
   }
 }

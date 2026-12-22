@@ -7,13 +7,11 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Spring Boot wiring for the external observation fan-out pipeline and code-registered metric
- * specs.
+ * Spring Boot wiring for the external metric fan-out pipeline and code-registered metric specs.
  *
  * <p>Current-state persistence to {@code table_metrics} runs inside the optimizer service's
  * database transaction. Deployments add external post-commit sinks (e.g. LinkedIn Kafka) simply by
@@ -22,7 +20,6 @@ import org.springframework.context.annotation.Configuration;
  * sink.
  */
 @Configuration
-@EnableConfigurationProperties(TableMetricsProperties.class)
 public class TableMetricsConfiguration {
 
   @Bean
@@ -44,22 +41,16 @@ public class TableMetricsConfiguration {
 
   @Bean
   public TableMetricSpec statsDueAtSpec() {
-    long dayMs = Duration.ofHours(24).toMillis();
-    return TableMetricSpec.ageBuckets(
-        OperationType.TABLE_STATS_COLLECTION, TableMetrics.DUE_AT, dayMs);
+    return TableMetricSpec.ageBuckets(OperationType.TABLE_STATS_COLLECTION, TableMetrics.DUE_AT);
   }
 
   @Bean
   public TableMetricSpec ofdDueAtSpec() {
-    long threeDaysMs = Duration.ofHours(72).toMillis();
-    return TableMetricSpec.ageBuckets(
-        OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_AT, threeDaysMs);
+    return TableMetricSpec.ageBuckets(OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_AT);
   }
 
   @Bean
   public TableMetricSpec ofdDueBytesSpec() {
-    long threeDaysMs = Duration.ofHours(72).toMillis();
-    return TableMetricSpec.aggregateOnly(
-        OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_BYTES, threeDaysMs);
+    return TableMetricSpec.sum(OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_BYTES);
   }
 }

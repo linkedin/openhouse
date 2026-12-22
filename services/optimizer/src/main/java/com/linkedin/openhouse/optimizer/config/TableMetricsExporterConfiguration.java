@@ -2,7 +2,6 @@ package com.linkedin.openhouse.optimizer.config;
 
 import com.linkedin.openhouse.optimizer.metrics.TableMetricSpec;
 import com.linkedin.openhouse.optimizer.metrics.TableMetricsExporter;
-import com.linkedin.openhouse.optimizer.metrics.TableMetricsProperties;
 import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.stream.Collectors;
@@ -37,13 +36,11 @@ public class TableMetricsExporterConfiguration {
   @Bean
   public TableMetricsExporter tableMetricsExporter(
       TableMetricsRepository metricsRepository,
-      TableMetricsProperties properties,
       ObjectProvider<TableMetricSpec> specs,
       MeterRegistry meterRegistry,
       @Value("${cluster.name:unknown}") String clusterName) {
     return new TableMetricsExporter(
         metricsRepository,
-        properties,
         specs.orderedStream().collect(Collectors.toList()),
         meterRegistry,
         clusterName);
