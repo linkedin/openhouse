@@ -73,11 +73,11 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // SNAPSHOT_EXPIRATION is not registered with the scheduler.
+  // The operation types SchedulerConfig registers.
   @EnumSource(
       value = OperationTypeDto.class,
-      names = "SNAPSHOT_EXPIRATION",
-      mode = EnumSource.Mode.EXCLUDE)
+      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"},
+      mode = EnumSource.Mode.INCLUDE)
   void schedule_groupsByDatabaseAndAccount_andCommitsEachJob(OperationTypeDto type) {
     TableOperationsRow a = seed(type, "db1", "a", "alice", 600_000L);
     TableOperationsRow b = seed(type, "db1", "b", "alice", 500_000L);
@@ -107,11 +107,11 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // SNAPSHOT_EXPIRATION is not registered with the scheduler.
+  // The operation types SchedulerConfig registers.
   @EnumSource(
       value = OperationTypeDto.class,
-      names = "SNAPSHOT_EXPIRATION",
-      mode = EnumSource.Mode.EXCLUDE)
+      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"},
+      mode = EnumSource.Mode.INCLUDE)
   void schedule_missingCreator_leavesOperationUnclaimed(OperationTypeDto type) {
     TableOperationsRow missing = seed(type, "db1", "missing", null, 10L);
     TableOperationsRow valid = seed(type, "db1", "valid", "alice", 10L);
@@ -128,11 +128,11 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // SNAPSHOT_EXPIRATION is not registered with the scheduler.
+  // The operation types SchedulerConfig registers.
   @EnumSource(
       value = OperationTypeDto.class,
-      names = "SNAPSHOT_EXPIRATION",
-      mode = EnumSource.Mode.EXCLUDE)
+      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"},
+      mode = EnumSource.Mode.INCLUDE)
   void schedule_failedLaunch_releasesClaimForRetry(OperationTypeDto type) {
     TableOperationsRow row = seed(type, "db1", "a", "alice", 10L);
     doAnswer(

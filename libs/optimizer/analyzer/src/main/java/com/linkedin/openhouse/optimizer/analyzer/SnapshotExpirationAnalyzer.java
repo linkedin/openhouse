@@ -188,7 +188,7 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
           table.getTableUuid(),
           dueSince);
     }
-    if (currentOp.filter(this::inFlight).isPresent()) {
+    if (currentOp.filter(cadencePolicy::isInFlight).isPresent()) {
       return false;
     }
     Optional<TableOperationsHistoryDto> lastSuccess =
@@ -222,18 +222,5 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
       return true;
     }
     return cadencePolicy.shouldSchedule(currentOp, latestHistory, consecutiveFailures);
-  }
-
-  /** A queued attempt, or a submitted one with no outcome that has not yet timed out. */
-  private boolean inFlight(TableOperationDto op) {
-    switch (op.getStatus()) {
-      case PENDING:
-        return true;
-      case SCHEDULING:
-      case SCHEDULED:
-        return op.getNextEligibleAt() == null && !cadencePolicy.isSubmissionTimedOut(op);
-      default:
-        return false;
-    }
   }
 }
