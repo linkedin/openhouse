@@ -33,8 +33,9 @@ public class TableStatsController {
 
   /**
    * Create or overwrite the stats row for {@code tableUuid}. Called by the Tables Service on every
-   * Iceberg commit. Idempotent. Returns 204 with no body, so the snapshot history the request
-   * carries is sent once; {@code GET} reads the stored row.
+   * Iceberg commit. Idempotent. Returns 204 because the request already carries the table's full
+   * snapshot history, and echoing the stored row would double each commit's payload. {@code GET}
+   * reads the stored row.
    */
   @ApiResponses(value = {@ApiResponse(responseCode = "204", description = "Stats PUT: OK")})
   @PutMapping("/{tableUuid}")
