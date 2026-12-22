@@ -34,7 +34,7 @@ class SnapshotExpirationAnalyzerTest {
 
   @BeforeEach
   void setUp() {
-    analyzer = analyzer(Set.of("db1"), Duration.ofHours(72), Duration.ofHours(1));
+    analyzer = analyzer(Set.of("db1"), Duration.ofHours(72), Duration.ofHours(12));
   }
 
   @Test
@@ -43,7 +43,7 @@ class SnapshotExpirationAnalyzerTest {
 
     assertThat(analyzer.isEnabled(TABLE)).isTrue();
     assertThat(analyzer.isEnabled(other)).isFalse();
-    assertThat(analyzer(Set.of("*"), Duration.ofHours(72), Duration.ofHours(1)).isEnabled(other))
+    assertThat(analyzer(Set.of("*"), Duration.ofHours(72), Duration.ofHours(12)).isEnabled(other))
         .isTrue();
   }
 
@@ -90,54 +90,56 @@ class SnapshotExpirationAnalyzerTest {
   }
 
   @Test
-  void minimumIntervalDefersNewWorkAfterASuccess() {
+  void neverRunsWithinTwelveHoursOfASuccessEvenWhenAtRisk() {
     Instant now = Instant.now();
-    assess(now.minus(Duration.ofMinutes(5)), null);
+    assess(now.minus(Duration.ofHours(60)), null);
 
     assertThat(
             shouldSchedule(
                 Optional.of(
-                    completed(now.minus(Duration.ofMinutes(30)), now.plus(Duration.ofMinutes(50)))),
-                Optional.of(history(HistoryStatusDto.SUCCESS, now.minus(Duration.ofMinutes(10))))))
+                    completed(now.minus(Duration.ofHours(13)), now.plus(Duration.ofHours(1)))),
+                Optional.of(history(HistoryStatusDto.SUCCESS, now.minus(Duration.ofHours(11))))))
         .isFalse();
+    assertThat(
+            shouldSchedule(
+                Optional.of(
+                    completed(now.minus(Duration.ofHours(14)), now.minus(Duration.ofHours(1)))),
+                Optional.of(history(HistoryStatusDto.SUCCESS, now.minus(Duration.ofHours(13))))))
+        .isTrue();
   }
 
   @Test
-  void workDueSinceTheWarningIsScheduledDespiteTheMinimumInterval() {
+  void workDueSinceTheWarningOverridesTheFailureBackoff() {
     Instant now = Instant.now();
     assess(now.minus(Duration.ofHours(49)), null);
+    TableOperationDto failedWithBackoff =
+        completed(now.minus(Duration.ofHours(1)), now.plus(Duration.ofHours(5)));
 
     assertThat(
             shouldSchedule(
-                Optional.of(
-                    completed(now.minus(Duration.ofMinutes(30)), now.plus(Duration.ofMinutes(50)))),
-                Optional.of(history(HistoryStatusDto.SUCCESS, now.minus(Duration.ofMinutes(10))))))
+                Optional.of(failedWithBackoff),
+                Optional.of(history(HistoryStatusDto.FAILED, now.minus(Duration.ofMinutes(30))))))
         .isTrue();
   }
 
   @Test
-  void successThatLeftDueWorkWaitsTheFailureInterval() {
+  void failureBackoffDefersWorkNotYetAtRisk() {
     Instant now = Instant.now();
-    assess(now.minus(Duration.ofHours(3)), null);
-    TableOperationDto submittedAfterDue = completed(now.minus(Duration.ofHours(2)), now);
+    assess(now.minus(Duration.ofHours(2)), null);
 
     assertThat(
             shouldSchedule(
-                Optional.of(submittedAfterDue),
-                Optional.of(history(HistoryStatusDto.SUCCESS, now.minus(Duration.ofMinutes(10))))))
+                Optional.of(
+                    completed(now.minus(Duration.ofHours(1)), now.plus(Duration.ofHours(1)))),
+                Optional.of(history(HistoryStatusDto.FAILED, now.minus(Duration.ofMinutes(30))))))
         .isFalse();
-    assertThat(
-            shouldSchedule(
-                Optional.of(submittedAfterDue),
-                Optional.of(history(HistoryStatusDto.SUCCESS, now.minus(Duration.ofMinutes(90))))))
-        .isTrue();
   }
 
   @Test
   void refusesKnobsThatCannotMeetTheDeadline() {
-    assertThatThrownBy(() -> analyzer(Set.of("db1"), Duration.ofHours(73), Duration.ofHours(1)))
+    assertThatThrownBy(() -> analyzer(Set.of("db1"), Duration.ofHours(73), Duration.ofHours(12)))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> analyzer(Set.of("db1"), Duration.ofHours(72), Duration.ofHours(48)))
+    assertThatThrownBy(() -> analyzer(Set.of("db1"), Duration.ofHours(72), Duration.ofHours(24)))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
