@@ -57,13 +57,13 @@ public class TableStatsDto {
    * Every snapshot the table's metadata retains, as of the newest upsert. Never null; empty for a
    * row stored without snapshots.
    */
-  @Builder.Default private List<Snapshot> snapshots = Collections.emptyList();
+  @Builder.Default @NonNull private List<Snapshot> snapshots = Collections.emptyList();
 
   /**
    * Every branch and tag of the table, as of the newest upsert. Never null; empty for a row stored
    * without refs.
    */
-  @Builder.Default private List<SnapshotRef> refs = Collections.emptyList();
+  @Builder.Default @NonNull private List<SnapshotRef> refs = Collections.emptyList();
 
   /**
    * Project to the current-state {@code table_stats} row: snapshot metrics, snapshots and refs.

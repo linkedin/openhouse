@@ -82,10 +82,10 @@ public class CommitStats {
    * Every snapshot the committed metadata retains, in the metadata's order. Present for every
    * commit with metadata, including a metadata-only commit; empty for a drop.
    */
-  @Builder.Default List<Snapshot> snapshots = Collections.emptyList();
+  @Builder.Default @NonNull List<Snapshot> snapshots = Collections.emptyList();
 
   /** Every branch and tag of the committed metadata, ordered by name; empty for a drop. */
-  @Builder.Default List<SnapshotRef> refs = Collections.emptyList();
+  @Builder.Default @NonNull List<SnapshotRef> refs = Collections.emptyList();
 
   /** Per-commit delta metrics, derived from the committed snapshot's summary. */
   @Value
