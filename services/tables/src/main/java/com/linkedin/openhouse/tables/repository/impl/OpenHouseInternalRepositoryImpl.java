@@ -810,7 +810,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
   }
 
   /** @return Whether there are any schema-updates actually materialized. */
-  private boolean doUpdateSchemaIfNeeded(
+  @VisibleForTesting
+  boolean doUpdateSchemaIfNeeded(
       Schema writeSchema,
       Schema tableSchema,
       TableDto tableDto,
@@ -827,17 +828,14 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
     if (!writeSchema.sameSchema(tableSchema)) {
       try {
         schemaValidator.validateWriteSchema(tableSchema, writeSchema, tableDto.getTableUri());
-        doSetNewIntermediateSchemasIfNeeded(updateProperties, tableDto);
-        updateProperties.set(CatalogConstants.EVOLVED_SCHEMA_KEY, SchemaParser.toJson(writeSchema));
-        return true;
-      } catch (Exception e) {
-        // TODO: Make upstream change to have explicit SchemaEvolutionFailureException
-        // Currently(0.12.1) org.apache.iceberg.SchemaUpdate.updateColumn doesn't throw specific
-        // exception.
+      } catch (InvalidSchemaEvolutionException | IllegalArgumentException e) {
         meterRegistry.counter(MetricsConstant.REPO_TABLE_INVALID_SCHEMA_EVOLUTION).increment();
         throw new InvalidSchemaEvolutionException(
             tableDto.getTableUri(), tableDto.getSchema(), tableSchema.toString(), e);
       }
+      doSetNewIntermediateSchemasIfNeeded(updateProperties, tableDto);
+      updateProperties.set(CatalogConstants.EVOLVED_SCHEMA_KEY, SchemaParser.toJson(writeSchema));
+      return true;
     } else {
       return false;
     }
