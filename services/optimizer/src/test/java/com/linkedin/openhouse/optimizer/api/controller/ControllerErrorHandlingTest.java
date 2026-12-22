@@ -3,6 +3,7 @@ package com.linkedin.openhouse.optimizer.api.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -132,7 +133,7 @@ class ControllerErrorHandlingTest {
 
   @Test
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
-  void updateOperation_withValidObservations_returns201() throws Exception {
+  void updateOperation_replayReturnsTheOriginalResponseAndMetrics() throws Exception {
     String id = UUID.randomUUID().toString();
     String tableUuid = UUID.randomUUID().toString();
     operationsRepository.save(
@@ -153,13 +154,22 @@ class ControllerErrorHandlingTest {
                 + "\"metrics\":[{\"metric\":\"due_at\",\"value\":null,\"unit\":\"epoch_ms\"}]}",
             id);
     try {
+      String path = "/v1/optimizer/operations/" + id + "/update";
+      String first =
+          mockMvc
+              .perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+              .andExpect(status().isCreated())
+              .andExpect(jsonPath("$.status").value("SUCCESS"))
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      String replay =
+          String.format(
+              "{\"operationId\":\"%s\",\"status\":\"FAILED\",\"failureReason\":\"late\"}", id);
       mockMvc
-          .perform(
-              post("/v1/optimizer/operations/" + id + "/update")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(body))
+          .perform(post(path).contentType(MediaType.APPLICATION_JSON).content(replay))
           .andExpect(status().isCreated())
-          .andExpect(jsonPath("$.status").value("SUCCESS"));
+          .andExpect(content().json(first, true));
       assertThat(metricsRepository.findByTableUuid(tableUuid))
           .singleElement()
           .satisfies(

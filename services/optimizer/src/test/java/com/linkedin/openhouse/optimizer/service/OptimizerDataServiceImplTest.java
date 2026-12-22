@@ -294,6 +294,32 @@ class OptimizerDataServiceImplTest {
 
   @Test
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void replayInCallerTransactionPreservesThePendingCommit() {
+    TableOperationsRow row = scheduledOperation();
+    try {
+      TableOperationsHistoryDto first =
+          transactionTemplate.execute(
+              tx -> {
+                TableOperationsHistoryDto result =
+                    service
+                        .updateOperation(
+                            row.getId(), HistoryStatusDto.FAILED, "first", List.of(dueBytes(42)))
+                        .orElseThrow();
+                assertThat(service.updateOperation(row.getId(), HistoryStatusDto.SUCCESS, null))
+                    .contains(result);
+                verify(tableMetricsPublisher, never()).publish(any());
+                return result;
+              });
+
+      assertThat(service.getHistory(row.getTableUuid(), 10)).containsExactly(first);
+      verify(tableMetricsPublisher).publish(any());
+    } finally {
+      deleteOperation(row);
+    }
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   void callbackAfterHistoryPostReturnsOriginalResultWithoutPublishingMetrics() {
     TableOperationsRow row = scheduledOperation();
     try {
