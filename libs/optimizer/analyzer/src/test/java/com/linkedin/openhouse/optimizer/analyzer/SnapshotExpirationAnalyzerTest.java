@@ -6,12 +6,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
-import com.linkedin.openhouse.optimizer.model.SnapshotExpirationDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
+import com.linkedin.openhouse.optimizer.model.TableStatsDto;
+import com.linkedin.openhouse.optimizer.model.TableStatsDto.Snapshot;
+import com.linkedin.openhouse.optimizer.model.TableStatsDto.SnapshotRef;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,7 +33,7 @@ class SnapshotExpirationAnalyzerTest {
   }
 
   @Test
-  void runsOnlyOnOwnedDatabases() throws InvalidSnapshotExpirationConfigException {
+  void runsOnlyInListedDatabases() throws InvalidSnapshotExpirationConfigException {
     TableDto other = TABLE.toBuilder().databaseName("db2").build();
 
     assertThat(analyzer.isEnabled(TABLE)).isTrue();
@@ -40,39 +43,51 @@ class SnapshotExpirationAnalyzerTest {
   }
 
   @Test
-  void isNotPartOfTheFullScan() {
-    assertThat(analyzer.analyzedByFullScan()).isFalse();
-  }
-
-  @Test
-  void tableWithoutAssessmentIsNotScheduled() {
-    assertThat(analyzer.shouldSchedule(TABLE, Optional.empty(), Optional.empty(), 0)).isFalse();
-  }
-
-  @Test
-  void tableWaitingForADueTimeIsNotScheduled() {
-    TableDto table = assessed(null, Instant.now().plus(Duration.ofHours(5)));
+  void appendOnlyTableIsNotScheduled() {
+    Instant now = Instant.now();
+    TableDto table =
+        TABLE
+            .toBuilder()
+            .stats(
+                TableStatsDto.builder()
+                    .snapshots(
+                        List.of(
+                            Snapshot.builder()
+                                .snapshotId(1)
+                                .parentId(Optional.empty())
+                                .committedAt(now.minus(Duration.ofDays(30)))
+                                .operation(Optional.of("append"))
+                                .build(),
+                            Snapshot.builder()
+                                .snapshotId(2)
+                                .parentId(Optional.of(1L))
+                                .committedAt(now.minus(Duration.ofDays(20)))
+                                .operation(Optional.of("append"))
+                                .build()))
+                    .refs(List.of(main(2)))
+                    .build())
+            .build();
 
     assertThat(analyzer.shouldSchedule(table, Optional.empty(), Optional.empty(), 0)).isFalse();
   }
 
   @Test
-  void removableWorkIsScheduled() {
-    TableDto table = assessed(Instant.now().minus(Duration.ofMinutes(5)), null);
+  void deletedDataNotYetRemovableIsNotScheduled() {
+    TableDto table = deletedDataRemovableAt(Instant.now().plus(Duration.ofHours(5)));
 
-    assertThat(analyzer.shouldSchedule(table, Optional.empty(), Optional.empty(), 0)).isTrue();
+    assertThat(analyzer.shouldSchedule(table, Optional.empty(), Optional.empty(), 0)).isFalse();
   }
 
   @Test
-  void dueTimePassedWithoutACommitIsScheduled() {
-    TableDto table = assessed(null, Instant.now().minus(Duration.ofMinutes(5)));
+  void removableDeletedDataIsScheduled() {
+    TableDto table = deletedDataRemovableAt(Instant.now().minus(Duration.ofMinutes(5)));
 
     assertThat(analyzer.shouldSchedule(table, Optional.empty(), Optional.empty(), 0)).isTrue();
   }
 
   @Test
   void queuedAttemptBlocksAnother() {
-    TableDto table = assessed(Instant.now().minus(Duration.ofHours(60)), null);
+    TableDto table = deletedDataRemovableAt(Instant.now().minus(Duration.ofHours(60)));
     TableOperationDto pending =
         TableOperationDto.builder().status(OperationStatusDto.PENDING).build();
 
@@ -82,7 +97,7 @@ class SnapshotExpirationAnalyzerTest {
   @Test
   void submittedAttemptWithoutOutcomeBlocksAnotherEvenWhenAtRisk() {
     Instant now = Instant.now();
-    TableDto table = assessed(now.minus(Duration.ofHours(60)), null);
+    TableDto table = deletedDataRemovableAt(now.minus(Duration.ofHours(60)));
     TableOperationDto submitted =
         TableOperationDto.builder()
             .tableUuid(UUID)
@@ -98,7 +113,7 @@ class SnapshotExpirationAnalyzerTest {
   @Test
   void neverRunsWithinTwelveHoursOfASuccessEvenWhenAtRisk() {
     Instant now = Instant.now();
-    TableDto table = assessed(now.minus(Duration.ofHours(60)), null);
+    TableDto table = deletedDataRemovableAt(now.minus(Duration.ofHours(60)));
 
     assertThat(
             analyzer.shouldSchedule(
@@ -125,7 +140,7 @@ class SnapshotExpirationAnalyzerTest {
   @Test
   void workDueSinceTheWarningOverridesTheFailureBackoff() {
     Instant now = Instant.now();
-    TableDto table = assessed(now.minus(Duration.ofHours(49)), null);
+    TableDto table = deletedDataRemovableAt(now.minus(Duration.ofHours(49)));
     TableOperationDto failedWithBackoff =
         completed("op-1", now.minus(Duration.ofHours(1)), now.plus(Duration.ofHours(5)));
 
@@ -142,7 +157,7 @@ class SnapshotExpirationAnalyzerTest {
   @Test
   void failureBackoffDefersWorkNotYetAtRisk() {
     Instant now = Instant.now();
-    TableDto table = assessed(now.minus(Duration.ofHours(2)), null);
+    TableDto table = deletedDataRemovableAt(now.minus(Duration.ofHours(2)));
 
     assertThat(
             analyzer.shouldSchedule(
@@ -197,10 +212,10 @@ class SnapshotExpirationAnalyzerTest {
   }
 
   private static SnapshotExpirationAnalyzer analyzer(
-      Set<String> ownedDatabases, Duration deadline, Duration minInterval)
+      Set<String> databases, Duration deadline, Duration minInterval)
       throws InvalidSnapshotExpirationConfigException {
     return new SnapshotExpirationAnalyzer(
-        ownedDatabases,
+        databases,
         deadline,
         Duration.ofHours(48),
         minInterval,
@@ -210,18 +225,45 @@ class SnapshotExpirationAnalyzerTest {
         Duration.ofHours(12));
   }
 
-  private static TableDto assessed(Instant expirableSince, Instant nextDueAt) {
-    Instant now = Instant.now();
-    return TABLE.withSnapshotExpiration(
-        SnapshotExpirationDto.builder()
-            .tableUuid(UUID)
-            .databaseName("db1")
-            .tableName("tbl1")
-            .metadataUpdatedAt(now)
-            .assessedAt(now)
-            .expirableSince(expirableSince)
-            .nextDueAt(nextDueAt)
-            .build());
+  /**
+   * A table on whose {@code main} a delete follows an append, so the append becomes removable,
+   * exposing deleted data, at {@code removableAt}: three days, the default age limit, after its
+   * commit.
+   */
+  private static TableDto deletedDataRemovableAt(Instant removableAt) {
+    Instant appendedAt = removableAt.minus(Duration.ofDays(3));
+    return TABLE
+        .toBuilder()
+        .stats(
+            TableStatsDto.builder()
+                .snapshots(
+                    List.of(
+                        Snapshot.builder()
+                            .snapshotId(1)
+                            .parentId(Optional.empty())
+                            .committedAt(appendedAt)
+                            .operation(Optional.of("append"))
+                            .build(),
+                        Snapshot.builder()
+                            .snapshotId(2)
+                            .parentId(Optional.of(1L))
+                            .committedAt(appendedAt.plus(Duration.ofMinutes(1)))
+                            .operation(Optional.of("delete"))
+                            .build()))
+                .refs(List.of(main(2)))
+                .build())
+        .build();
+  }
+
+  private static SnapshotRef main(long snapshotId) {
+    return SnapshotRef.builder()
+        .name("main")
+        .snapshotId(snapshotId)
+        .branch(true)
+        .maxRefAgeMillis(Optional.empty())
+        .maxSnapshotAgeMillis(Optional.empty())
+        .minSnapshotsToKeep(Optional.empty())
+        .build();
   }
 
   private static TableOperationDto completed(

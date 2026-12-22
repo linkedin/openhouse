@@ -3,21 +3,27 @@ package com.linkedin.openhouse.optimizer.model;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.Instant;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.NonNull;
+import lombok.Value;
 
 /**
  * Self-describing per-table stats record. Carries the table's identity and metadata alongside the
  * snapshot + delta payload so consumers don't need an outer wrapper to know which table the stats
  * belong to.
  *
- * <p>Identity ({@link #tableUuid}, {@link #databaseName}, {@link #tableName}) and metadata ({@link
- * #tableProperties}, {@link #updatedAt}) are populated when read from a current-state row. When
- * this record is built from a per-commit history row, {@link #delta} is populated and {@link
- * #tableProperties} / {@link #updatedAt} are typically {@code null}.
+ * <p>Identity ({@link #tableUuid}, {@link #databaseName}, {@link #tableName}), metadata ({@link
+ * #tableProperties}, {@link #updatedAt}) and the table's {@link #snapshots} and {@link #refs} are
+ * populated when read from a current-state row. When this record is built from a per-commit history
+ * row, {@link #delta} is populated, {@link #tableProperties} / {@link #updatedAt} are typically
+ * {@code null}, and {@link #snapshots} and {@link #refs} are empty.
  */
 @Data
 @Builder(toBuilder = true)
@@ -48,13 +54,20 @@ public class TableStatsDto {
   private Instant updatedAt;
 
   /**
-   * The commit's snapshot expiration assessment, when the publisher sent one. Stored in {@code
-   * snapshot_expiration}, not {@code table_stats}, so it is null when read from a stats row.
+   * Every snapshot the table's metadata retains, as of the newest upsert. Never null; empty for a
+   * row stored without snapshots.
    */
-  private SnapshotExpirationDto snapshotExpiration;
+  @Builder.Default private List<Snapshot> snapshots = Collections.emptyList();
 
   /**
-   * Project to the current-state {@code table_stats} row. Snapshot only; deltas live on history.
+   * Every branch and tag of the table, as of the newest upsert. Never null; empty for a row stored
+   * without refs.
+   */
+  @Builder.Default private List<SnapshotRef> refs = Collections.emptyList();
+
+  /**
+   * Project to the current-state {@code table_stats} row: snapshot metrics, snapshots and refs.
+   * Deltas live on history.
    */
   public com.linkedin.openhouse.optimizer.db.TableStatsRow toRow() {
     return com.linkedin.openhouse.optimizer.db.TableStatsRow.builder()
@@ -63,6 +76,8 @@ public class TableStatsDto {
         .tableName(tableName)
         .snapshot(snapshot == null ? null : snapshot.toDb())
         .tableProperties(tableProperties != null ? tableProperties : Collections.emptyMap())
+        .snapshots(snapshots.stream().map(Snapshot::toDb).collect(Collectors.toList()))
+        .refs(refs.stream().map(SnapshotRef::toDb).collect(Collectors.toList()))
         .updatedAt(updatedAt)
         .build();
   }
@@ -81,6 +96,14 @@ public class TableStatsDto {
         .tableProperties(
             row.getTableProperties() != null ? row.getTableProperties() : Collections.emptyMap())
         .snapshot(SnapshotMetrics.fromDb(row.getSnapshot()))
+        .snapshots(
+            Optional.ofNullable(row.getSnapshots()).orElse(Collections.emptyList()).stream()
+                .map(Snapshot::fromDb)
+                .collect(Collectors.toList()))
+        .refs(
+            Optional.ofNullable(row.getRefs()).orElse(Collections.emptyList()).stream()
+                .map(SnapshotRef::fromDb)
+                .collect(Collectors.toList()))
         .updatedAt(row.getUpdatedAt())
         .build();
   }
@@ -194,6 +217,117 @@ public class TableStatsDto {
           .numFilesDeleted(v.getNumFilesDeleted())
           .addedSizeBytes(v.getAddedSizeBytes())
           .deletedSizeBytes(v.getDeletedSizeBytes())
+          .build();
+    }
+  }
+
+  /**
+   * One snapshot of the table's history. The counts come from the snapshot's Iceberg summary; an
+   * absent count is 0.
+   */
+  @Value
+  @Builder
+  public static class Snapshot {
+
+    long snapshotId;
+
+    /** The snapshot this one was committed on top of; empty for the table's first snapshot. */
+    @NonNull Optional<Long> parentId;
+
+    /** When the snapshot was committed. */
+    @NonNull Instant committedAt;
+
+    /** Iceberg operation, such as {@code append}, {@code delete}, {@code overwrite}. */
+    @NonNull Optional<String> operation;
+
+    long addedDataFiles;
+
+    long deletedDataFiles;
+
+    long addedRecords;
+
+    long deletedRecords;
+
+    long addedDeleteFiles;
+
+    long removedDeleteFiles;
+
+    /** Convert to the DB-layer counterpart. */
+    public com.linkedin.openhouse.optimizer.db.Snapshot toDb() {
+      return com.linkedin.openhouse.optimizer.db.Snapshot.builder()
+          .snapshotId(snapshotId)
+          .parentId(parentId.orElse(null))
+          .committedAtMillis(committedAt.toEpochMilli())
+          .operation(operation.orElse(null))
+          .addedDataFiles(addedDataFiles)
+          .deletedDataFiles(deletedDataFiles)
+          .addedRecords(addedRecords)
+          .deletedRecords(deletedRecords)
+          .addedDeleteFiles(addedDeleteFiles)
+          .removedDeleteFiles(removedDeleteFiles)
+          .build();
+    }
+
+    /** Build the internal-model object from the DB-layer counterpart. */
+    public static Snapshot fromDb(com.linkedin.openhouse.optimizer.db.Snapshot v) {
+      return Snapshot.builder()
+          .snapshotId(v.getSnapshotId())
+          .parentId(Optional.ofNullable(v.getParentId()))
+          .committedAt(Instant.ofEpochMilli(v.getCommittedAtMillis()))
+          .operation(Optional.ofNullable(v.getOperation()))
+          .addedDataFiles(v.getAddedDataFiles())
+          .deletedDataFiles(v.getDeletedDataFiles())
+          .addedRecords(v.getAddedRecords())
+          .deletedRecords(v.getDeletedRecords())
+          .addedDeleteFiles(v.getAddedDeleteFiles())
+          .removedDeleteFiles(v.getRemovedDeleteFiles())
+          .build();
+    }
+  }
+
+  /** One branch or tag, with the history limits set on the ref itself. */
+  @Value
+  @Builder
+  public static class SnapshotRef {
+
+    @NonNull String name;
+
+    /** The snapshot the ref points to. */
+    long snapshotId;
+
+    /** True for a branch, false for a tag. */
+    boolean branch;
+
+    /** Empty when the ref does not set it. */
+    @NonNull Optional<Long> maxRefAgeMillis;
+
+    /** Set on branches only; empty when the branch does not set it. */
+    @NonNull Optional<Long> maxSnapshotAgeMillis;
+
+    /** Set on branches only; empty when the branch does not set it. */
+    @NonNull Optional<Integer> minSnapshotsToKeep;
+
+    /** Convert to the DB-layer counterpart. */
+    public com.linkedin.openhouse.optimizer.db.SnapshotRef toDb() {
+      return com.linkedin.openhouse.optimizer.db.SnapshotRef.builder()
+          .name(name)
+          .snapshotId(snapshotId)
+          .branch(branch)
+          .maxRefAgeMillis(maxRefAgeMillis.orElse(null))
+          .maxSnapshotAgeMillis(maxSnapshotAgeMillis.orElse(null))
+          .minSnapshotsToKeep(minSnapshotsToKeep.orElse(null))
+          .build();
+    }
+
+    /** Build the internal-model object from the DB-layer counterpart. */
+    public static SnapshotRef fromDb(com.linkedin.openhouse.optimizer.db.SnapshotRef v) {
+      return SnapshotRef.builder()
+          .name(v.getName())
+          .snapshotId(v.getSnapshotId())
+          .branch(v.isBranch())
+          .maxRefAgeMillis(Optional.ofNullable(v.getMaxRefAgeMillis()))
+          .maxSnapshotAgeMillis(Optional.ofNullable(v.getMaxSnapshotAgeMillis()))
+          .minSnapshotsToKeep(Optional.ofNullable(v.getMinSnapshotsToKeep()))
           .build();
     }
   }

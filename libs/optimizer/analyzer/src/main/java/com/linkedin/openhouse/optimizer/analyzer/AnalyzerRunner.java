@@ -56,10 +56,7 @@ public class AnalyzerRunner {
   /**
    * Unified, filter-driven entry point. Every dimension of {@link AnalyzeRequest} is an optional
    * filter over "analyze everything enabled": an empty request evaluates all registered analyzers
-   * across all databases, and each field only narrows that. The one exception is an analyzer whose
-   * {@link OperationAnalyzer#analyzedByFullScan()} is false: a database scan skips it even when the
-   * request names its operation type, because it is evaluated per table (on commit and by its own
-   * pass), and the scan logs the skipped types.
+   * across all databases, and each field only narrows that.
    *
    * <p>Dispatch mirrors the two load strategies:
    *
@@ -83,20 +80,14 @@ public class AnalyzerRunner {
       analyzeTable(request.getTable().get(), selected);
       return;
     }
-    Map<Boolean, List<OperationAnalyzer>> byFullScan =
-        selected.stream().collect(Collectors.partitioningBy(OperationAnalyzer::analyzedByFullScan));
-    List<OperationAnalyzer> scanned = byFullScan.get(true);
     List<String> dbs =
         request.getDatabaseName().map(List::of).orElseGet(statsRepo::findDistinctDatabaseNames);
     log.info(
-        "Analyzing {} across {} database(s) with {} analyzer(s); skipping {}, evaluated per table",
+        "Analyzing {} across {} database(s) with {} analyzer(s)",
         request.getDatabaseName().orElse("<all databases>"),
         dbs.size(),
-        scanned.size(),
-        byFullScan.get(false).stream()
-            .map(OperationAnalyzer::getOperationType)
-            .collect(Collectors.toList()));
-    scanned.forEach(
+        selected.size());
+    selected.forEach(
         analyzer ->
             dbs.forEach(
                 db ->

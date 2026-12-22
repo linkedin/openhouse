@@ -4,7 +4,6 @@ import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Map;
-import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -47,7 +46,10 @@ public class TableDto {
   /** Current table-property map (e.g. maintenance opt-in flags). Never null. */
   @Builder.Default private Map<String, String> tableProperties = Collections.emptyMap();
 
-  /** Latest snapshot stats for this table. Delta is null when read from the current-state row. */
+  /**
+   * Latest stats for this table, including its snapshots and refs. Delta is null when read from the
+   * current-state row.
+   */
   private TableStatsDto stats;
 
   /** When the current snapshot was last written. Stamped server-side on every upsert. */
@@ -85,17 +87,6 @@ public class TableDto {
         .build();
   }
 
-  /** This table with {@code assessment} as its stats' snapshot expiration assessment. */
-  public TableDto withSnapshotExpiration(SnapshotExpirationDto assessment) {
-    TableStatsDto statsWithAssessment =
-        Optional.ofNullable(stats)
-            .map(TableStatsDto::toBuilder)
-            .orElseGet(TableStatsDto::builder)
-            .snapshotExpiration(assessment)
-            .build();
-    return toBuilder().stats(statsWithAssessment).build();
-  }
-
   /** Build a {@link TableDto} from a current-state DB row. */
   public static TableDto fromRow(TableStatsRow row) {
     if (row == null) {
@@ -107,8 +98,9 @@ public class TableDto {
         .tableId(row.getTableName())
         .tableProperties(
             row.getTableProperties() != null ? row.getTableProperties() : Collections.emptyMap())
-        // table_stats holds only the snapshot — deltas live on the history table.
-        .stats(TableStatsDto.fromRows(row.getSnapshot(), null))
+        // table_stats holds the snapshot metrics, snapshots and refs; deltas live on the history
+        // table.
+        .stats(TableStatsDto.fromRow(row))
         .updatedAt(row.getUpdatedAt())
         .build();
   }

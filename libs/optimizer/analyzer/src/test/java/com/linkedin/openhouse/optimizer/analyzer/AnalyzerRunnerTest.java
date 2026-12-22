@@ -18,6 +18,7 @@ import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
@@ -50,50 +51,8 @@ class AnalyzerRunnerTest {
     // Lenient: the triggersOnCommit pre-filter can short-circuit analyzeTable before the type is
     // read (see analyzeTable_skipsLoadAndSave_whenNoAnalyzerTriggersOnCommit).
     lenient().when(analyzer.getOperationType()).thenReturn(OFD_TYPE);
-    // A Mockito mock answers false for the interface's default; these tests exercise full scans.
-    lenient().when(analyzer.analyzedByFullScan()).thenReturn(true);
     // Only the full-scan entry point resolves databases; analyzeTable passes the db through.
     lenient().when(statsRepo.findDistinctDatabaseNames()).thenReturn(List.of(DB));
-  }
-
-  @Test
-  void fullScan_skipsAnalyzerThatIsNotAnalyzedByFullScan() {
-    when(analyzer.analyzedByFullScan()).thenReturn(false);
-
-    runner.analyze(AnalyzeRequest.builder().build());
-
-    verify(statsRepo, never()).find(any(), any(), any(), any());
-    verify(analyzer, never()).isEnabled(any());
-  }
-
-  @Test
-  void analyzeTable_evaluatesAnalyzerThatIsNotAnalyzedByFullScan() {
-    TableDto table =
-        TableDto.builder().tableUuid("uuid-1").databaseName(DB).tableId("tbl1").build();
-    // Lenient: the table path does not ask; a regression that asks would skip the analyzer.
-    lenient().when(analyzer.analyzedByFullScan()).thenReturn(false);
-    when(operationsRepo.find(
-            eq(Optional.empty()),
-            eq(Optional.empty()),
-            eq(Optional.of("uuid-1")),
-            eq(Optional.of(DB)),
-            eq(Optional.of("tbl1")),
-            eq(Optional.empty()),
-            eq(Optional.empty()),
-            any()))
-        .thenReturn(Collections.emptyList());
-    when(historyRepo.find(eq("uuid-1"), any())).thenReturn(Collections.emptyList());
-    when(analyzer.triggersOnCommit(table)).thenReturn(true);
-    when(analyzer.isEnabled(table)).thenReturn(true);
-    when(analyzer.shouldSchedule(table, Optional.empty(), Optional.empty(), 0)).thenReturn(true);
-
-    runner.analyze(AnalyzeRequest.builder().table(table).build());
-
-    ArgumentCaptor<TableOperationsRow> captor = ArgumentCaptor.forClass(TableOperationsRow.class);
-    verify(operationsRepo).save(captor.capture());
-    assertThat(captor.getValue().getTableUuid()).isEqualTo("uuid-1");
-    assertThat(captor.getValue().getStatus())
-        .isEqualTo(com.linkedin.openhouse.optimizer.db.OperationStatus.PENDING);
   }
 
   @Test
@@ -676,6 +635,83 @@ class AnalyzerRunnerTest {
     verify(operationsRepo).save(any());
     // A supplied database filter short-circuits the all-databases resolution.
     verify(statsRepo, never()).findDistinctDatabaseNames();
+  }
+
+  @Test
+  void databaseScanForSnapshotExpiration_queuesTableWithRemovableDeletedData()
+      throws InvalidSnapshotExpirationConfigException {
+    SnapshotExpirationAnalyzer snapshotExpiration =
+        new SnapshotExpirationAnalyzer(
+            java.util.Set.of(DB),
+            Duration.ofHours(72),
+            Duration.ofHours(48),
+            Duration.ofHours(12),
+            Duration.ofHours(1),
+            3,
+            Duration.ofHours(6),
+            Duration.ofHours(12));
+    AnalyzerRunner snapshotExpirationRunner =
+        new AnalyzerRunner(List.of(snapshotExpiration), statsRepo, operationsRepo, historyRepo);
+    Instant now = Instant.now();
+    // The append is four days old and a delete follows it, so the append still exposes the
+    // deleted rows and is past the three-day default age limit.
+    TableStatsRow statsEntity =
+        TableStatsRow.builder()
+            .tableUuid("uuid-1")
+            .databaseName(DB)
+            .tableName("tbl1")
+            .snapshots(
+                List.of(
+                    com.linkedin.openhouse.optimizer.db.Snapshot.builder()
+                        .snapshotId(1)
+                        .committedAtMillis(now.minus(Duration.ofDays(4)).toEpochMilli())
+                        .operation("append")
+                        .addedDataFiles(1)
+                        .build(),
+                    com.linkedin.openhouse.optimizer.db.Snapshot.builder()
+                        .snapshotId(2)
+                        .parentId(1L)
+                        .committedAtMillis(now.minus(Duration.ofDays(1)).toEpochMilli())
+                        .operation("delete")
+                        .deletedDataFiles(1)
+                        .build()))
+            .refs(
+                List.of(
+                    com.linkedin.openhouse.optimizer.db.SnapshotRef.builder()
+                        .name("main")
+                        .snapshotId(2)
+                        .branch(true)
+                        .build()))
+            .build();
+    com.linkedin.openhouse.optimizer.db.OperationType snapshotExpirationDb =
+        com.linkedin.openhouse.optimizer.db.OperationType.SNAPSHOT_EXPIRATION;
+    when(statsRepo.find(eq(Optional.of(DB)), eq(Optional.empty()), eq(Optional.empty()), any()))
+        .thenReturn(List.of(statsEntity));
+    when(operationsRepo.find(
+            eq(Optional.of(snapshotExpirationDb)),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            eq(Optional.of(DB)),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            any()))
+        .thenReturn(Collections.emptyList());
+    when(historyRepo.findLatest(eq(snapshotExpirationDb), any()))
+        .thenReturn(Collections.emptyList());
+
+    snapshotExpirationRunner.analyze(
+        AnalyzeRequest.builder()
+            .operationTypes(java.util.Set.of(OperationTypeDto.SNAPSHOT_EXPIRATION))
+            .build());
+
+    ArgumentCaptor<TableOperationsRow> captor = ArgumentCaptor.forClass(TableOperationsRow.class);
+    verify(operationsRepo).save(captor.capture());
+    TableOperationsRow saved = captor.getValue();
+    assertThat(saved.getTableUuid()).isEqualTo("uuid-1");
+    assertThat(saved.getOperationType()).isEqualTo(snapshotExpirationDb);
+    assertThat(saved.getStatus())
+        .isEqualTo(com.linkedin.openhouse.optimizer.db.OperationStatus.PENDING);
   }
 
   private void stubOpsFind(List<TableOperationsRow> rows) {

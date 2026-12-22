@@ -2,11 +2,9 @@ package com.linkedin.openhouse.optimizer.analyzer;
 
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
-import com.linkedin.openhouse.optimizer.model.SnapshotExpirationDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
-import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -22,12 +20,10 @@ import org.springframework.stereotype.Component;
 /**
  * Decides when to run snapshot expiration (SE) on a table.
  *
- * <p>SE has work when the table's latest assessment, read from its snapshot list, shows deleted
- * data still reachable through a removable snapshot, branch or tag: now, or at a recorded due time
- * that has passed. The caller carries that assessment on the table's stats. A table without such
- * data is never scheduled. The table is evaluated after each commit and, through {@link
- * SnapshotExpirationDueRunner}, when a due time passes without a commit; the periodic full scan
- * skips it.
+ * <p>SE has work when the table's snapshots, branches and tags, read from its stats, show deleted
+ * data still reachable through a snapshot the SE job would remove now. A table without such data is
+ * never scheduled. The analyzer assesses the table each time it evaluates it: after each commit,
+ * and in every full scan, which catches work that becomes removable without a commit.
  *
  * <p>SE never runs on a table within {@code min-interval-hours} (12) of its last successful run.
  * Once due, a table has a deadline: everything removable must be removed within {@code
@@ -40,9 +36,9 @@ import org.springframework.stereotype.Component;
  * remove what it should have. The table still waits the minimum interval, and each evaluation logs
  * it for a human to look at.
  *
- * <p>SE runs only on primary tables in databases listed in {@code
- * snapshot-expiration.owned-databases} ({@code *} for all), so a database moves from the legacy
- * scheduler to the optimizer as a unit.
+ * <p>SE runs only on primary tables in databases listed in {@code snapshot-expiration.databases}
+ * ({@code *} for all), the rollout scope. The optimizer runs SE beside the legacy daily job, and
+ * repeating SE is safe.
  */
 @Component
 @Slf4j
@@ -57,14 +53,14 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
 
   private static final String ALL_DATABASES = "*";
 
-  private final Set<String> ownedDatabases;
+  private final Set<String> databases;
   private final Duration warning;
   private final Duration minInterval;
   private final CadencePolicy cadencePolicy;
 
   @Autowired
   public SnapshotExpirationAnalyzer(
-      @Value("${snapshot-expiration.owned-databases:}") String ownedDatabases,
+      @Value("${snapshot-expiration.databases:}") String databases,
       @Value("${snapshot-expiration.deadline-hours:72}") long deadlineHours,
       @Value("${snapshot-expiration.warning-hours:48}") long warningHours,
       @Value("${snapshot-expiration.min-interval-hours:12}") long minIntervalHours,
@@ -74,7 +70,7 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
       @Value("${snapshot-expiration.stale-timeout-hours:12}") long staleTimeoutHours)
       throws InvalidSnapshotExpirationConfigException {
     this(
-        Arrays.stream(ownedDatabases.split(","))
+        Arrays.stream(databases.split(","))
             .map(String::trim)
             .filter(database -> !database.isEmpty())
             .collect(Collectors.toSet()),
@@ -88,7 +84,7 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
   }
 
   SnapshotExpirationAnalyzer(
-      Set<String> ownedDatabases,
+      Set<String> databases,
       Duration deadline,
       Duration warning,
       Duration minInterval,
@@ -98,7 +94,7 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
       Duration staleTimeout)
       throws InvalidSnapshotExpirationConfigException {
     requireDeadlineReachable(deadline, warning, minInterval, failureBackoffMax, staleTimeout);
-    this.ownedDatabases = ownedDatabases;
+    this.databases = databases;
     this.warning = warning;
     this.minInterval = minInterval;
     // SE is safe to repeat, so a lost attempt is retried after a shorter in-flight timeout than
@@ -148,18 +144,8 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
   }
 
   @Override
-  public boolean analyzedByFullScan() {
-    return false;
-  }
-
-  @Override
   public boolean isEnabled(TableDto table) {
-    return owns(table.getDatabaseName());
-  }
-
-  /** Whether SE for tables in {@code databaseName} runs on the optimizer. */
-  public boolean owns(String databaseName) {
-    return ownedDatabases.contains(ALL_DATABASES) || ownedDatabases.contains(databaseName);
+    return databases.contains(ALL_DATABASES) || databases.contains(table.getDatabaseName());
   }
 
   @Override
@@ -179,11 +165,21 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
       Optional<TableOperationsHistoryDto> latestHistory,
       int consecutiveFailures) {
     Instant now = Instant.now();
-    Optional<Instant> dueSince =
+    Optional<SnapshotExpirationAssessment> assessment =
         Optional.ofNullable(table.getStats())
-            .map(TableStatsDto::getSnapshotExpiration)
-            .flatMap(assessment -> dueSince(assessment, now));
-    if (!dueSince.isPresent() || currentOp.filter(this::inFlight).isPresent()) {
+            .map(stats -> SnapshotExpirationAssessment.assess(stats, now));
+    Optional<Instant> dueSince =
+        assessment.flatMap(SnapshotExpirationAssessment::getExpirableSince);
+    if (dueSince.isEmpty()) {
+      log.debug(
+          "Snapshot expiration for {}.{} (uuid={}) not due; next due at {}",
+          table.getDatabaseName(),
+          table.getTableId(),
+          table.getTableUuid(),
+          assessment.flatMap(SnapshotExpirationAssessment::getNextDueAt));
+      return false;
+    }
+    if (currentOp.filter(this::inFlight).isPresent()) {
       return false;
     }
     Optional<TableOperationsHistoryDto> lastSuccess =
@@ -223,15 +219,6 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
       return true;
     }
     return cadencePolicy.shouldSchedule(currentOp, latestHistory, consecutiveFailures);
-  }
-
-  /** When the table's removable work began: removable at assessment, or a due time now passed. */
-  static Optional<Instant> dueSince(SnapshotExpirationDto assessment, Instant now) {
-    return Optional.ofNullable(assessment.getExpirableSince())
-        .or(
-            () ->
-                Optional.ofNullable(assessment.getNextDueAt())
-                    .filter(nextDueAt -> !nextDueAt.isAfter(now)));
   }
 
   /** A queued attempt, or a submitted one with no outcome that has not yet timed out. */
