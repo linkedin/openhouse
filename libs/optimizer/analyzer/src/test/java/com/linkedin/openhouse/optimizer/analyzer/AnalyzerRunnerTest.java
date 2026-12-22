@@ -67,6 +67,36 @@ class AnalyzerRunnerTest {
   }
 
   @Test
+  void analyzeTable_evaluatesAnalyzerThatIsNotAnalyzedByFullScan() {
+    TableDto table =
+        TableDto.builder().tableUuid("uuid-1").databaseName(DB).tableId("tbl1").build();
+    // Lenient: the table path does not ask; a regression that asks would skip the analyzer.
+    lenient().when(analyzer.analyzedByFullScan()).thenReturn(false);
+    when(operationsRepo.find(
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            eq(Optional.of("uuid-1")),
+            eq(Optional.of(DB)),
+            eq(Optional.of("tbl1")),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            any()))
+        .thenReturn(Collections.emptyList());
+    when(historyRepo.find(eq("uuid-1"), any())).thenReturn(Collections.emptyList());
+    when(analyzer.triggersOnCommit(table)).thenReturn(true);
+    when(analyzer.isEnabled(table)).thenReturn(true);
+    when(analyzer.shouldSchedule(table, Optional.empty(), Optional.empty(), 0)).thenReturn(true);
+
+    runner.analyze(AnalyzeRequest.builder().table(table).build());
+
+    ArgumentCaptor<TableOperationsRow> captor = ArgumentCaptor.forClass(TableOperationsRow.class);
+    verify(operationsRepo).save(captor.capture());
+    assertThat(captor.getValue().getTableUuid()).isEqualTo("uuid-1");
+    assertThat(captor.getValue().getStatus())
+        .isEqualTo(com.linkedin.openhouse.optimizer.db.OperationStatus.PENDING);
+  }
+
+  @Test
   void analyzeTable_usesInMemoryStats_insertsPendingOp_withoutReadingTableStats() {
     TableDto table =
         TableDto.builder().tableUuid("uuid-1").databaseName(DB).tableId("tbl1").build();

@@ -173,12 +173,18 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
             .recordedAt(now)
             .build());
 
-    // 3. Keep the table's newest snapshot expiration assessment, before analysis reads it.
-    Optional.ofNullable(stats.getSnapshotExpiration()).ifPresent(this::recordSnapshotExpiration);
+    // 3. Keep the table's newest snapshot expiration assessment. Analysis starts before this
+    //    transaction commits, so it receives the kept assessment in memory with the stats.
+    TableDto table = TableDto.fromRow(saved);
+    TableDto analyzed =
+        Optional.ofNullable(stats.getSnapshotExpiration())
+            .map(this::recordSnapshotExpiration)
+            .map(table::withSnapshotExpiration)
+            .orElse(table);
 
     // 4. Non-blocking trigger of commit-driven analysis as upsertTableStats does not need response
     //    from analyze, reusing the in-memory stats (no re-read).
-    triggerCommitDrivenAnalysis(TableDto.fromRow(saved));
+    triggerCommitDrivenAnalysis(analyzed);
 
     return TableStatsDto.fromRow(saved);
   }
