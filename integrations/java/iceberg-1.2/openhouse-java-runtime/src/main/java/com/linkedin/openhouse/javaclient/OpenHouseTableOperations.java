@@ -347,19 +347,19 @@ public class OpenHouseTableOperations extends BaseMetastoreTableOperations {
   @VisibleForTesting
   Policies buildUpdatedPolicies(TableMetadata metadata) {
     Map<String, String> properties = metadata.properties();
-    Policies policies =
-        properties.containsKey(POLICIES_KEY)
-            ? toPoliciesObject(properties.get(POLICIES_KEY))
-            : null;
-    if (!properties.containsKey(UPDATED_OPENHOUSE_POLICY_KEY)) {
-      return policies;
-    }
-    Policies patchUpdatedPolicy = toPoliciesObject(properties.get(UPDATED_OPENHOUSE_POLICY_KEY));
+    Optional<Policies> existingPolicies = toPoliciesObject(properties.get(POLICIES_KEY));
+    Optional<Policies> patchPolicies =
+        toPoliciesObject(properties.get(UPDATED_OPENHOUSE_POLICY_KEY));
 
-    // Nothing the patch, patchUpdatedPolicy is the new Policy.
-    if (policies == null) {
-      return patchUpdatedPolicy;
+    if (!patchPolicies.isPresent()) {
+      return existingPolicies.orElse(null);
     }
+    if (!existingPolicies.isPresent()) {
+      return patchPolicies.get();
+    }
+
+    Policies policies = existingPolicies.get();
+    Policies patchUpdatedPolicy = patchPolicies.get();
 
     // Update retention config
     if (patchUpdatedPolicy.getRetention() != null) {
@@ -395,27 +395,27 @@ public class OpenHouseTableOperations extends BaseMetastoreTableOperations {
     return policies;
   }
 
-  private Policies toPoliciesObject(String policiesString) throws JsonParseException {
-    if (policiesString.length() != 0) {
-      try {
-        Gson gson = new GsonBuilder().setPrettyPrinting().create();
-        return gson.fromJson(policiesString, Policies.class);
-      } catch (JsonParseException e) {
-        Policies systemOnlyPolicies = toActiveSystemOnlyPoliciesObject(policiesString);
-        if (systemOnlyPolicies != null) {
-          return systemOnlyPolicies;
-        }
-        throw new JsonParseException(
-            "OpenHouse: Cannot convert policies string to policies object");
-      }
+  private Optional<Policies> toPoliciesObject(String policiesString) throws JsonParseException {
+    if (policiesString == null || policiesString.isEmpty()) {
+      return Optional.empty();
     }
-    return null;
+    try {
+      Gson gson = new GsonBuilder().setPrettyPrinting().create();
+      return Optional.ofNullable(gson.fromJson(policiesString, Policies.class));
+    } catch (JsonParseException e) {
+      return Optional.of(
+          toActiveSystemOnlyPoliciesObject(policiesString)
+              .orElseThrow(
+                  () ->
+                      new JsonParseException(
+                          "OpenHouse: Cannot convert policies string to policies object")));
+    }
   }
 
   /**
    * Gson cannot bind the generated nullable lock reason; SYSTEM_ONLY writes still need policies.
    */
-  private static Policies toActiveSystemOnlyPoliciesObject(String policiesString) {
+  private static Optional<Policies> toActiveSystemOnlyPoliciesObject(String policiesString) {
     ObjectMapper mapper = ApiClient.createDefaultObjectMapper(ApiClient.createDefaultDateFormat());
     try {
       JsonNode lockState = mapper.readTree(policiesString).path("lockState");
@@ -424,13 +424,13 @@ public class OpenHouseTableOperations extends BaseMetastoreTableOperations {
               .getValue()
               .equals(lockState.path("reason").textValue())) {
         log.debug("OpenHouse: Parsing policies with an active SYSTEM_ONLY lock");
-        return mapper.readValue(policiesString, Policies.class);
+        return Optional.ofNullable(mapper.readValue(policiesString, Policies.class));
       }
     } catch (IOException e) {
       // The caller still throws the existing parse failure.
       log.warn("OpenHouse: Cannot parse policies string", e);
     }
-    return null;
+    return Optional.empty();
   }
 
   protected boolean areSnapshotsUpdated(TableMetadata base, TableMetadata newMetadata) {
