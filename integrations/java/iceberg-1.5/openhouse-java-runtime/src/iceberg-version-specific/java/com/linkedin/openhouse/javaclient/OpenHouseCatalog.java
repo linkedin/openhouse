@@ -631,7 +631,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
   @Override
   public boolean dropNamespace(Namespace namespace) {
-    String name = namespacePathSegment(namespace);
+    String name = requirePathSegment(namespace);
     try {
       requireSuccess(
           namespaceApi.dropNamespaceV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name).block());
@@ -657,7 +657,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   private boolean updateNamespaceProperties(
       Namespace namespace, Map<String, String> updates, Set<String> removals) {
-    String name = namespacePathSegment(namespace);
+    String name = requirePathSegment(namespace);
     try {
       UpdateNamespacePropertiesResponse response =
           requireBody(
@@ -680,7 +680,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     }
   }
 
-  private static String namespacePathSegment(Namespace namespace) {
+  private static String requirePathSegment(Namespace namespace) {
     return pathSegment(namespace).orElseThrow(() -> invalid(namespace));
   }
 

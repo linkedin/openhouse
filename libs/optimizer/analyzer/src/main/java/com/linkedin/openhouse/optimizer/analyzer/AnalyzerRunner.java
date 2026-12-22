@@ -68,8 +68,8 @@ public class AnalyzerRunner {
    *   <li>{@code table} present (commit-driven) &rarr; evaluate just that in-memory table via
    *       {@link #analyzeTable(TableDto, List)}; the DB table scan is skipped.
    *   <li>{@code table} absent (full/filtered scan) &rarr; iterate the selected database(s) one at
-   *       a time, delegating each to {@link #analyzeDatabase} so the per-query working set stays
-   *       bounded by tables-per-db.
+   *       a time, delegating each to {@link #analyze(List, String, Optional, Optional)} so the
+   *       per-query working set stays bounded by tables-per-db.
    * </ul>
    */
   public void analyze(AnalyzeRequest request) {
@@ -95,8 +95,7 @@ public class AnalyzerRunner {
         request.getDatabaseName().orElse("<all databases>"),
         dbs.size(),
         selected.size());
-    dbs.forEach(
-        db -> analyzeDatabase(selected, db, request.getTableName(), request.getTableUuid()));
+    dbs.forEach(db -> analyze(selected, db, request.getTableName(), request.getTableUuid()));
     log.info("Analysis complete for {}", request);
   }
 
@@ -151,7 +150,7 @@ public class AnalyzerRunner {
    * cannot miss a brand-new table whose {@code table_stats} row is not yet visible to a
    * fetch-by-uuid. Shares the per-table decision with the full-scan path via {@link
    * #analyze(OperationAnalyzer, TableDto, Optional, Optional)}; only the load phase differs
-   * (in-memory here, DB query in {@link #analyzeDatabase}).
+   * (in-memory here, DB query in {@link #analyze(List, String, Optional, Optional)}).
    */
   private void analyzeTable(TableDto table, List<OperationAnalyzer> candidates) {
     log.info(
@@ -216,7 +215,7 @@ public class AnalyzerRunner {
   }
 
   @Transactional
-  void analyzeDatabase(
+  void analyze(
       List<OperationAnalyzer> selected,
       String databaseName,
       Optional<String> tableName,
@@ -299,11 +298,11 @@ public class AnalyzerRunner {
 
   /**
    * Process phase (shared by the commit-driven {@link #analyzeTable} and the full-scan {@link
-   * #analyzeDatabase}): evaluate one {@code (analyzer, table)} against the table's already-loaded
-   * current operation and latest history, and persist a PENDING operation when it is due. Keeping
-   * this phase separate from the load phase lets the commit path reuse the in-memory stats while
-   * sharing the identical opt-in / active-op / cadence decision. Returns whether a PENDING op was
-   * created.
+   * #analyze(List, String, Optional, Optional)}): evaluate one {@code (analyzer, table)} against
+   * the table's already-loaded current operation and latest history, and persist a PENDING
+   * operation when it is due. Keeping this phase separate from the load phase lets the commit path
+   * reuse the in-memory stats while sharing the identical opt-in / active-op / cadence decision.
+   * Returns whether a PENDING op was created.
    *
    * <p>Named for what it does — analyze and record a PENDING recommendation; it does <i>not</i>
    * schedule a job (the scheduler claims PENDING rows and submits jobs).
