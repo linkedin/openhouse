@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
 import java.time.Instant;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,21 +39,21 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 public class AnalyzerApplication implements CommandLineRunner, ExitCodeGenerator {
 
   /** The work one invocation performs. */
-  public enum AnalyzerPass {
+  public enum Pass {
     FULL,
     SNAPSHOT_EXPIRATION_DUE
   }
 
   private final AnalyzerRunner runner;
   private final ObjectProvider<SnapshotExpirationDueRunner> snapshotExpirationDueRunner;
-  private final AnalyzerPass pass;
+  private final Pass pass;
   private int exitCode = 0;
 
   @Autowired
   public AnalyzerApplication(
       AnalyzerRunner runner,
       ObjectProvider<SnapshotExpirationDueRunner> snapshotExpirationDueRunner,
-      @Value("${analyzer.pass:FULL}") AnalyzerPass pass) {
+      @Value("${analyzer.pass:FULL}") Pass pass) {
     this.runner = runner;
     this.snapshotExpirationDueRunner = snapshotExpirationDueRunner;
     this.pass = pass;
@@ -63,23 +64,28 @@ public class AnalyzerApplication implements CommandLineRunner, ExitCodeGenerator
   }
 
   /**
-   * Runs a full scan across all registered analyzers and databases once per process invocation. An
-   * empty {@link AnalyzeRequest} is the "analyze everything enabled" filter; the runner selects the
-   * analyzers and iterates databases internally. A failure is logged and sets a non-zero exit code
-   * that surfaces after the context is shut down cleanly via {@link #getExitCode()}.
+   * Runs the configured pass once per process invocation. {@code FULL} issues an empty {@link
+   * AnalyzeRequest}, the "analyze everything enabled" filter; the runner selects the analyzers and
+   * iterates databases internally. {@code SNAPSHOT_EXPIRATION_DUE} needs snapshot expiration
+   * enabled; without it the pass logs the configuration error and exits non-zero. A failure is
+   * logged and sets a non-zero exit code that surfaces after the context is shut down cleanly via
+   * {@link #getExitCode()}.
    */
   @Override
   public void run(String... args) {
     log.info("Analyzer starting; pass {}", pass);
     try {
-      if (pass == AnalyzerPass.SNAPSHOT_EXPIRATION_DUE) {
-        SnapshotExpirationDueRunner dueRunner = snapshotExpirationDueRunner.getIfAvailable();
-        if (dueRunner == null) {
-          throw new IllegalStateException(
+      if (pass == Pass.SNAPSHOT_EXPIRATION_DUE) {
+        Optional<SnapshotExpirationDueRunner> dueRunner =
+            Optional.ofNullable(snapshotExpirationDueRunner.getIfAvailable());
+        if (dueRunner.isEmpty()) {
+          log.error(
               "analyzer.pass=SNAPSHOT_EXPIRATION_DUE requires"
                   + " analyzer.snapshot-expiration.enabled=true");
+          exitCode = 1;
+          return;
         }
-        dueRunner.run(Instant.now());
+        dueRunner.get().run(Instant.now());
       } else {
         runner.analyze(AnalyzeRequest.builder().build());
       }

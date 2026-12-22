@@ -48,10 +48,10 @@ public interface OperationAnalyzer {
   }
 
   /**
-   * Whether the periodic full scan evaluates this operation. Default {@code true}. An operation
-   * that knows from its own records which tables need evaluation, such as snapshot expiration with
-   * its due times, returns {@code false} and runs its own pass instead of an evaluation per known
-   * table.
+   * Whether a database scan, the periodic full scan or one filtered by database, table or operation
+   * type, evaluates this operation. Default {@code true}. An operation that knows from its own
+   * records which tables need evaluation, such as snapshot expiration with its due times, returns
+   * {@code false} and runs its own pass instead of an evaluation per known table.
    */
   default boolean analyzedByFullScan() {
     return true;
