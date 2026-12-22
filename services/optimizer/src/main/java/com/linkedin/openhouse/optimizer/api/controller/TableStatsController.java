@@ -33,14 +33,15 @@ public class TableStatsController {
 
   /**
    * Create or overwrite the stats row for {@code tableUuid}. Called by the Tables Service on every
-   * Iceberg commit. Idempotent.
+   * Iceberg commit. Idempotent. Returns 204 with no body, so the snapshot history the request
+   * carries is sent once; {@code GET} reads the stored row.
    */
-  @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "Stats PUT: OK")})
+  @ApiResponses(value = {@ApiResponse(responseCode = "204", description = "Stats PUT: OK")})
   @PutMapping("/{tableUuid}")
-  public ResponseEntity<TableStats> upsertTableStats(
+  public ResponseEntity<Void> upsertTableStats(
       @PathVariable String tableUuid, @RequestBody UpsertTableStatsRequest request) {
-    return ResponseEntity.ok(
-        TableStats.fromModel(service.upsertTableStats(request.toModel(tableUuid))));
+    service.upsertTableStats(request.toModel(tableUuid));
+    return ResponseEntity.noContent().build();
   }
 
   /** Fetch the stats row for {@code tableUuid}. Returns 404 if no stats have been written yet. */
