@@ -112,9 +112,9 @@ public class CommitStatsPublishOperationTest {
   }
 
   @Test
-  void testPublishAllTablesPublishesWithoutTheTableProperty() throws Exception {
-    List<CommitStats> publishedForAllTables = new ArrayList<>();
-    new CommitStatsPublishOperation(publishedForAllTables::add, true)
+  void testListedDatabasePublishesWithoutTheTableProperty() throws Exception {
+    List<CommitStats> publishedForListedDatabase = new ArrayList<>();
+    new CommitStatsPublishOperation(publishedForListedDatabase::add, Collections.singleton("db"))
         .execute(
             new PostCommitContext(
                 TABLE,
@@ -122,7 +122,36 @@ public class CommitStatsPublishOperationTest {
                 CommitType.METADATA_UPDATE,
                 "uuid-123"));
 
-    Assertions.assertEquals(1, publishedForAllTables.size());
+    Assertions.assertEquals(1, publishedForListedDatabase.size());
+  }
+
+  @Test
+  void testUnlistedDatabaseNeedsTheTableProperty() throws Exception {
+    List<CommitStats> publishedForOtherDatabase = new ArrayList<>();
+    new CommitStatsPublishOperation(
+            publishedForOtherDatabase::add, Collections.singleton("other_db"))
+        .execute(
+            new PostCommitContext(
+                TABLE,
+                metadataWith(propsWith("uuid-123", null)),
+                CommitType.METADATA_UPDATE,
+                "uuid-123"));
+
+    Assertions.assertTrue(publishedForOtherDatabase.isEmpty());
+  }
+
+  @Test
+  void testAllDatabasesEntryPublishesWithoutTheTableProperty() throws Exception {
+    List<CommitStats> publishedForAllDatabases = new ArrayList<>();
+    new CommitStatsPublishOperation(publishedForAllDatabases::add, Collections.singleton("*"))
+        .execute(
+            new PostCommitContext(
+                TABLE,
+                metadataWith(propsWith("uuid-123", null)),
+                CommitType.METADATA_UPDATE,
+                "uuid-123"));
+
+    Assertions.assertEquals(1, publishedForAllDatabases.size());
   }
 
   @Test
@@ -147,6 +176,29 @@ public class CommitStatsPublishOperationTest {
         stats.getSnapshotExpiration().getExpirableSince());
     Assertions.assertEquals(committedAt, stats.getSnapshotExpiration().getMetadataUpdatedAt());
     Assertions.assertTrue(stats.getSnapshotExpiration().isRetainedDeletes());
+  }
+
+  @Test
+  void testMetadataOnlyCommitIsAssessedAsOfItsMetadataTime() throws Exception {
+    Instant committedAt = Instant.parse("2026-12-21T12:00:00Z");
+    Instant appendedAt = committedAt.minus(Duration.ofDays(4));
+    TableMetadata md = metadataWith(propsWith("uuid-123", "true"));
+    when(md.lastUpdatedMillis()).thenReturn(committedAt.toEpochMilli());
+    List<Snapshot> snapshots =
+        Arrays.asList(
+            snapshot(1L, null, appendedAt, DataOperations.APPEND),
+            snapshot(2L, 1L, committedAt.minus(Duration.ofHours(84)), DataOperations.DELETE));
+    when(md.snapshots()).thenReturn(snapshots);
+    when(md.refs())
+        .thenReturn(Collections.singletonMap("main", SnapshotRef.branchBuilder(2L).build()));
+
+    op.execute(new PostCommitContext(TABLE, md, CommitType.METADATA_UPDATE, "uuid-123"));
+
+    CommitStats stats = published.get(0);
+    Assertions.assertEquals(
+        Optional.of(appendedAt.plus(Duration.ofDays(3))),
+        stats.getSnapshotExpiration().getExpirableSince());
+    Assertions.assertEquals(committedAt, stats.getSnapshotExpiration().getAssessedAt());
   }
 
   private static Snapshot snapshot(long id, Long parentId, Instant createdAt, String operation) {

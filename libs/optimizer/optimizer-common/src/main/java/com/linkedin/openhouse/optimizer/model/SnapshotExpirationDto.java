@@ -25,13 +25,19 @@ public class SnapshotExpirationDto {
 
   private Instant assessedAt;
 
-  /** Earliest moment among items removable at assessment; null when nothing was removable. */
+  /**
+   * Earliest moment a snapshot that still reaches deleted data became removable; null when none was
+   * removable at assessment.
+   */
   private Instant expirableSince;
 
-  /** When the next item becomes removable if the table does not change; null when none will. */
+  /**
+   * When the next snapshot that still reaches deleted data becomes removable if the table does not
+   * change; null when none will.
+   */
   private Instant nextDueAt;
 
-  /** Whether a retained snapshot removed data that an older retained snapshot still references. */
+  /** Whether a retained snapshot can still see data that a later commit removed. */
   private boolean retainedDeletes;
 
   /**
