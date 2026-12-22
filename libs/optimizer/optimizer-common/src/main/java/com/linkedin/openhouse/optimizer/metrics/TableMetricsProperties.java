@@ -3,19 +3,20 @@ package com.linkedin.openhouse.optimizer.metrics;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Spring Boot configuration properties for optimizer table-maintenance observations ({@code
+ * Spring Boot configuration properties for optimizer table-maintenance metrics ({@code
  * optimizer.metrics.*}). Holds only deployment-tunable knobs; metric definitions live in code as
  * {@link TableMetricSpec} beans.
  */
 @Data
-@ConfigurationProperties(prefix = "optimizer.observations")
+@ConfigurationProperties(prefix = "optimizer.metrics")
 public class TableMetricsProperties {
 
-  /** Settings for the periodic Micrometer/MDM observation exporter. */
+  /** Settings for the periodic Micrometer/MDM metrics exporter. */
   private Exporter exporter = new Exporter();
 
   /**
@@ -26,29 +27,25 @@ public class TableMetricsProperties {
   private Map<String, Map<String, ThresholdOverride>> thresholds = new HashMap<>();
 
   /** Resolve the effective threshold for {@code spec}, applying any configured override. */
-  public Double resolveThreshold(TableMetricSpec spec) {
-    ThresholdOverride override = overrideFor(spec);
-    if (override != null && override.getThreshold() != null) {
-      return override.getThreshold();
-    }
-    return spec.getDefaultThreshold();
+  public Optional<Double> resolveThreshold(TableMetricSpec spec) {
+    return overrideFor(spec)
+        .map(ThresholdOverride::getThreshold)
+        .or(() -> Optional.ofNullable(spec.getDefaultThreshold()));
   }
 
   /** Resolve the effective freshness window in ms for {@code spec}, applying any override. */
   public long resolveFreshnessWindowMs(TableMetricSpec spec) {
-    ThresholdOverride override = overrideFor(spec);
-    if (override != null && override.getFreshnessWindowMs() != null) {
-      return override.getFreshnessWindowMs();
-    }
-    return spec.getDefaultFreshnessWindowMs();
+    return overrideFor(spec)
+        .map(ThresholdOverride::getFreshnessWindowMs)
+        .orElse(spec.getDefaultFreshnessWindowMs());
   }
 
-  private ThresholdOverride overrideFor(TableMetricSpec spec) {
+  private Optional<ThresholdOverride> overrideFor(TableMetricSpec spec) {
     if (thresholds == null || spec == null) {
-      return null;
+      return Optional.empty();
     }
-    Map<String, ThresholdOverride> byMetric = thresholds.get(spec.getSource());
-    return byMetric != null ? byMetric.get(spec.getMetric()) : null;
+    return Optional.ofNullable(thresholds.get(spec.getSource()))
+        .map(byMetric -> byMetric.get(spec.getMetric()));
   }
 
   @Data

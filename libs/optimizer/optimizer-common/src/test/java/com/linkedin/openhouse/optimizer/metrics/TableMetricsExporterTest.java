@@ -349,6 +349,163 @@ class TableMetricsExporterTest {
                 .gauge()
                 .value())
         .isEqualTo(0.0);
+    // Unmeasured series report NaN rather than 0.0 so a failed first export cannot look like 0
+    // bytes.
+    assertThat(
+            gauge(
+                registry,
+                TableMetricsExporter.METRIC_VALUE_SUM,
+                "holdem",
+                OperationType.ORPHAN_FILES_DELETION,
+                TableMetrics.DUE_BYTES))
+        .isNaN();
+  }
+
+  @Test
+  void exportOnce_classifiesLteObservations() {
+    TableMetricsProperties properties = new TableMetricsProperties();
+    List<TableMetricSpec> specs =
+        List.of(
+            TableMetricSpec.lte(
+                "CLIENT_QUERY", "latency_ms", 100.0, Duration.ofHours(24).toMillis()));
+
+    SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    TableMetricsExporter exporter =
+        new TableMetricsExporter(
+            repository, properties, specs, registry, "holdem", Clock.fixed(NOW, ZoneOffset.UTC));
+
+    Instant fresh = NOW.minus(Duration.ofHours(1));
+    Instant stale = NOW.minus(Duration.ofHours(30));
+    repository.saveAll(
+        List.of(
+            obs(
+                "CLIENT_QUERY",
+                "latency_ms",
+                100.0,
+                TableMetrics.UNIT_MS,
+                fresh), // == cutoff: good
+            obs("CLIENT_QUERY", "latency_ms", 101.0, TableMetrics.UNIT_MS, fresh), // > cutoff: bad
+            obs("CLIENT_QUERY", "latency_ms", null, TableMetrics.UNIT_MS, fresh), // null: bad
+            obs("CLIENT_QUERY", "latency_ms", 50.0, TableMetrics.UNIT_MS, stale))); // stale only
+
+    exporter.exportOnce();
+
+    assertThat(
+            gauge(
+                registry,
+                TableMetricsExporter.METRIC_GOOD_TABLES,
+                "holdem",
+                "CLIENT_QUERY",
+                "latency_ms"))
+        .isEqualTo(1.0);
+    assertThat(
+            gauge(
+                registry,
+                TableMetricsExporter.METRIC_BAD_TABLES,
+                "holdem",
+                "CLIENT_QUERY",
+                "latency_ms"))
+        .isEqualTo(2.0);
+    assertThat(
+            gauge(
+                registry,
+                TableMetricsExporter.METRIC_STALE_TABLES,
+                "holdem",
+                "CLIENT_QUERY",
+                "latency_ms"))
+        .isEqualTo(1.0);
+  }
+
+  @Test
+  void exportOnce_partialFailureAfterSuccessUpdatesHealthySeriesAndKeepsPriorHeartbeat() {
+    TableMetricsRepository repo = mock(TableMetricsRepository.class);
+    TableMetricsRepository.MetricSummary healthyTick1 =
+        mock(TableMetricsRepository.MetricSummary.class);
+    when(healthyTick1.getFreshSum()).thenReturn(100.0);
+    when(healthyTick1.getStaleCount()).thenReturn(0L);
+    TableMetricsRepository.MetricSummary healthyTick2 =
+        mock(TableMetricsRepository.MetricSummary.class);
+    when(healthyTick2.getFreshSum()).thenReturn(250.0);
+    when(healthyTick2.getStaleCount()).thenReturn(0L);
+
+    TableMetricsRepository.AgeBucketSummary ageOk =
+        mock(TableMetricsRepository.AgeBucketSummary.class);
+    when(ageOk.getTotalCount()).thenReturn(5L);
+
+    when(repo.summarizeAgeBuckets(
+            any(),
+            anyString(),
+            any(),
+            anyDouble(),
+            anyDouble(),
+            anyDouble(),
+            anyDouble(),
+            anyDouble(),
+            anyDouble(),
+            anyDouble(),
+            anyDouble(),
+            anyDouble()))
+        .thenReturn(ageOk)
+        .thenThrow(new RuntimeException("transient db error"));
+    when(repo.summarizeAggregate(any(), anyString(), any()))
+        .thenReturn(healthyTick1)
+        .thenReturn(healthyTick2);
+
+    List<TableMetricSpec> specs =
+        List.of(
+            TableMetricSpec.ageBuckets(
+                OperationType.ORPHAN_FILES_DELETION,
+                TableMetrics.DUE_AT,
+                Duration.ofHours(72).toMillis()),
+            TableMetricSpec.aggregateOnly(
+                OperationType.ORPHAN_FILES_DELETION,
+                TableMetrics.DUE_BYTES,
+                Duration.ofHours(72).toMillis()));
+
+    Instant tick1 = NOW;
+    Instant tick2 = NOW.plus(Duration.ofMinutes(5));
+    Clock clock = mock(Clock.class);
+    when(clock.instant()).thenReturn(tick1, tick2);
+
+    SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    TableMetricsExporter exporter =
+        new TableMetricsExporter(
+            repo, new TableMetricsProperties(), specs, registry, "holdem", clock);
+
+    exporter.exportOnce();
+    assertThat(
+            registry
+                .get(TableMetricsExporter.METRIC_LAST_RUN_EPOCH)
+                .tag("cluster", "holdem")
+                .gauge()
+                .value())
+        .isEqualTo((double) tick1.getEpochSecond());
+
+    // Second tick fails age-buckets but succeeds for due_bytes: healthy gauge updates, failure
+    // counter increments by 1, and heartbeat retains tick1's timestamp.
+    exporter.exportOnce();
+    assertThat(
+            gauge(
+                registry,
+                TableMetricsExporter.METRIC_VALUE_SUM,
+                "holdem",
+                OperationType.ORPHAN_FILES_DELETION,
+                TableMetrics.DUE_BYTES))
+        .isEqualTo(250.0);
+    assertThat(
+            registry
+                .get(TableMetricsExporter.METRIC_EXPORT_FAILURES)
+                .tag("cluster", "holdem")
+                .counter()
+                .count())
+        .isEqualTo(1.0);
+    assertThat(
+            registry
+                .get(TableMetricsExporter.METRIC_LAST_RUN_EPOCH)
+                .tag("cluster", "holdem")
+                .gauge()
+                .value())
+        .isEqualTo((double) tick1.getEpochSecond());
   }
 
   private static double gauge(
