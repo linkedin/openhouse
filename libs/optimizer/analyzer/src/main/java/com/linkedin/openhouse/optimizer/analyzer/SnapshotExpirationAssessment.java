@@ -79,24 +79,34 @@ class SnapshotExpirationAssessment {
             .collect(Collectors.toList());
     Set<Long> exposing = exposingSnapshots(stats.getSnapshots(), snapshotsById);
 
-    boolean versionPhaseRuns =
-        policy.getMaxVersions() > 0
-            && stats.getSnapshots().stream()
-                    .filter(
-                        snapshot ->
-                            agePhaseRemovesAt(snapshot, lines, snapshotsById, policy).isAfter(now))
-                    .count()
-                > policy.getMaxVersions();
+    Optional<Integer> versionPhaseLimit =
+        policy
+            .getMaxVersions()
+            .filter(
+                maxVersions ->
+                    stats.getSnapshots().stream()
+                            .filter(
+                                snapshot ->
+                                    agePhaseRemovesAt(snapshot, lines, snapshotsById, policy)
+                                        .isAfter(now))
+                            .count()
+                        > maxVersions);
     List<Instant> removableMoments =
         exposing.stream()
             .map(snapshotsById::get)
             .map(
-                snapshot ->
-                    versionPhaseRuns
-                        ? earlier(
-                            agePhaseRemovesAt(snapshot, lines, snapshotsById, policy),
-                            versionPhaseRemovesAt(snapshot, lines, snapshotsById, policy))
-                        : agePhaseRemovesAt(snapshot, lines, snapshotsById, policy))
+                snapshot -> {
+                  Instant agePhaseMoment =
+                      agePhaseRemovesAt(snapshot, lines, snapshotsById, policy);
+                  return versionPhaseLimit
+                      .map(
+                          maxVersions ->
+                              earlier(
+                                  agePhaseMoment,
+                                  versionPhaseRemovesAt(
+                                      snapshot, lines, snapshotsById, policy, maxVersions)))
+                      .orElse(agePhaseMoment);
+                })
             .filter(moment -> !NEVER.equals(moment))
             .collect(Collectors.toList());
 
@@ -211,15 +221,15 @@ class SnapshotExpirationAssessment {
       Snapshot snapshot,
       List<Line> lines,
       Map<Long, Snapshot> snapshotsById,
-      SnapshotExpirationPolicy policy) {
+      SnapshotExpirationPolicy policy,
+      int maxVersions) {
     return lines.stream()
         .filter(line -> line.contains(snapshot))
         .map(
             line -> {
               SnapshotRef ref = line.getRef();
               Instant droppedAt = droppedAt(ref, snapshotsById, policy);
-              int minimum =
-                  Math.max(1, ref.getMinSnapshotsToKeep().orElse(policy.getMaxVersions()));
+              int minimum = Math.max(1, ref.getMinSnapshotsToKeep().orElse(maxVersions));
               int position = line.position(snapshot);
               if (position < minimum) {
                 return droppedAt;

@@ -473,7 +473,7 @@ class SnapshotExpirationAssessmentTest {
         SnapshotExpirationPolicy.fromTableProperties(Map.of("policies", "{not json"));
 
     assertEquals(Duration.ofDays(3), policy.getMaxSnapshotAge());
-    assertEquals(0, policy.getMaxVersions());
+    assertEquals(Optional.empty(), policy.getMaxVersions());
     assertEquals(Optional.empty(), policy.getMaxRefAge());
     assertEquals(1, policy.getMinSnapshotsToKeep());
   }

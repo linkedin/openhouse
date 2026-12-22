@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -127,6 +128,20 @@ public class CommitStatsPublishOperationTest {
   }
 
   @Test
+  void testListedDatabaseMatchesTheNamespaceWithoutCase() throws Exception {
+    List<CommitStats> publishedForListedDatabase = new ArrayList<>();
+    new CommitStatsPublishOperation(publishedForListedDatabase::add, Collections.singleton("Db"))
+        .execute(
+            new PostCommitContext(
+                TableIdentifier.of("dB", "tbl"),
+                metadataWith(propsWith("uuid-123", null)),
+                CommitType.METADATA_UPDATE,
+                "uuid-123"));
+
+    Assertions.assertEquals(1, publishedForListedDatabase.size());
+  }
+
+  @Test
   void testUnlistedDatabaseNeedsTheTableProperty() throws Exception {
     List<CommitStats> publishedForOtherDatabase = new ArrayList<>();
     new CommitStatsPublishOperation(
@@ -186,16 +201,16 @@ public class CommitStatsPublishOperationTest {
                 "deleted-records", "100",
                 "removed-delete-files", "1"));
     when(md.snapshots()).thenReturn(List.of(append, positionDelete, compaction));
-    when(md.refs())
-        .thenReturn(
-            Map.of(
-                "main",
-                SnapshotRef.branchBuilder(3L)
-                    .maxSnapshotAgeMs(Duration.ofDays(3).toMillis())
-                    .minSnapshotsToKeep(2)
-                    .build(),
-                "audit",
-                SnapshotRef.tagBuilder(1L).maxRefAgeMs(Duration.ofDays(7).toMillis()).build()));
+    Map<String, SnapshotRef> refs = new LinkedHashMap<>();
+    refs.put(
+        "main",
+        SnapshotRef.branchBuilder(3L)
+            .maxSnapshotAgeMs(Duration.ofDays(3).toMillis())
+            .minSnapshotsToKeep(2)
+            .build());
+    refs.put(
+        "audit", SnapshotRef.tagBuilder(1L).maxRefAgeMs(Duration.ofDays(7).toMillis()).build());
+    when(md.refs()).thenReturn(refs);
 
     op.execute(new PostCommitContext(TABLE, md, CommitType.DATA_UPDATE, "uuid-123"));
 

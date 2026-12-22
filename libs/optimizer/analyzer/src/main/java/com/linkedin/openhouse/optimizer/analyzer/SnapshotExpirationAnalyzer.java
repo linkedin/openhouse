@@ -20,21 +20,20 @@ import org.springframework.stereotype.Component;
 /**
  * Decides when to run snapshot expiration (SE) on a table.
  *
- * <p>SE has work when the table's snapshots, branches and tags, read from its stats, show deleted
- * data still reachable through a snapshot the SE job would remove now. A table without such data is
- * never scheduled. The analyzer assesses the table each time it evaluates it: after each commit,
- * and in every full scan, which catches work that becomes removable without a commit.
+ * <p>The analyzer schedules SE for a table whose snapshots, branches and tags, read from its stats,
+ * show deleted data still reachable through a snapshot the SE job would remove now. It assesses the
+ * table each time it evaluates it: after each commit, and in every full scan, which catches work
+ * that becomes removable without a commit.
  *
- * <p>SE never runs on a table within {@code min-interval-hours} (12) of its last successful run.
- * Once due, a table has a deadline: everything removable must be removed within {@code
+ * <p>SE waits at least {@code min-interval-hours} (12) after a table's last successful run. Once
+ * due, a table has a deadline: everything removable must be removed within {@code
  * snapshot-expiration.deadline-hours} (at most 72) of becoming removable. After failures SE backs
  * off, but once the work has been due for {@code warning-hours} the backoff gives way: the table is
- * scheduled as soon as no attempt is in flight and the minimum interval allows, and each evaluation
- * logs it as at risk for a human to look at.
+ * scheduled as soon as no attempt is in flight and the minimum interval allows. From then on, every
+ * evaluation logs the table as at risk for a human to look at, whether or not it schedules SE.
  *
- * <p>A successful run that leaves work which was already due when the run was submitted did not
- * remove what it should have. The table still waits the minimum interval, and each evaluation logs
- * it for a human to look at.
+ * <p>When a successful run leaves work that was already due when it was submitted, the table still
+ * waits the minimum interval, and each evaluation logs it for a human to look at.
  *
  * <p>SE runs only on primary tables in databases listed in {@code snapshot-expiration.databases}
  * ({@code *} for all), the rollout scope. The optimizer runs SE beside the legacy daily job, and
@@ -168,9 +167,9 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
     Optional<SnapshotExpirationAssessment> assessment =
         Optional.ofNullable(table.getStats())
             .map(stats -> SnapshotExpirationAssessment.assess(stats, now));
-    Optional<Instant> dueSince =
+    Optional<Instant> expirableSince =
         assessment.flatMap(SnapshotExpirationAssessment::getExpirableSince);
-    if (dueSince.isEmpty()) {
+    if (expirableSince.isEmpty()) {
       log.debug(
           "Snapshot expiration for {}.{} (uuid={}) not due; next due at {}",
           table.getDatabaseName(),
@@ -178,6 +177,16 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
           table.getTableUuid(),
           assessment.flatMap(SnapshotExpirationAssessment::getNextDueAt));
       return false;
+    }
+    Instant dueSince = expirableSince.get();
+    boolean atRisk = !now.isBefore(dueSince.plus(warning));
+    if (atRisk) {
+      log.warn(
+          "Snapshot expiration for {}.{} (uuid={}) has been due since {}; at risk, needs a human",
+          table.getDatabaseName(),
+          table.getTableId(),
+          table.getTableUuid(),
+          dueSince);
     }
     if (currentOp.filter(this::inFlight).isPresent()) {
       return false;
@@ -191,7 +200,7 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
             .filter(
                 op -> lastSuccess.filter(history -> history.getId().equals(op.getId())).isPresent())
             .map(TableOperationDto::getScheduledAt)
-            .filter(submittedAt -> dueSince.get().isBefore(submittedAt))
+            .filter(dueSince::isBefore)
             .isPresent();
     if (leftDueWork) {
       log.warn(
@@ -200,7 +209,7 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
           table.getDatabaseName(),
           table.getTableId(),
           table.getTableUuid(),
-          dueSince.get());
+          dueSince);
     }
     boolean succeededWithinMinInterval =
         lastSuccess
@@ -209,13 +218,7 @@ public class SnapshotExpirationAnalyzer implements OperationAnalyzer {
     if (succeededWithinMinInterval) {
       return false;
     }
-    if (!now.isBefore(dueSince.get().plus(warning))) {
-      log.warn(
-          "Snapshot expiration for {}.{} (uuid={}) has been due since {}; at risk, needs a human",
-          table.getDatabaseName(),
-          table.getTableId(),
-          table.getTableUuid(),
-          dueSince.get());
+    if (atRisk) {
       return true;
     }
     return cadencePolicy.shouldSchedule(currentOp, latestHistory, consecutiveFailures);
