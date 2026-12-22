@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.e2e.HtsDatabaseTestBase;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -40,12 +41,14 @@ public class UserHouseTablesOpenApiContractTest extends HtsDatabaseTestBase {
     expected.put("get /hts/tables/query", codes("200"));
     expected.put("get /v1/hts/tables/query", codes("200"));
     expected.put("get /hts/tables/querySoftDeleted", codes("200", "400", "404"));
-    expected.put("delete /hts/tables", codes("204", "400", "404"));
-    expected.put("delete /v1/hts/tables", codes("204", "400", "404"));
+    expected.put("get /hts/tables/querySoftDeletedExpired", codes("200", "400"));
+    expected.put("delete /hts/tables", codes("204", "400", "404", "409"));
+    expected.put("delete /v1/hts/tables", codes("204", "400", "404", "409"));
     expected.put("put /hts/tables", codes("200", "201", "400", "404", "409"));
     expected.put("patch /hts/tables/rename", codes("204", "400", "404", "409"));
     expected.put("put /hts/tables/restore", codes("204", "400", "404", "409"));
     expected.put("delete /hts/tables/purge", codes("204", "400", "404"));
+    expected.put("delete /hts/tables/purge/version", codes("204", "400", "404", "422"));
     expected.put("get /hts/entities", codes("200", "400", "404", "500"));
     expected.put("get /hts/views", codes("200", "400", "404", "500"));
     expected.put("get /v1/hts/views/query", codes("200", "400", "500"));
@@ -116,5 +119,32 @@ public class UserHouseTablesOpenApiContractTest extends HtsDatabaseTestBase {
             "put /hts/views",
             "delete /hts/views")
         .doesNotContain("get /hts/views/query");
+  }
+
+  /** Clients read the header as a deletedAtMs, so the document must type it as a 64-bit integer. */
+  @Test
+  public void testBothTableDeletesDeclareTheDeletedAtMsHeaderAsInt64() throws Exception {
+    String document =
+        mvc.perform(MockMvcRequestBuilders.get("/v3/api-docs"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    JsonObject paths = JsonParser.parseString(document).getAsJsonObject().getAsJsonObject("paths");
+    assertThat(Arrays.asList("/hts/tables", "/v1/hts/tables"))
+        .allSatisfy(
+            path -> {
+              JsonObject schema =
+                  paths
+                      .getAsJsonObject(path)
+                      .getAsJsonObject("delete")
+                      .getAsJsonObject("responses")
+                      .getAsJsonObject("204")
+                      .getAsJsonObject("headers")
+                      .getAsJsonObject(OpenHouseUserTableHtsApiHandler.DELETED_AT_MS_HEADER)
+                      .getAsJsonObject("schema");
+              assertThat(schema.get("type").getAsString()).as(path).isEqualTo("integer");
+              assertThat(schema.get("format").getAsString()).as(path).isEqualTo("int64");
+            });
   }
 }

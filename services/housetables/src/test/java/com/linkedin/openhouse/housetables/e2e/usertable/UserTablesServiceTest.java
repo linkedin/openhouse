@@ -5,6 +5,7 @@ import static com.linkedin.openhouse.housetables.model.TestHouseTableModelConsta
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 
@@ -15,6 +16,7 @@ import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableExcepti
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
+import com.linkedin.openhouse.housetables.dto.mapper.SoftDeletedUserTablesMapper;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
 import com.linkedin.openhouse.housetables.e2e.HtsDatabaseTestBase;
 import com.linkedin.openhouse.housetables.e2e.SpringHtsTestApplication;
@@ -28,6 +30,7 @@ import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.services.UserTablesService;
+import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Metrics;
@@ -38,6 +41,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Assertions;
@@ -57,6 +65,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.util.Pair;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @SpringBootTest(classes = SpringHtsTestApplication.class)
 public class UserTablesServiceTest extends HtsDatabaseTestBase {
@@ -73,6 +83,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @Autowired UserTableRawSeeder userTableRawSeeder;
 
   @SpyBean SoftDeletedUserTableHtsJdbcRepository softDeletedHtsJdbcRepository;
+
+  @SpyBean SoftDeletedUserTablesMapper softDeletedUserTablesMapper;
 
   @Autowired DataSource dataSource;
 
@@ -109,6 +121,12 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     // Clear any mocks
     Mockito.reset(htsRepository);
     Mockito.reset(softDeletedHtsJdbcRepository);
+    setArchiveEveryDelete(false);
+  }
+
+  private void setArchiveEveryDelete(boolean value) {
+    Object target = AopTestUtils.getUltimateTargetObject(userTablesService);
+    ReflectionTestUtils.setField(target, "archiveEveryDelete", value);
   }
 
   @Test
@@ -548,6 +566,261 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
+  public void testSoftDeleteReturnsTheDeletedAtMsOfTheCopy() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+
+    long deletedAtMs = userTablesService.deleteUserTable(databaseId, tableId, true).get();
+
+    SoftDeletedUserTableRow row =
+        softDeletedHtsJdbcRepository
+            .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+            .get();
+    assertThat(row.getPurgeAfterMs()).isGreaterThan(deletedAtMs);
+  }
+
+  @Test
+  public void testHardDeleteKeepsNoCopyWhenArchiveEveryDeleteIsOff() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+
+    assertThat(userTablesService.deleteUserTable(databaseId, tableId, false)).isEmpty();
+
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    Assertions.assertEquals(
+        0,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  @Test
+  public void testHardDeleteKeepsAnExpiredCopyWhenArchiveEveryDeleteIsOn() {
+    setArchiveEveryDelete(true);
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    UserTableDto before = userTablesService.getUserTable(databaseId, tableId);
+
+    Optional<Long> archivedAtMs = userTablesService.deleteUserTable(databaseId, tableId, false);
+
+    assertThat(archivedAtMs).isPresent();
+    long deletedAtMs = archivedAtMs.get();
+    Assertions.assertThrows(
+        NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
+    SoftDeletedUserTableRow row =
+        softDeletedHtsJdbcRepository
+            .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+            .get();
+    Assertions.assertEquals(deletedAtMs, row.getPurgeAfterMs());
+    Assertions.assertEquals(before.getMetadataLocation(), row.getMetadataLocation());
+    Assertions.assertEquals(before.getStorageType(), row.getStorageType());
+    Assertions.assertEquals(before.getCreationTime(), row.getCreationTime());
+    // The copy is expired at once: restore refuses it, and the purge of one version accepts it.
+    Assertions.assertThrows(
+        NoSuchSoftDeletedUserTableException.class,
+        () -> userTablesService.restoreUserTable(databaseId, tableId, deletedAtMs));
+    userTablesService.purgeSoftDeletedUserTable(databaseId, tableId, deletedAtMs);
+    Assertions.assertFalse(
+        softDeletedHtsJdbcRepository
+            .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+            .isPresent());
+  }
+
+  @Test
+  public void testHardDeleteWithArchiveRejectsAConcurrentCommit() {
+    setArchiveEveryDelete(true);
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    UserTableDto before = userTablesService.getUserTable(databaseId, tableId);
+    UserTableRow stored =
+        htsRepository
+            .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
+            .get();
+    UserTableRow stale = stored.toBuilder().version(stored.getVersion() - 1).build();
+    doReturn(Optional.of(stale)).when(htsRepository).findTableForUpdate(any(), any());
+
+    Assertions.assertThrows(
+        EntityConcurrentModificationException.class,
+        () -> userTablesService.deleteUserTable(databaseId, tableId, false));
+
+    Mockito.reset(htsRepository);
+    Assertions.assertEquals(before, userTablesService.getUserTable(databaseId, tableId));
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    Assertions.assertEquals(
+        0,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  @Test
+  public void testHardDeleteWithArchiveOfAMissingTableKeepsNoCopy() {
+    setArchiveEveryDelete(true);
+
+    Assertions.assertThrows(
+        NoSuchUserTableException.class,
+        () -> userTablesService.deleteUserTable(ENTITY_TYPE_DB, "no_such_table", false));
+
+    UserTable searchByTableId =
+        UserTable.builder().tableId("no_such_table").databaseId(ENTITY_TYPE_DB).build();
+    Assertions.assertEquals(
+        0,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  @Test
+  public void testSoftDeleteKeepsItsTimeToLiveWhenArchiveEveryDeleteIsOn() {
+    setArchiveEveryDelete(true);
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+
+    long deletedAtMs = userTablesService.deleteUserTable(databaseId, tableId, true).get();
+
+    SoftDeletedUserTableRow row =
+        softDeletedHtsJdbcRepository
+            .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+            .get();
+    assertThat(row.getPurgeAfterMs() - deletedAtMs)
+        .isEqualTo(
+            TimeUnit.SECONDS.toMillis(SoftDeletedUserTablesMapper.DEFAULT_PURGE_AFTER_SECONDS));
+  }
+
+  @Test
+  public void testHardDeleteWithArchiveKeepsTheTableWhenTheArchiveWriteFails() {
+    setArchiveEveryDelete(true);
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    UserTableDto before = userTablesService.getUserTable(databaseId, tableId);
+    doThrow(new RuntimeException("Mocked failure of the archive write"))
+        .when(softDeletedHtsJdbcRepository)
+        .save(any());
+
+    Assertions.assertThrows(
+        RuntimeException.class,
+        () -> userTablesService.deleteUserTable(databaseId, tableId, false));
+
+    // The live row is deleted only after its copy is written.
+    Mockito.verify(htsRepository, Mockito.never()).deleteTableByIdAndVersion(any(), any());
+    Mockito.verify(htsRepository, Mockito.never()).deleteTableById(any());
+    Mockito.reset(softDeletedHtsJdbcRepository);
+    Assertions.assertEquals(before, userTablesService.getUserTable(databaseId, tableId));
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    Assertions.assertEquals(
+        0,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  /**
+   * Deletes of one name in the same millisecond, with a create between them, keep one copy each.
+   * Each new table has the version of the dropped one, so a merge would replace the earlier copy.
+   */
+  @Test
+  public void testDeletesOfOneNameInTheSameMillisecondKeepEveryCopy() {
+    setArchiveEveryDelete(true);
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    UserTableRow original = TEST_TUPLE_1_0.get_userTableRow();
+    long fixedMs = System.currentTimeMillis();
+    long ttlMs = TimeUnit.SECONDS.toMillis(SoftDeletedUserTablesMapper.DEFAULT_PURGE_AFTER_SECONDS);
+    doAnswer(
+            invocation ->
+                ((SoftDeletedUserTableRow) invocation.callRealMethod())
+                    .toBuilder()
+                    .deletedAtMs(fixedMs)
+                    .purgeAfterMs(fixedMs + ttlMs)
+                    .build())
+        .when(softDeletedUserTablesMapper)
+        .toSoftDeletedUserTableRow(any());
+
+    long first = userTablesService.deleteUserTable(databaseId, tableId, true).get();
+    userTableRawSeeder.seedLegacyRow(original.toBuilder().metadataLocation("second").build());
+    long second = userTablesService.deleteUserTable(databaseId, tableId, true).get();
+    userTableRawSeeder.seedLegacyRow(original.toBuilder().metadataLocation("third").build());
+    long third = userTablesService.deleteUserTable(databaseId, tableId, false).get();
+
+    assertThat(Arrays.asList(first, second, third))
+        .containsExactly(fixedMs, fixedMs + 1, fixedMs + 2);
+    assertThat(
+            Arrays.asList(first, second, third).stream()
+                .map(
+                    deletedAtMs ->
+                        softDeletedHtsJdbcRepository
+                            .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+                            .get())
+                .collect(Collectors.toList()))
+        .extracting(
+            SoftDeletedUserTableRow::getMetadataLocation, SoftDeletedUserTableRow::getPurgeAfterMs)
+        .containsExactly(
+            tuple(original.getMetadataLocation(), fixedMs + ttlMs),
+            tuple("second", fixedMs + 1 + ttlMs),
+            tuple("third", fixedMs + 2));
+  }
+
+  /**
+   * A restore host whose clock lags the delete host can see a hard-delete copy as not yet expired.
+   * The copy is refused by its marker, purgeAfterMs <= deletedAtMs, and not by the clock.
+   */
+  @Test
+  public void testRestoreRefusesAHardDeleteCopyWhateverTheClock() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    UserTableRow original = TEST_TUPLE_1_0.get_userTableRow();
+    userTablesService.deleteUserTable(databaseId, tableId, false);
+    long laterMs = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1);
+    softDeletedHtsJdbcRepository.save(
+        SoftDeletedUserTableRow.builder()
+            .databaseId(databaseId)
+            .tableId(tableId)
+            .deletedAtMs(laterMs)
+            .purgeAfterMs(laterMs)
+            .metadataLocation(original.getMetadataLocation())
+            .storageType(original.getStorageType())
+            .creationTime(original.getCreationTime())
+            .build());
+
+    NoSuchSoftDeletedUserTableException exception =
+        Assertions.assertThrows(
+            NoSuchSoftDeletedUserTableException.class,
+            () -> userTablesService.restoreUserTable(databaseId, tableId, laterMs));
+
+    assertThat(exception.getMessage()).contains("cannot be restored");
+    Assertions.assertThrows(
+        NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
+    assertThat(
+            softDeletedHtsJdbcRepository.findByDatabaseIdTableIdDeletedAt(
+                databaseId, tableId, laterMs))
+        .isPresent();
+  }
+
+  /**
+   * The cutoff purge removes catalog rows only. It must keep a hard-delete copy, the only record
+   * that a purge job still has to clean its files.
+   */
+  @Test
+  public void testCutoffPurgeKeepsHardDeleteCopies() {
+    setArchiveEveryDelete(true);
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    long copyMs = userTablesService.deleteUserTable(databaseId, tableId, false).get();
+    userTableRawSeeder.seedLegacyRow(TEST_TUPLE_1_0.get_userTableRow());
+    long softMs = userTablesService.deleteUserTable(databaseId, tableId, true).get();
+
+    userTablesService.purgeSoftDeletedUserTables(databaseId, tableId, Long.MAX_VALUE);
+
+    assertThat(softDeletedVersionExists(databaseId, tableId, softMs)).isFalse();
+    assertThat(softDeletedVersionExists(databaseId, tableId, copyMs)).isTrue();
+
+    userTableRawSeeder.seedLegacyRow(TEST_TUPLE_1_0.get_userTableRow());
+    long secondSoftMs = userTablesService.deleteUserTable(databaseId, tableId, true).get();
+
+    userTablesService.purgeSoftDeletedUserTables(databaseId, tableId, null);
+
+    assertThat(softDeletedVersionExists(databaseId, tableId, secondSoftMs)).isFalse();
+    assertThat(softDeletedVersionExists(databaseId, tableId, copyMs)).isTrue();
+  }
+
+  private boolean softDeletedVersionExists(String databaseId, String tableId, long deletedAtMs) {
+    return softDeletedHtsJdbcRepository.existsByDatabaseIdTableIdDeletedAt(
+        databaseId, tableId, deletedAtMs);
+  }
+
+  @Test
   public void testUserTableSoftDeleteRejectsAConcurrentCommit() {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -560,9 +833,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
             .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(databaseId, tableId)
             .get();
     UserTableRow stale = stored.toBuilder().version(stored.getVersion() - 1).build();
-    doReturn(Optional.of(stale))
-        .when(htsRepository)
-        .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(any(), any());
+    doReturn(Optional.of(stale)).when(htsRepository).findTableForUpdate(any(), any());
 
     Assertions.assertThrows(
         EntityConcurrentModificationException.class,
@@ -574,6 +845,68 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     Assertions.assertEquals(
         0,
         userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  /**
+   * Another client drops the table and creates a new one at the same key while a delete is between
+   * its read and its guarded delete. The new row starts at the same version, so only the row lock
+   * keeps the delete from removing the new table.
+   */
+  @Test
+  public void testSoftDeleteLocksTheRowAgainstADropAndRecreate() throws Exception {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    String oldLocation = TEST_TUPLE_1_0.get_userTableRow().getMetadataLocation();
+    UserTableRow replacement =
+        TEST_TUPLE_1_0.get_userTableRow().toBuilder().metadataLocation("replacement").build();
+    CountDownLatch archiving = new CountDownLatch(1);
+    CountDownLatch proceed = new CountDownLatch(1);
+    // Pauses the delete after its read and before its guarded delete. The repository is a JDK
+    // proxy, so the real save is reached through the spy's delegating default answer.
+    doAnswer(
+            invocation -> {
+              archiving.countDown();
+              assertThat(proceed.await(30, TimeUnit.SECONDS)).isTrue();
+              return Mockito.mockingDetails(softDeletedHtsJdbcRepository)
+                  .getMockCreationSettings()
+                  .getDefaultAnswer()
+                  .answer(invocation);
+            })
+        .when(softDeletedHtsJdbcRepository)
+        .save(any());
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    try {
+      Future<Optional<Long>> delete =
+          executor.submit(() -> userTablesService.deleteUserTable(databaseId, tableId, true));
+      assertThat(archiving.await(30, TimeUnit.SECONDS)).isTrue();
+      Future<?> dropAndRecreate =
+          executor.submit(
+              () -> {
+                htsRepository.deleteTableById(
+                    UserTableRowPrimaryKey.builder()
+                        .databaseId(databaseId)
+                        .tableId(tableId)
+                        .build());
+                userTableRawSeeder.seedLegacyRow(replacement);
+              });
+      Thread.sleep(1000);
+      assertThat(dropAndRecreate.isDone()).as("the drop waits for the row lock").isFalse();
+      proceed.countDown();
+
+      long deletedAtMs = delete.get(30, TimeUnit.SECONDS).get();
+      dropAndRecreate.get(30, TimeUnit.SECONDS);
+      assertThat(userTablesService.getUserTable(databaseId, tableId).getMetadataLocation())
+          .isEqualTo("replacement");
+      assertThat(
+              softDeletedHtsJdbcRepository
+                  .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+                  .get()
+                  .getMetadataLocation())
+          .isEqualTo(oldLocation);
+    } finally {
+      proceed.countDown();
+      executor.shutdownNow();
+    }
   }
 
   @Test
@@ -739,6 +1072,53 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
         NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
     Assertions.assertEquals(
         1,
+        userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
+  }
+
+  /**
+   * Restore reads a version before it expires, then a purge removes it after expiry. When restore
+   * resumes, its claim deletes 0 rows, so it must not bring the table back. The read is stubbed to
+   * return what restore saw before the purge.
+   */
+  @Test
+  public void testUserTableRestoreLosesTheClaimToPurge() {
+    String databaseId = TEST_TUPLE_1_0.getDatabaseId();
+    String tableId = TEST_TUPLE_1_0.getTableId();
+    userTablesService.deleteUserTable(databaseId, tableId, true);
+    UserTable searchByTableId = UserTable.builder().tableId(tableId).databaseId(databaseId).build();
+    long deletedAtMs =
+        userTablesService
+            .getAllSoftDeletedTables(searchByTableId, 0, 1, null)
+            .getContent()
+            .get(0)
+            .getDeletedAtMs();
+    SoftDeletedUserTableRow row =
+        softDeletedHtsJdbcRepository
+            .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+            .get();
+    SoftDeletedUserTableRow staleRead =
+        row.toBuilder().purgeAfterMs(System.currentTimeMillis() + 3_600_000L).build();
+
+    softDeletedHtsJdbcRepository.save(
+        row.toBuilder().purgeAfterMs(System.currentTimeMillis() - 1).build());
+    Assertions.assertEquals(
+        PurgeResult.DELETED,
+        userTablesService.purgeSoftDeletedUserTable(databaseId, tableId, deletedAtMs));
+
+    doReturn(Optional.of(staleRead)).when(softDeletedHtsJdbcRepository).findById(any());
+    NoSuchSoftDeletedUserTableException exception =
+        Assertions.assertThrows(
+            NoSuchSoftDeletedUserTableException.class,
+            () -> userTablesService.restoreUserTable(databaseId, tableId, deletedAtMs));
+
+    // Rejected by the claim, not by the expiry check.
+    assertThat(exception.getMessage()).doesNotContain("cannot be restored");
+    Mockito.reset(softDeletedHtsJdbcRepository);
+    Mockito.verify(htsRepository, Mockito.never()).insertTable(any());
+    Assertions.assertThrows(
+        NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
+    Assertions.assertEquals(
+        0,
         userTablesService.getAllSoftDeletedTables(searchByTableId, 0, 10, null).getTotalElements());
   }
 
@@ -1468,6 +1848,22 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
     assertThat(findRow(ENTITY_TYPE_DB, "soft_view").getEntityType()).isEqualTo(EntityType.VIEW);
   }
 
+  @Test
+  public void testHardDeleteWithArchiveAtViewKeyIsNotFoundAndCreatesNoSoftRow() {
+    setArchiveEveryDelete(true);
+    seedTypedRow(ENTITY_TYPE_DB, "archive_view", EntityType.VIEW);
+    UserTable searchByKey =
+        UserTable.builder().databaseId(ENTITY_TYPE_DB).tableId("archive_view").build();
+
+    Assertions.assertThrows(
+        NoSuchUserTableException.class,
+        () -> userTablesService.deleteUserTable(ENTITY_TYPE_DB, "archive_view", false));
+
+    Assertions.assertEquals(
+        0, userTablesService.getAllSoftDeletedTables(searchByKey, 0, 10, null).getTotalElements());
+    assertThat(findRow(ENTITY_TYPE_DB, "archive_view").getEntityType()).isEqualTo(EntityType.VIEW);
+  }
+
   /** A view must never be copied into a store with no column to record what it was. */
   @Test
   public void testSoftDeleteReadsItsArchiveSourceThroughTheTableFinder() {
@@ -1475,8 +1871,9 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 
     Mockito.verify(htsRepository)
-        .findTableByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
-            TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId());
+        .findTableForUpdate(TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId());
+    Mockito.verify(htsRepository, Mockito.never())
+        .findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(any(), any());
     Mockito.verify(htsRepository, Mockito.never()).findById(any());
   }
 
