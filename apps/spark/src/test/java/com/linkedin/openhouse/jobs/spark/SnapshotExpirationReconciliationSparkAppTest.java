@@ -30,7 +30,10 @@ public class SnapshotExpirationReconciliationSparkAppTest extends OpenHouseSpark
     try (Operations ops = Operations.withCatalog(getSparkSession(), otelEmitter)) {
       createWithRows(ops, "db_se_reconcile.due", 2);
       Table due = ops.getTable("db_se_reconcile.due");
-      due.manageSnapshots().createTag("stale", due.history().get(0).snapshotId()).commit();
+      long beforeDeleteSnapshotId = due.currentSnapshot().snapshotId();
+      ops.spark().sql("DELETE FROM db_se_reconcile.due WHERE data = 'v0'").show();
+      due.refresh();
+      due.manageSnapshots().createTag("stale", beforeDeleteSnapshotId).commit();
       due.manageSnapshots().setMaxRefAgeMs("stale", 1).commit();
       createWithRows(ops, "db_se_reconcile.clear", 1);
       Thread.sleep(5);
