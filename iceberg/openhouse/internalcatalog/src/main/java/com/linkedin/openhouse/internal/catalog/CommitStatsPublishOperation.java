@@ -11,7 +11,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.iceberg.DataOperations;
 import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.SnapshotRef;
 import org.apache.iceberg.SnapshotSummary;
@@ -208,7 +207,12 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
                             .snapshotId(snapshot.snapshotId())
                             .parentSnapshotId(snapshot.parentId())
                             .createdAt(Instant.ofEpochMilli(snapshot.timestampMillis()))
-                            .removedData(removedData(snapshot))
+                            .removedData(
+                                TableSnapshots.removesData(
+                                    snapshot.operation(),
+                                    snapshot.summary() == null
+                                        ? Collections.emptyMap()
+                                        : snapshot.summary()))
                             .build())
                 .collect(Collectors.toList()))
         .references(
@@ -227,19 +231,6 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
         .maxRefAgeMillis(reference.maxRefAgeMs())
         .minSnapshotsToKeep(reference.minSnapshotsToKeep())
         .build();
-  }
-
-  /** A delete, or any commit that removed data files or rows. */
-  private static boolean removedData(Snapshot snapshot) {
-    Map<String, String> summary =
-        snapshot.summary() == null ? Collections.emptyMap() : snapshot.summary();
-    return DataOperations.DELETE.equals(snapshot.operation())
-        || Optional.ofNullable(parseLong(summary.get(SnapshotSummary.DELETED_FILES_PROP)))
-            .filter(deletedFiles -> deletedFiles > 0)
-            .isPresent()
-        || Optional.ofNullable(parseLong(summary.get(SnapshotSummary.DELETED_RECORDS_PROP)))
-            .filter(deletedRecords -> deletedRecords > 0)
-            .isPresent();
   }
 
   /** Parse a summary value to Long, tolerating null/malformed values (returns null). */

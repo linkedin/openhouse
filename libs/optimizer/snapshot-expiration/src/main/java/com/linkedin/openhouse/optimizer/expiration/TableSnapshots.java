@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.expiration;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,6 +27,37 @@ public class TableSnapshots {
 
   @NonNull Map<String, String> properties;
 
+  private static final String DELETE_OPERATION = "delete";
+  private static final String REPLACE_OPERATION = "replace";
+  private static final List<String> REMOVAL_COUNTS =
+      Arrays.asList(
+          "deleted-data-files",
+          "deleted-records",
+          "added-delete-files",
+          "added-position-deletes",
+          "added-equality-deletes");
+
+  /**
+   * Whether a commit with this Iceberg operation and snapshot summary removed rows: a delete, or an
+   * overwrite that removed data files or rows or added delete files (merge-on-read). A replace,
+   * such as compaction, rewrites the same rows and removes none.
+   */
+  public static boolean removesData(String operation, Map<String, String> summary) {
+    if (REPLACE_OPERATION.equals(operation)) {
+      return false;
+    }
+    return DELETE_OPERATION.equals(operation)
+        || REMOVAL_COUNTS.stream().map(summary::get).anyMatch(TableSnapshots::positive);
+  }
+
+  private static boolean positive(String count) {
+    try {
+      return count != null && Long.parseLong(count.trim()) > 0;
+    } catch (NumberFormatException malformed) {
+      return false;
+    }
+  }
+
   /** One snapshot in the table's history. */
   @Value
   @Builder
@@ -37,10 +69,7 @@ public class TableSnapshots {
 
     @NonNull Instant createdAt;
 
-    /**
-     * Whether this snapshot removed data, so that its parent still references data the current
-     * table no longer has.
-     */
+    /** Whether this commit removed rows; see {@link TableSnapshots#removesData}. */
     boolean removedData;
 
     public Optional<Long> getParentSnapshotId() {
