@@ -253,7 +253,7 @@ Set `optimizer.catalog.uri` in the REST service and the Analyzer to the Tables S
 optimizer can read database properties such as `maintenance.optimizer.stats.enabled`. Set
 `optimizer.catalog.auth-token` when the Tables Service authenticates requests, and
 `optimizer.catalog.trust-store` (or `TRUSTSTORE_LOCATION`) for an HTTPS URL. The token's identity
-needs `GET_TABLE_METADATA`. Without the URI, only table properties apply and nothing is logged.
+needs `GET_TABLE_METADATA`. Without the URI, the optimizer uses table properties only.
 [Enable optimizer stats collection for a database](integrations/java/NAMESPACES.md#enable-optimizer-stats-collection-for-a-database)
 describes how values are inherited and how read failures are handled.
 

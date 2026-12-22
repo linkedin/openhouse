@@ -9,13 +9,13 @@ exceptions directly. Table properties are stored and read separately.
 
 ## Which value applies to a table?
 
-Database properties do not change table properties. A reader that calls
-`effectiveValue` uses the table value for a key, otherwise the database value. An
+A reader that calls `effectiveValue` uses the table value for a key when the table sets it,
+otherwise the database value. An
 empty string is a value: remove the table key to inherit again. The optimizer stats opt-in,
 described under "Enable optimizer stats collection for a database," is currently the only
 such reader.
 
-Apply the rule to properties that are already loaded. It performs no I/O:
+Apply the rule in memory to properties that are already loaded:
 
 ```java
 Map<String, String> databaseProperties =
@@ -69,7 +69,7 @@ requests reach the matching Tables Service and HouseTables namespace routes befo
 
 Namespace metadata operations share the Tables Service client and its connection-reset retry
 behavior. `loadNamespaceMetadata` and `findNamespaceMetadata` fail if no response arrives
-within 30 seconds; other namespace operations have no response limit.
+within 30 seconds.
 Interruption cancels the pending request and restores the thread's interrupted status.
 
 A failed mutation may have committed even when the response was lost. Load the current metadata
@@ -84,7 +84,7 @@ Set `maintenance.optimizer.stats.enabled=true` on the database to opt its tables
 scheduled collection. A table that sets the key itself shades the database value, so the table
 value always wins. The optimizer treats `"true"` in any letter case as enabled; all other
 values are off. If `analyzer.stats.enabled=false`, collection stays off regardless of either
-value, and the optimizer reads no database values.
+value.
 
 | Table value | Database value | Effective value | Stats collection |
 |---|---|---|---|
@@ -95,10 +95,10 @@ value, and the optimizer reads no database values.
 | Unset | Unset | `Optional.empty()` | Off |
 
 A changed table or database value applies to the next analysis of each table that has a stats
-row in the optimizer database. It does not change jobs already queued. Each scan reads the
+row in the optimizer database. Jobs already queued run as queued. Each scan reads the
 database values once per database and shares them across its tables. Commit-driven analysis
-reads the database values for the committed table's database. Neither path reads when every
-table in scope sets the key itself. Neither path writes inherited values back to the table.
+reads the database values for the committed table's database. Both paths read only when some
+table in scope lacks the key.
 
 Configure `optimizer.catalog.uri` in both the optimizer service and the standalone analyzer.
 It is the catalog's Tables Service URL for both table and namespace requests. Set
@@ -110,11 +110,13 @@ catalog identity needs
 
 When the optimizer can't use database values, only table values apply:
 
-| Condition | Reads database values | Logs | Tables that inherit the key |
-|---|---|---|---|
-| Read fails: no response within 30 seconds, a missing token or privilege, or a trust store that rejects the server certificate | Yes | Yes | Off until a later read succeeds |
-| `optimizer.catalog.uri` unset | No | No | Off |
-| Tables Service without the namespace route returns 404 | Yes | No; the database counts as unset | Off until the route is deployed |
+| Condition | Tables that inherit the key |
+|---|---|
+| Read fails: no response within 30 seconds, a missing token or privilege, or a trust store that rejects the server certificate | Off until a later read succeeds |
+| `optimizer.catalog.uri` unset | Off |
+| Tables Service without the namespace route returns 404, so the database counts as unset | Off until the route is deployed |
+
+The optimizer logs a warning for each failed read.
 
 Scans read databases one at a time. When a scan reads database values and the Tables Service
 stops responding, each read adds up to 30 seconds per database, which also delays the other

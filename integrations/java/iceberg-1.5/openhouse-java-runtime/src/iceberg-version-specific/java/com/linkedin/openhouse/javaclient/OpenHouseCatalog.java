@@ -533,7 +533,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   /**
    * Returns the table value for {@code key}, otherwise the database default, or empty when neither
-   * map defines it. An empty table value is a value and does not fall back. Performs no I/O.
+   * map defines it. An empty table value is returned as the value.
    */
   public static Optional<String> effectiveValue(
       Map<String, String> tableProperties, Map<String, String> databaseProperties, String key) {
