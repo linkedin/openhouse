@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -60,6 +61,7 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
 
   private final CadencePolicy cadencePolicy;
 
+  @Autowired
   public CadenceBasedStatsCollectionAnalyzer(
       @Value("${stats.success-retry-hours:24}") long successRetryHours,
       @Value("${stats.failure-retry-hours:1}") long failureRetryHours,
@@ -78,6 +80,11 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
             Duration.ofHours(staleTimeoutHours),
             failureStreakThreshold,
             Duration.ofHours(failureBackoffMaxHours));
+  }
+
+  /** Package-private for tests that supply a pre-built {@link CadencePolicy}. */
+  CadenceBasedStatsCollectionAnalyzer(CadencePolicy cadencePolicy) {
+    this.cadencePolicy = cadencePolicy;
   }
 
   @Override

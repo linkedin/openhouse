@@ -2,10 +2,10 @@
 
 Use the Iceberg 1.5 `OpenHouseCatalog` to manage optional database-level properties through
 Iceberg's `SupportsNamespaces` API. To read namespace properties, call `findNamespaceMetadata`.
-It returns `Optional.empty()` for missing metadata and declares read failures with the checked
-`NamespaceMetadataReadException`. `loadNamespaceMetadata` implements Iceberg's
-`SupportsNamespaces` contract and throws Iceberg exceptions instead. Table properties are stored
-and read separately.
+It returns `Optional.empty()` on HTTP 404. Other read failures throw the checked
+`NamespaceMetadataReadException`, with the Iceberg exception as its cause.
+`loadNamespaceMetadata` implements Iceberg's `SupportsNamespaces` contract and throws Iceberg
+exceptions directly. Table properties are stored and read separately.
 
 ## Which value applies to a table?
 
@@ -33,7 +33,7 @@ A database without namespace metadata counts as unset.
 | `createNamespace(namespace)` | Creates metadata with an empty property map. |
 | `createNamespace(namespace, properties)` | Creates metadata with the supplied properties. |
 | `loadNamespaceMetadata(namespace)` | Returns an immutable property map. Missing metadata throws `NoSuchNamespaceException`. No response within 30 seconds throws `RESTException`. |
-| `findNamespaceMetadata(namespace)` | Returns the immutable property map, or `Optional.empty()` for missing metadata. An invalid namespace or a failed read, including no response within 30 seconds, throws the checked `NamespaceMetadataReadException`. Its cause is the Iceberg exception listed under "Permissions and failures." Each reader chooses its own fallback. |
+| `findNamespaceMetadata(namespace)` | Returns the immutable property map or `Optional.empty()` on HTTP 404. Invalid namespaces and other read failures, including timeouts, throw `NamespaceMetadataReadException`. |
 | `setProperties(namespace, updates)` | Applies sparse updates and returns whether the service acknowledged an updated key. |
 | `removeProperties(namespace, removals)` | Removes requested keys and returns whether any key was removed. |
 | `dropNamespace(namespace)` | Deletes the namespace metadata and leaves tables and views intact. Returns `true` on deletion or `false` if the metadata was absent. |

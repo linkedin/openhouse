@@ -118,6 +118,18 @@ class NamespaceMetadataTest {
     assertTrue(failure.getCause() instanceof RESTException);
   }
 
+  @ParameterizedTest
+  @ValueSource(ints = {204, 307, 503})
+  void findNamespaceMetadataFailsWithoutAValidResponseDocument(int status) {
+    respond(status, "");
+    NamespaceMetadataReadException failure =
+        assertThrows(
+            NamespaceMetadataReadException.class,
+            () -> catalog.findNamespaceMetadata(Namespace.of("sales")));
+    assertEquals(RESTException.class, failure.getCause().getClass());
+    assertEquals(1, tableService.getRequestCount());
+  }
+
   @Test
   void namespaceRequestsUseRefreshedCatalogToken() throws Exception {
     catalog.updateAuthToken("refreshed-token");
@@ -314,9 +326,17 @@ class NamespaceMetadataTest {
               }
             });
     assertEquals(expected, failure.getClass());
-    if (failure instanceof NoSuchNamespaceException) {
-      assertTrue(failure.getCause() instanceof WebClientResponseException.NotFound);
-    }
+    assertEquals(1, tableService.getRequestCount());
+  }
+
+  @Test
+  void loadNamespaceMetadataPreservesTheNotFoundResponse() {
+    respond(404, "{}");
+    NoSuchNamespaceException failure =
+        assertThrows(
+            NoSuchNamespaceException.class,
+            () -> catalog.loadNamespaceMetadata(Namespace.of("namespace")));
+    assertTrue(failure.getCause() instanceof WebClientResponseException.NotFound);
     assertEquals(1, tableService.getRequestCount());
   }
 

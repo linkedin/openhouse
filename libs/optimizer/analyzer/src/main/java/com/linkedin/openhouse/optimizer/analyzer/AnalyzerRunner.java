@@ -230,82 +230,59 @@ public class AnalyzerRunner {
         stored.stream()
             .map(table -> table.withDatabaseProperties(databaseProperties))
             .collect(Collectors.toList());
-    selected.forEach(analyzer -> analyze(analyzer, databaseName, tableName, tableUuid, tables));
-  }
 
-  private void analyze(
-      OperationAnalyzer analyzer,
-      String databaseName,
-      Optional<String> tableName,
-      Optional<String> tableUuid,
-      List<TableDto> tables) {
+    // Load all operations and latest history for the batch. Paging these queries separately can
+    // make an existing operation look absent and cause a duplicate recommendation.
+    for (OperationAnalyzer analyzer : selected) {
+      Map<String, TableOperationDto> currentOps =
+          operationsRepo
+              .find(
+                  Optional.of(analyzer.getOperationType().toDb()),
+                  Optional.empty(),
+                  tableUuid,
+                  Optional.of(databaseName),
+                  tableName,
+                  Optional.empty(),
+                  Optional.empty(),
+                  Pageable.unpaged())
+              .stream()
+              .filter(e -> e.getTableUuid() != null)
+              .map(TableOperationDto::fromRow)
+              .collect(
+                  Collectors.toMap(
+                      TableOperationDto::getTableUuid, op -> op, TableOperationDto::mostRecent));
 
-    // Load the operation and history maps for the entire table batch. Aligned page-by-page
-    // pagination on these maps would leave keys in one map's page mismatched with the others': a
-    // table whose op/history happens to fall in a different page would be misread as "no current
-    // op / no history" and trigger duplicate scheduling. Correctness requires the maps to be
-    // complete relative to the tables being processed; the working set is bounded by tables-in-db,
-    // not by any per-cycle cap.
-    Map<String, TableOperationDto> currentOps =
-        operationsRepo
-            .find(
-                Optional.of(analyzer.getOperationType().toDb()),
-                Optional.empty(),
-                tableUuid,
-                Optional.of(databaseName),
-                tableName,
-                Optional.empty(),
-                Optional.empty(),
-                Pageable.unpaged())
-            .stream()
-            .filter(e -> e.getTableUuid() != null)
-            .map(TableOperationDto::fromRow)
-            .collect(
-                Collectors.toMap(
-                    TableOperationDto::getTableUuid, op -> op, TableOperationDto::mostRecent));
+      Map<String, TableOperationsHistoryDto> latestHistory =
+          historyRepo.findLatest(analyzer.getOperationType().toDb(), Pageable.unpaged()).stream()
+              .filter(r -> r.getTableUuid() != null)
+              .map(TableOperationsHistoryDto::fromRow)
+              .collect(
+                  Collectors.toMap(
+                      TableOperationsHistoryDto::getTableUuid,
+                      h -> h,
+                      TableOperationsHistoryDto::after));
 
-    Map<String, TableOperationsHistoryDto> latestHistory =
-        historyRepo.findLatest(analyzer.getOperationType().toDb(), Pageable.unpaged()).stream()
-            .filter(r -> r.getTableUuid() != null)
-            .map(TableOperationsHistoryDto::fromRow)
-            .collect(
-                Collectors.toMap(
-                    TableOperationsHistoryDto::getTableUuid,
-                    h -> h,
-                    TableOperationsHistoryDto::after));
-
-    /*
-     * Process phase: for each table in this database, run the shared decision via analyze(...)
-     * using the current op and latest-history maps loaded above. The full-scan path differs from
-     * the commit-driven path only in this load phase; the decision is identical.
-     */
-    long created =
-        tables.stream()
-            .filter(
-                table ->
-                    analyze(
-                        analyzer,
-                        table,
-                        Optional.ofNullable(currentOps.get(table.getTableUuid())),
-                        Optional.ofNullable(latestHistory.get(table.getTableUuid()))))
-            .count();
-    log.info(
-        "Finished analyzing Database {}: created {} PENDING {} operation(s)",
-        databaseName,
-        created,
-        analyzer.getOperationType());
+      long created =
+          tables.stream()
+              .filter(
+                  table ->
+                      analyze(
+                          analyzer,
+                          table,
+                          Optional.ofNullable(currentOps.get(table.getTableUuid())),
+                          Optional.ofNullable(latestHistory.get(table.getTableUuid()))))
+              .count();
+      log.info(
+          "Finished analyzing Database {}: created {} PENDING {} operation(s)",
+          databaseName,
+          created,
+          analyzer.getOperationType());
+    }
   }
 
   /**
-   * Process phase (shared by the commit-driven {@link #analyzeTable} and the full-scan {@link
-   * #analyze(List, String, Optional, Optional)}): evaluate one {@code (analyzer, table)} against
-   * the table's already-loaded current operation and latest history, and persist a PENDING
-   * operation when it is due. Keeping this phase separate from the load phase lets the commit path
-   * reuse the in-memory stats while sharing the identical opt-in / active-op / cadence decision.
-   * Returns whether a PENDING op was created.
-   *
-   * <p>Named for what it does — analyze and record a PENDING recommendation; it does <i>not</i>
-   * schedule a job (the scheduler claims PENDING rows and submits jobs).
+   * Evaluates a table against its current operation and latest history. Returns whether it created
+   * a PENDING operation for the scheduler to claim.
    */
   private boolean analyze(
       OperationAnalyzer analyzer,

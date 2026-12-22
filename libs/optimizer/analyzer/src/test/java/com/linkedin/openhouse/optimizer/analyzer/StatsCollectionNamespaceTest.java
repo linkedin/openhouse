@@ -16,9 +16,7 @@ import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -42,10 +40,6 @@ class StatsCollectionNamespaceTest {
         AnalyzerRunner.class);
     context.refresh();
     return context;
-  }
-
-  private static TableDto table(String name) {
-    return table("sales", name);
   }
 
   private static TableDto table(String database, String name) {
@@ -79,13 +73,13 @@ class StatsCollectionNamespaceTest {
       when(stats.find(eq(Optional.of("sales")), any(), any(), any()))
           .thenReturn(
               List.of(
-                  table("orders")
+                  table("sales", "orders")
                       .toBuilder()
                       .tableProperties(Map.of(OFD_ENABLED_PROPERTY, "true"))
                       .build()
                       .toRow(),
-                  table("returns").toRow(),
-                  table("opt_out")
+                  table("sales", "returns").toRow(),
+                  table("sales", "opt_out")
                       .toBuilder()
                       .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "false"))
                       .build()
@@ -99,17 +93,8 @@ class StatsCollectionNamespaceTest {
                       .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "TRUE"))
                       .build()
                       .toRow()));
-      Map<String, String> databaseValues = new ConcurrentHashMap<>(Map.of("sales", "True"));
-      tables.setDispatcher(
-          new Dispatcher() {
-            @Override
-            public MockResponse dispatch(RecordedRequest request) {
-              String database = request.getPath().substring(request.getPath().lastIndexOf('/') + 1);
-              return databaseValues.containsKey(database)
-                  ? defaults(database, databaseValues.get(database))
-                  : new MockResponse().setResponseCode(503);
-            }
-          });
+      tables.enqueue(new MockResponse().setResponseCode(503));
+      tables.enqueue(defaults("sales", "True"));
       AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
       AnalyzeRequest scan = AnalyzeRequest.builder().build();
       runner.analyze(scan);
@@ -135,8 +120,13 @@ class StatsCollectionNamespaceTest {
       verify(operations).save(argThat(row -> row.getTableName().equals("payroll")));
       verify(operations, times(4)).save(any());
 
-      databaseValues.put("sales", "false");
+      tables.enqueue(new MockResponse().setResponseCode(503));
+      tables.enqueue(defaults("sales", "false"));
       runner.analyze(scan);
+      assertThat(tables.takeRequest(1, TimeUnit.SECONDS).getPath())
+          .isEqualTo("/v1/openhouse/namespaces/hr");
+      assertThat(tables.takeRequest(1, TimeUnit.SECONDS).getPath())
+          .isEqualTo("/v1/openhouse/namespaces/sales");
       assertThat(tables.getRequestCount()).isEqualTo(4);
       verify(operations, times(2)).save(argThat(row -> row.getTableName().equals("payroll")));
       verify(operations, times(6)).save(any());
@@ -152,10 +142,10 @@ class StatsCollectionNamespaceTest {
                 "analyzer.stats.enabled=false",
                 "analyzer.ofd.enabled=true")) {
       when(context.getBean(TableStatsRepository.class).find(any(), any(), any(), any()))
-          .thenReturn(List.of(table("orders").toRow()));
+          .thenReturn(List.of(table("sales", "orders").toRow()));
       AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
       runner.analyze(AnalyzeRequest.builder().databaseName("sales").build());
-      runner.analyze(AnalyzeRequest.builder().table(table("orders")).build());
+      runner.analyze(AnalyzeRequest.builder().table(table("sales", "orders")).build());
       assertThat(tables.getRequestCount()).isZero();
     }
   }
@@ -168,7 +158,7 @@ class StatsCollectionNamespaceTest {
             optimizerContext("optimizer.catalog.uri=" + tables.url("/"))) {
       AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
       TableOperationsRepository operations = context.getBean(TableOperationsRepository.class);
-      TableDto orders = table("orders");
+      TableDto orders = table("sales", "orders");
       tables.enqueue(defaults("sales", "true"));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
       assertThat(tables.takeRequest(1, TimeUnit.SECONDS).getPath())
@@ -179,7 +169,7 @@ class StatsCollectionNamespaceTest {
       tables.enqueue(new MockResponse().setResponseCode(404));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
       TableDto explicit =
-          table("explicit")
+          table("sales", "explicit")
               .toBuilder()
               .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "TRUE"))
               .build();

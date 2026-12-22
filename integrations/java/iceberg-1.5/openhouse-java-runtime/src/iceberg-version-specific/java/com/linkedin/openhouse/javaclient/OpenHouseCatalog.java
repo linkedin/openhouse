@@ -511,111 +511,39 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
+    String name = namespacePathSegment(namespace);
+    NamespaceResponse response;
     try {
-      return read(namespace).requireProperties(namespace);
-    } catch (NamespaceMetadataReadException failure) {
-      throw failure.icebergFailure();
+      response =
+          requireBody(
+              namespaceApi
+                  .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name)
+                  .timeout(NAMESPACE_READ_TIMEOUT)
+                  .block());
+    } catch (WebClientResponseException.NotFound failure) {
+      throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
+    } catch (RuntimeException failure) {
+      throw namespaceFailure(failure);
     }
+    return Collections.unmodifiableMap(
+        new HashMap<>(
+            Optional.ofNullable(response.getProperties()).orElseGet(Collections::emptyMap)));
   }
 
   /**
-   * Returns immutable namespace properties, or empty when the namespace has no metadata.
+   * Returns immutable namespace properties, or {@link Optional#empty()} on HTTP 404.
    *
-   * @throws NamespaceMetadataReadException if the namespace is invalid, the read fails, or no
-   *     response arrives within 30 seconds
+   * @throws NamespaceMetadataReadException if the namespace is invalid or the read fails, including
+   *     a timeout after 30 seconds. The cause is the Iceberg exception.
    */
   public Optional<Map<String, String>> findNamespaceMetadata(Namespace namespace)
       throws NamespaceMetadataReadException {
-    return read(namespace).properties(namespace);
-  }
-
-  /** Reads one namespace over HTTP. A 404 is kept as the missing-namespace result. */
-  private NamespaceRead read(Namespace namespace) throws NamespaceMetadataReadException {
-    String segment =
-        pathSegment(namespace)
-            .orElseThrow(() -> new NamespaceMetadataReadException(namespace, invalid(namespace)));
     try {
-      return namespaceApi
-          .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, segment)
-          .timeout(NAMESPACE_READ_TIMEOUT)
-          .<NamespaceRead>map(FoundNamespace::new)
-          .onErrorResume(
-              WebClientResponseException.NotFound.class,
-              notFound -> Mono.just(new MissingNamespace(notFound)))
-          .blockOptional()
-          .orElseThrow(
-              () ->
-                  new NamespaceMetadataReadException(
-                      namespace, new RESTException("Namespace read returned no response")));
-    } catch (RuntimeException failure) {
-      throw new NamespaceMetadataReadException(namespace, namespaceFailure(failure));
-    }
-  }
-
-  /** One namespace read: {@link FoundNamespace} or {@link MissingNamespace}. */
-  private abstract static class NamespaceRead {
-    /** Returns the properties, or empty when the namespace is missing. */
-    abstract Optional<Map<String, String>> properties(Namespace namespace)
-        throws NamespaceMetadataReadException;
-
-    /**
-     * Returns the properties. A missing namespace fails with {@link NoSuchNamespaceException}
-     * caused by the 404 response.
-     */
-    abstract Map<String, String> requireProperties(Namespace namespace)
-        throws NamespaceMetadataReadException;
-  }
-
-  private static final class FoundNamespace extends NamespaceRead {
-    private final ResponseEntity<NamespaceResponse> response;
-
-    FoundNamespace(ResponseEntity<NamespaceResponse> response) {
-      this.response = response;
-    }
-
-    @Override
-    Optional<Map<String, String>> properties(Namespace namespace)
-        throws NamespaceMetadataReadException {
-      return Optional.of(requireProperties(namespace));
-    }
-
-    @Override
-    Map<String, String> requireProperties(Namespace namespace)
-        throws NamespaceMetadataReadException {
-      if (!response.getStatusCode().is2xxSuccessful()) {
-        throw new NamespaceMetadataReadException(
-            namespace,
-            new RESTException("Unexpected namespace response: %s", response.getStatusCodeValue()));
-      }
-      NamespaceResponse body =
-          Optional.ofNullable(response.getBody())
-              .orElseThrow(
-                  () ->
-                      new NamespaceMetadataReadException(
-                          namespace, new RESTException("Namespace response is missing its body")));
-      return Collections.unmodifiableMap(
-          new HashMap<>(
-              Optional.ofNullable(body.getProperties()).orElseGet(Collections::emptyMap)));
-    }
-  }
-
-  private static final class MissingNamespace extends NamespaceRead {
-    private final WebClientResponseException.NotFound notFound;
-
-    MissingNamespace(WebClientResponseException.NotFound notFound) {
-      this.notFound = notFound;
-    }
-
-    @Override
-    Optional<Map<String, String>> properties(Namespace namespace) {
+      return Optional.of(loadNamespaceMetadata(namespace));
+    } catch (NoSuchNamespaceException missing) {
       return Optional.empty();
-    }
-
-    @Override
-    Map<String, String> requireProperties(Namespace namespace)
-        throws NamespaceMetadataReadException {
-      throw new NamespaceMetadataReadException(
-          namespace, new NoSuchNamespaceException(notFound, "Namespace metadata does not exist"));
+    } catch (ValidationException | RESTException failure) {
+      throw new NamespaceMetadataReadException(namespace, failure);
     }
   }
 
@@ -631,7 +559,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
   @Override
   public boolean dropNamespace(Namespace namespace) {
-    String name = requirePathSegment(namespace);
+    String name = namespacePathSegment(namespace);
     try {
       requireSuccess(
           namespaceApi.dropNamespaceV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name).block());
@@ -657,7 +585,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   private boolean updateNamespaceProperties(
       Namespace namespace, Map<String, String> updates, Set<String> removals) {
-    String name = requirePathSegment(namespace);
+    String name = namespacePathSegment(namespace);
     try {
       UpdateNamespacePropertiesResponse response =
           requireBody(
@@ -680,21 +608,15 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     }
   }
 
-  private static String requirePathSegment(Namespace namespace) {
-    return pathSegment(namespace).orElseThrow(() -> invalid(namespace));
-  }
-
-  private static Optional<String> pathSegment(Namespace namespace) {
-    return Optional.of(namespace)
-        .filter(candidate -> candidate.length() == 1)
-        .map(candidate -> candidate.level(0))
-        .filter(
-            name ->
-                !name.isEmpty() && !name.equals(".") && !name.equals("..") && !name.contains("/"));
-  }
-
-  private static ValidationException invalid(Namespace namespace) {
-    return new ValidationException("Namespace '%s' must be one path segment", namespace);
+  private static String namespacePathSegment(Namespace namespace) {
+    if (namespace.length() != 1) {
+      throw new ValidationException("Expected one namespace level, got '%s'", namespace);
+    }
+    String name = namespace.level(0);
+    if (name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/")) {
+      throw new ValidationException("Namespace '%s' is not a single path segment", name);
+    }
+    return name;
   }
 
   private static <T> ResponseEntity<T> requireSuccess(ResponseEntity<T> response) {
