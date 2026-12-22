@@ -68,8 +68,8 @@ public class AnalyzerRunner {
    *   <li>{@code table} present (commit-driven) &rarr; evaluate just that in-memory table via
    *       {@link #analyzeTable(TableDto, List)}; the DB table scan is skipped.
    *   <li>{@code table} absent (full/filtered scan) &rarr; iterate the selected database(s) one at
-   *       a time, delegating each to {@link #analyze(List, String, Optional, Optional)} so the
-   *       per-query working set stays bounded by tables-per-db.
+   *       a time, delegating each to {@link #analyzeDatabase} so the per-query working set stays
+   *       bounded by tables-per-db.
    * </ul>
    */
   public void analyze(AnalyzeRequest request) {
@@ -95,7 +95,11 @@ public class AnalyzerRunner {
         request.getDatabaseName().orElse("<all databases>"),
         dbs.size(),
         selected.size());
-    dbs.forEach(db -> analyze(selected, db, request.getTableName(), request.getTableUuid()));
+    selected.forEach(
+        analyzer ->
+            dbs.forEach(
+                db ->
+                    analyzeDatabase(analyzer, db, request.getTableName(), request.getTableUuid())));
     log.info("Analysis complete for {}", request);
   }
 
@@ -150,7 +154,7 @@ public class AnalyzerRunner {
    * cannot miss a brand-new table whose {@code table_stats} row is not yet visible to a
    * fetch-by-uuid. Shares the per-table decision with the full-scan path via {@link
    * #analyze(OperationAnalyzer, TableDto, Optional, Optional)}; only the load phase differs
-   * (in-memory here, DB query in {@link #analyze(List, String, Optional, Optional)}).
+   * (in-memory here, DB query in {@link #analyzeDatabase}).
    */
   private void analyzeTable(TableDto table, List<OperationAnalyzer> candidates) {
     log.info(
@@ -215,74 +219,86 @@ public class AnalyzerRunner {
   }
 
   @Transactional
-  void analyze(
-      List<OperationAnalyzer> selected,
+  void analyzeDatabase(
+      OperationAnalyzer analyzer,
       String databaseName,
       Optional<String> tableName,
       Optional<String> tableUuid) {
-    List<TableDto> stored =
+
+    // Load the three join inputs unbounded for this database. Aligned page-by-page pagination on
+    // these maps would leave keys in one map's page mismatched with the others' — a table whose
+    // op/history happens to fall in a different page would be misread as "no current op / no
+    // history" and trigger duplicate scheduling. Correctness requires the maps to be complete
+    // relative to the tables being processed; the working set is bounded by tables-in-db, not by
+    // any per-cycle cap.
+    Map<String, TableOperationDto> currentOps =
+        operationsRepo
+            .find(
+                Optional.of(analyzer.getOperationType().toDb()),
+                Optional.empty(),
+                tableUuid,
+                Optional.of(databaseName),
+                tableName,
+                Optional.empty(),
+                Optional.empty(),
+                Pageable.unpaged())
+            .stream()
+            .filter(e -> e.getTableUuid() != null)
+            .map(TableOperationDto::fromRow)
+            .collect(
+                Collectors.toMap(
+                    TableOperationDto::getTableUuid, op -> op, TableOperationDto::mostRecent));
+
+    Map<String, TableOperationsHistoryDto> latestHistory =
+        historyRepo.findLatest(analyzer.getOperationType().toDb(), Pageable.unpaged()).stream()
+            .filter(r -> r.getTableUuid() != null)
+            .map(TableOperationsHistoryDto::fromRow)
+            .collect(
+                Collectors.toMap(
+                    TableOperationsHistoryDto::getTableUuid,
+                    h -> h,
+                    TableOperationsHistoryDto::after));
+
+    List<TableDto> tables =
         statsRepo.find(Optional.of(databaseName), tableName, tableUuid, Pageable.unpaged()).stream()
             .filter(row -> row.getTableUuid() != null)
             .map(TableDto::fromRow)
             .collect(Collectors.toList());
-    Map<String, String> databaseProperties = loadProperties(selected, databaseName, stored);
-    List<TableDto> tables =
-        stored.stream()
-            .map(table -> table.withDatabaseProperties(databaseProperties))
-            .collect(Collectors.toList());
+    Map<String, String> databaseProperties =
+        loadProperties(List.of(analyzer), databaseName, tables);
 
-    // Load all operations and latest history for the batch. Paging these queries separately can
-    // make an existing operation look absent and cause a duplicate recommendation.
-    for (OperationAnalyzer analyzer : selected) {
-      Map<String, TableOperationDto> currentOps =
-          operationsRepo
-              .find(
-                  Optional.of(analyzer.getOperationType().toDb()),
-                  Optional.empty(),
-                  tableUuid,
-                  Optional.of(databaseName),
-                  tableName,
-                  Optional.empty(),
-                  Optional.empty(),
-                  Pageable.unpaged())
-              .stream()
-              .filter(e -> e.getTableUuid() != null)
-              .map(TableOperationDto::fromRow)
-              .collect(
-                  Collectors.toMap(
-                      TableOperationDto::getTableUuid, op -> op, TableOperationDto::mostRecent));
-
-      Map<String, TableOperationsHistoryDto> latestHistory =
-          historyRepo.findLatest(analyzer.getOperationType().toDb(), Pageable.unpaged()).stream()
-              .filter(r -> r.getTableUuid() != null)
-              .map(TableOperationsHistoryDto::fromRow)
-              .collect(
-                  Collectors.toMap(
-                      TableOperationsHistoryDto::getTableUuid,
-                      h -> h,
-                      TableOperationsHistoryDto::after));
-
-      long created =
-          tables.stream()
-              .filter(
-                  table ->
-                      analyze(
-                          analyzer,
-                          table,
-                          Optional.ofNullable(currentOps.get(table.getTableUuid())),
-                          Optional.ofNullable(latestHistory.get(table.getTableUuid()))))
-              .count();
-      log.info(
-          "Finished analyzing Database {}: created {} PENDING {} operation(s)",
-          databaseName,
-          created,
-          analyzer.getOperationType());
-    }
+    /*
+     * Process phase: for each table in this database, run the shared decision via analyze(...)
+     * using the current op and latest-history maps loaded above. The full-scan path differs from
+     * the commit-driven path only in this load phase; the decision is identical.
+     */
+    long created =
+        tables.stream()
+            .filter(
+                table ->
+                    analyze(
+                        analyzer,
+                        table.withDatabaseProperties(databaseProperties),
+                        Optional.ofNullable(currentOps.get(table.getTableUuid())),
+                        Optional.ofNullable(latestHistory.get(table.getTableUuid()))))
+            .count();
+    log.info(
+        "Finished analyzing Database {}: created {} PENDING {} operation(s)",
+        databaseName,
+        created,
+        analyzer.getOperationType());
   }
 
   /**
-   * Evaluates a table against its current operation and latest history. Returns whether it created
-   * a PENDING operation for the scheduler to claim.
+   * Process phase (shared by the commit-driven {@link #analyzeTable} and the full-scan {@link
+   * #analyzeDatabase}): evaluate one {@code (analyzer, table)} against the table's already-loaded
+   * current operation and latest history, and persist a PENDING operation when it is due. Keeping
+   * this phase separate from the load phase lets the commit path reuse the in-memory stats while
+   * sharing the identical opt-in / active-op / cadence decision. Returns whether a PENDING op was
+   * created.
+   *
+   * <p>Named for what it does — analyze and record a PENDING recommendation; it does <i>not</i>
+   * schedule a job (the scheduler claims PENDING rows and submits jobs).
    */
   private boolean analyze(
       OperationAnalyzer analyzer,

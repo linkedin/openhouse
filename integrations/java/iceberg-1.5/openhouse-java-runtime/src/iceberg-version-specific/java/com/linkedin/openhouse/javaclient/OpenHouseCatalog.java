@@ -511,23 +511,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
    */
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
-    String name = namespacePathSegment(namespace);
-    NamespaceResponse response;
-    try {
-      response =
-          requireBody(
-              namespaceApi
-                  .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name)
-                  .timeout(NAMESPACE_READ_TIMEOUT)
-                  .block());
-    } catch (WebClientResponseException.NotFound failure) {
-      throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
-    } catch (RuntimeException failure) {
-      throw namespaceFailure(failure);
-    }
-    return Collections.unmodifiableMap(
-        new HashMap<>(
-            Optional.ofNullable(response.getProperties()).orElseGet(Collections::emptyMap)));
+    return loadNamespaceProperties(namespace);
   }
 
   /**
@@ -581,6 +565,26 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   @Override
   public boolean removeProperties(Namespace namespace, Set<String> properties) {
     return updateNamespaceProperties(namespace, Collections.emptyMap(), properties);
+  }
+
+  private Map<String, String> loadNamespaceProperties(Namespace namespace) {
+    String name = namespacePathSegment(namespace);
+    NamespaceResponse response;
+    try {
+      response =
+          requireBody(
+              namespaceApi
+                  .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name)
+                  .timeout(NAMESPACE_READ_TIMEOUT)
+                  .block());
+    } catch (WebClientResponseException.NotFound failure) {
+      throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
+    } catch (RuntimeException failure) {
+      throw namespaceFailure(failure);
+    }
+    return Collections.unmodifiableMap(
+        new HashMap<>(
+            Optional.ofNullable(response.getProperties()).orElseGet(Collections::emptyMap)));
   }
 
   private boolean updateNamespaceProperties(
