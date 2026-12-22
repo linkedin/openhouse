@@ -18,7 +18,6 @@ import io.opentelemetry.api.common.Attributes;
 import java.io.IOException;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -783,20 +782,15 @@ public final class Operations implements AutoCloseable {
   }
 
   /**
-   * Collect and publish table stats for a given fully-qualified table name.
+   * Collect table stats for a given fully-qualified table name.
    *
    * @param fqtn fully-qualified table name
+   * @return collected Iceberg table stats
    */
   public IcebergTableStats collectTableStats(String fqtn) {
     Table table = getTable(fqtn);
-
-    try {
-      TableStatsCollector tableStatsCollector = new TableStatsCollector(spark, table);
-      return tableStatsCollector.collectTableStats();
-    } catch (Exception e) {
-      log.error("Failed to collect table stats for table: {}", fqtn, e);
-      return null;
-    }
+    TableStatsCollector tableStatsCollector = new TableStatsCollector(spark, table);
+    return tableStatsCollector.collectTableStats();
   }
 
   /**
@@ -807,21 +801,15 @@ public final class Operations implements AutoCloseable {
    */
   public List<CommitEventTable> collectCommitEventTable(String fqtn) {
     Table table = getTable(fqtn);
-
-    try {
-      TableStatsCollector tableStatsCollector = new TableStatsCollector(spark, table);
-      return tableStatsCollector.collectCommitEventTable();
-    } catch (Exception e) {
-      log.error("Failed to collect commit events for table: {}", fqtn, e);
-      return Collections.emptyList();
-    }
+    TableStatsCollector tableStatsCollector = new TableStatsCollector(spark, table);
+    return tableStatsCollector.collectCommitEventTable();
   }
 
   /**
    * Collect partition-level commit events for a given fully-qualified table name.
    *
-   * <p>Returns one record per (commit_id, partition) pair. Returns empty list for unpartitioned
-   * tables or errors.
+   * <p>Returns one record per (commit_id, partition) pair. Returns an empty list for unpartitioned
+   * tables.
    *
    * @param fqtn fully-qualified table name
    * @return List of CommitEventTablePartitions objects (event_timestamp_ms will be set at publish
@@ -829,14 +817,8 @@ public final class Operations implements AutoCloseable {
    */
   public List<CommitEventTablePartitions> collectCommitEventTablePartitions(String fqtn) {
     Table table = getTable(fqtn);
-
-    try {
-      TableStatsCollector tableStatsCollector = new TableStatsCollector(spark, table);
-      return tableStatsCollector.collectCommitEventTablePartitions();
-    } catch (Exception e) {
-      log.error("Failed to collect partition events for table: {}", fqtn, e);
-      return Collections.emptyList();
-    }
+    TableStatsCollector tableStatsCollector = new TableStatsCollector(spark, table);
+    return tableStatsCollector.collectCommitEventTablePartitions();
   }
 
   /**
@@ -858,21 +840,13 @@ public final class Operations implements AutoCloseable {
    *   <li>Includes aggregated statistics from data_files metadata table
    * </ul>
    *
-   * <p>Returns empty list on errors.
-   *
    * @param fqtn fully-qualified table name
    * @return List of CommitEventTablePartitionStats objects (event_timestamp_ms will be set at
    *     publish time)
    */
   public List<CommitEventTablePartitionStats> collectCommitEventTablePartitionStats(String fqtn) {
     Table table = getTable(fqtn);
-
-    try {
-      TableStatsCollector tableStatsCollector = new TableStatsCollector(spark, table);
-      return tableStatsCollector.collectCommitEventTablePartitionStats();
-    } catch (Exception e) {
-      log.error("Failed to collect partition stats for table: {}", fqtn, e);
-      return Collections.emptyList();
-    }
+    TableStatsCollector tableStatsCollector = new TableStatsCollector(spark, table);
+    return tableStatsCollector.collectCommitEventTablePartitionStats();
   }
 }
