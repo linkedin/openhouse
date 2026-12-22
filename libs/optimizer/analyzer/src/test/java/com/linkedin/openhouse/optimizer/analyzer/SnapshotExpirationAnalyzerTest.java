@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class SnapshotExpirationAnalyzerTest {
   private static final String UUID = "uuid-1";
@@ -40,6 +41,22 @@ class SnapshotExpirationAnalyzerTest {
     assertThat(analyzer.isEnabled(other)).isFalse();
     assertThat(analyzer(Set.of("*"), Duration.ofHours(72), Duration.ofHours(12)).isEnabled(other))
         .isTrue();
+  }
+
+  @Test
+  void enabledBeanRunsOnlyInTheListedDatabases() {
+    new ApplicationContextRunner()
+        .withUserConfiguration(SnapshotExpirationAnalyzer.class)
+        .withPropertyValues(
+            "analyzer.snapshot-expiration.enabled=true", "snapshot-expiration.databases=db1, db2")
+        .run(
+            context -> {
+              SnapshotExpirationAnalyzer enabled =
+                  context.getBean(SnapshotExpirationAnalyzer.class);
+              assertThat(enabled.isEnabled(TABLE.toBuilder().databaseName("db2").build())).isTrue();
+              assertThat(enabled.isEnabled(TABLE.toBuilder().databaseName("db3").build()))
+                  .isFalse();
+            });
   }
 
   @Test

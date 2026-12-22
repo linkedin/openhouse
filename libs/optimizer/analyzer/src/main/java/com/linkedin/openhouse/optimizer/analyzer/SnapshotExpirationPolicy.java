@@ -17,10 +17,10 @@ import lombok.Value;
  * <p>The values match what the snapshot expiration job applies, so the assessment and the job agree
  * on what is removable. The age limit comes from the OpenHouse history policy ({@code
  * policies.history.maxAge} and {@code granularity}); without one, the job applies three days. The
- * version limit comes from {@code policies.history.versions}, where zero means no limit. The branch
- * and tag age comes from {@code history.expire.max-ref-age-ms}; without it, Iceberg keeps every
- * branch and tag that sets no age of its own. The minimum snapshots kept on a branch comes from
- * {@code history.expire.min-snapshots-to-keep}, which Iceberg defaults to one.
+ * version limit comes from {@code policies.history.versions}, when it is set. The branch and tag
+ * age comes from {@code history.expire.max-ref-age-ms}; without it, Iceberg keeps every branch and
+ * tag that sets no age of its own. The minimum snapshots kept on a branch comes from {@code
+ * history.expire.min-snapshots-to-keep}, which Iceberg defaults to one.
  */
 @Value
 class SnapshotExpirationPolicy {
@@ -37,8 +37,8 @@ class SnapshotExpirationPolicy {
   /** Snapshots older than this are removable unless a branch or tag keeps them. */
   @NonNull Duration maxSnapshotAge;
 
-  /** Most snapshots to keep; zero means no version limit. */
-  int maxVersions;
+  /** Most snapshots to keep, when the history policy sets a version limit. */
+  @NonNull Optional<Integer> maxVersions;
 
   /**
    * Branches and tags, other than {@code main}, whose snapshot is older than this are removable.
@@ -58,7 +58,7 @@ class SnapshotExpirationPolicy {
             .filter(JsonNode::isObject);
     return new SnapshotExpirationPolicy(
         history.flatMap(SnapshotExpirationPolicy::maxSnapshotAge).orElse(DEFAULT_MAX_SNAPSHOT_AGE),
-        history.flatMap(policy -> positiveInt(policy.get("versions"))).orElse(0),
+        history.flatMap(policy -> positiveInt(policy.get("versions"))),
         positiveLong(properties.get(MAX_REF_AGE_PROPERTY)).map(Duration::ofMillis),
         positiveLong(properties.get(MIN_SNAPSHOTS_TO_KEEP_PROPERTY))
             .map(Long::intValue)
