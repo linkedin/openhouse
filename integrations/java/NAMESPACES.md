@@ -95,10 +95,9 @@ value.
 | Unset | Unset | `Optional.empty()` | Off |
 
 A changed table or database value applies to the next analysis of each table that has a stats
-row in the optimizer database. Jobs already queued run as queued. Each scan reads the
-database values once per database and shares them across its tables. Commit-driven analysis
-reads the database values for the committed table's database. Both paths read only when some
-table in scope lacks the key.
+row in the optimizer database. Jobs already queued run as queued. Each scan reads each
+database's values once, before analysis, and shares them across its tables and analyzers.
+Commit-driven analysis reads the committed table's database.
 
 Configure `optimizer.catalog.uri` in both the optimizer service and the standalone analyzer.
 It is the catalog's Tables Service URL for both table and namespace requests. Set
@@ -118,9 +117,8 @@ When the optimizer can't use database values, only table values apply:
 
 The optimizer logs a warning for each failed read.
 
-Scans read databases one at a time. When a scan reads database values and the Tables Service
-stops responding, each read adds up to 30 seconds per database, which also delays the other
-analyzers in that scan.
+Scans read databases one at a time. When the Tables Service stops responding, each read adds
+up to 30 seconds per database before the scan analyzes any table.
 
 ## Version and deployment
 

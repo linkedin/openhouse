@@ -82,10 +82,7 @@ public class AnalyzerRunner {
     }
     if (request.getTable().isPresent()) {
       TableDto table = request.getTable().get();
-      analyzeTable(
-          table.withDatabaseProperties(
-              loadProperties(selected, table.getDatabaseName(), List.of(table))),
-          selected);
+      analyzeTable(table.withDatabaseProperties(loadProperties(table.getDatabaseName())), selected);
       return;
     }
     List<String> dbs =
@@ -95,19 +92,23 @@ public class AnalyzerRunner {
         request.getDatabaseName().orElse("<all databases>"),
         dbs.size(),
         selected.size());
+    Map<String, Map<String, String>> databaseProperties =
+        dbs.stream().collect(Collectors.toMap(db -> db, this::loadProperties));
     selected.forEach(
         analyzer ->
             dbs.forEach(
                 db ->
-                    analyzeDatabase(analyzer, db, request.getTableName(), request.getTableUuid())));
+                    analyzeDatabase(
+                        analyzer,
+                        db,
+                        databaseProperties.get(db),
+                        request.getTableName(),
+                        request.getTableUuid())));
     log.info("Analysis complete for {}", request);
   }
 
-  private Map<String, String> loadProperties(
-      List<OperationAnalyzer> selected, String database, List<TableDto> tables) {
-    if (catalog.isEmpty()
-        || selected.stream()
-            .noneMatch(analyzer -> tables.stream().anyMatch(analyzer::readsDatabaseProperties))) {
+  private Map<String, String> loadProperties(String database) {
+    if (catalog.isEmpty()) {
       return Map.of();
     }
     try {
@@ -222,6 +223,7 @@ public class AnalyzerRunner {
   void analyzeDatabase(
       OperationAnalyzer analyzer,
       String databaseName,
+      Map<String, String> databaseProperties,
       Optional<String> tableName,
       Optional<String> tableUuid) {
 
@@ -264,8 +266,6 @@ public class AnalyzerRunner {
             .filter(row -> row.getTableUuid() != null)
             .map(TableDto::fromRow)
             .collect(Collectors.toList());
-    Map<String, String> databaseProperties =
-        loadProperties(List.of(analyzer), databaseName, tables);
 
     /*
      * Process phase: for each table in this database, run the shared decision via analyze(...)

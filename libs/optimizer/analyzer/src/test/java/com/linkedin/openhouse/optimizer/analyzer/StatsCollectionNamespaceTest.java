@@ -134,25 +134,7 @@ class StatsCollectionNamespaceTest {
   }
 
   @Test
-  void noDatabaseReadWhenNoSelectedAnalyzerUsesDatabaseValues() throws Exception {
-    try (MockWebServer tables = new MockWebServer();
-        AnnotationConfigApplicationContext context =
-            optimizerContext(
-                "optimizer.catalog.uri=" + tables.url("/"),
-                "analyzer.stats.enabled=false",
-                "analyzer.ofd.enabled=true")) {
-      when(context.getBean(TableStatsRepository.class).find(any(), any(), any(), any()))
-          .thenReturn(List.of(table("sales", "orders").toRow()));
-      AnalyzerRunner runner = context.getBean(AnalyzerRunner.class);
-      runner.analyze(AnalyzeRequest.builder().databaseName("sales").build());
-      runner.analyze(AnalyzeRequest.builder().table(table("sales", "orders")).build());
-      assertThat(tables.getRequestCount()).isZero();
-    }
-  }
-
-  @Test
-  void commitUsesDatabaseDefaultsWithoutPersistingThemAndSkipsTheReadForExplicitValues()
-      throws Exception {
+  void commitUsesDatabaseDefaultsWithoutPersistingThemAndExplicitTableValuesWin() throws Exception {
     try (MockWebServer tables = new MockWebServer();
         AnnotationConfigApplicationContext context =
             optimizerContext("optimizer.catalog.uri=" + tables.url("/"))) {
@@ -173,13 +155,14 @@ class StatsCollectionNamespaceTest {
               .toBuilder()
               .tableProperties(Map.of(STATS_ENABLED_PROPERTY, "TRUE"))
               .build();
+      tables.enqueue(defaults("sales", "false"));
       runner.analyze(AnalyzeRequest.builder().table(explicit).build());
-      assertThat(tables.getRequestCount()).isEqualTo(2);
+      assertThat(tables.getRequestCount()).isEqualTo(3);
       verify(operations).save(argThat(row -> row.getTableName().equals("explicit")));
       verify(operations, times(2)).save(any());
       tables.enqueue(new MockResponse().setResponseCode(503));
       runner.analyze(AnalyzeRequest.builder().table(orders).build());
-      assertThat(tables.getRequestCount()).isEqualTo(3);
+      assertThat(tables.getRequestCount()).isEqualTo(4);
       verify(operations, times(2)).save(any());
     }
   }
