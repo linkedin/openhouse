@@ -365,7 +365,7 @@ class TableMetricsExporterTest {
   private static double dueWithin(
       SimpleMeterRegistry registry, String cluster, OperationType opType, String le) {
     return registry
-        .get(TableMetricsExporter.METRIC_DUE_WITHIN_TABLES)
+        .get(TableMetricsExporter.METRIC_COMPLIANT_TABLES)
         .tag("cluster", cluster)
         .tag("source", opType.name())
         .tag("metric", TableMetrics.DUE_AT)
@@ -377,7 +377,7 @@ class TableMetricsExporterTest {
   private static double freshWithin(
       SimpleMeterRegistry registry, String cluster, OperationType opType, String le) {
     return registry
-        .get(TableMetricsExporter.METRIC_FRESH_WITHIN_TABLES)
+        .get(TableMetricsExporter.METRIC_OBSERVED_TABLES)
         .tag("cluster", cluster)
         .tag("source", opType.name())
         .tag("metric", TableMetrics.DUE_AT)

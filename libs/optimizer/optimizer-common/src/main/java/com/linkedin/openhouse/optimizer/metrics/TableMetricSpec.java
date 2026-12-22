@@ -23,9 +23,9 @@ public class TableMetricSpec {
   public enum Mode {
     /**
      * Value is a {@code due_at} epoch timestamp in milliseconds. Exports cumulative {@code
-     * due.within.tables} and {@code fresh.within.tables} counts across {@code le} in {@code 1h, 6h,
-     * 12h, 24h, 48h, 72h, 7d, 14d}, plus {@code total.tables} and {@code broken.tables} ({@code
-     * value <= 0}). Both compliance deadlines and freshness windows are selected at query time.
+     * compliant.tables} and {@code observed.tables} counts across {@code le} in {@code 1h, 6h, 12h,
+     * 24h, 48h, 72h, 7d, 14d}, plus {@code total.tables} and {@code broken.tables} ({@code value <=
+     * 0}). Both compliance deadlines and freshness windows are selected at query time.
      */
     AGE_BUCKETS,
     /**

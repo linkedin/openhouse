@@ -26,11 +26,12 @@ import lombok.extern.slf4j.Slf4j;
  * per spec over {@code idx_table_metrics_export}, and publishes low-cardinality gauges dimensioned
  * only by {@code (cluster, source, metric)} — never {@code table_uuid}.
  *
- * <p>For {@link Mode#AGE_BUCKETS} specs, {@code optimizer.metrics.due.within.tables} and {@code
- * optimizer.metrics.fresh.within.tables} carry a {@code le} tag ({@code 1h, 6h, 12h, 24h, 48h, 72h,
- * 7d, 14d}). Both are strictly <strong>cumulative</strong>, so dashboards and SLO queries select a
- * single {@code le} window rather than summing across {@code le}. Both compliance deadlines and
- * freshness windows ({@code stale(W) = total - fresh_within{le=W}}) are evaluated at query time.
+ * <p>For {@link Mode#AGE_BUCKETS} specs, {@code optimizer.metrics.compliant.tables} and {@code
+ * optimizer.metrics.observed.tables} carry a {@code le} tag ({@code 1h, 6h, 12h, 24h, 48h, 72h, 7d,
+ * 14d}). Both are strictly <strong>cumulative</strong>, so dashboards and SLO queries select a
+ * single {@code le} window rather than summing across {@code le}. Compliance SLO is {@code
+ * compliant.tables{le=W} / total.tables}, and freshness SLO is {@code observed.tables{le=W} /
+ * total.tables} ({@code stale(W) = total - observed{le=W}}).
  *
  * <p>Each series initializes its gauges to {@link Double#NaN} until its first successful query so
  * an unmeasured or failing series is never indistinguishable from a valid zero count/sum.
@@ -38,8 +39,8 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class TableMetricsExporter {
 
-  static final String METRIC_DUE_WITHIN_TABLES = "optimizer.metrics.due.within.tables";
-  static final String METRIC_FRESH_WITHIN_TABLES = "optimizer.metrics.fresh.within.tables";
+  static final String METRIC_COMPLIANT_TABLES = "optimizer.metrics.compliant.tables";
+  static final String METRIC_OBSERVED_TABLES = "optimizer.metrics.observed.tables";
   static final String METRIC_TOTAL_TABLES = "optimizer.metrics.total.tables";
   static final String METRIC_BROKEN_TABLES = "optimizer.metrics.broken.tables";
   static final String METRIC_VALUE_SUM = "optimizer.metrics.value.sum";
@@ -98,18 +99,18 @@ public class TableMetricsExporter {
         .register(meterRegistry);
     if (spec.getMode() == Mode.AGE_BUCKETS) {
       for (String le : AGE_BUCKET_LABELS) {
-        AtomicReference<Double> dueBucket = new AtomicReference<>(Double.NaN);
-        gauges.dueBuckets.put(le, dueBucket);
-        Gauge.builder(METRIC_DUE_WITHIN_TABLES, dueBucket, AtomicReference::get)
+        AtomicReference<Double> compliantBucket = new AtomicReference<>(Double.NaN);
+        gauges.compliantBuckets.put(le, compliantBucket);
+        Gauge.builder(METRIC_COMPLIANT_TABLES, compliantBucket, AtomicReference::get)
             .tag("cluster", cluster)
             .tag("source", source)
             .tag("metric", metric)
             .tag("le", le)
             .register(meterRegistry);
 
-        AtomicReference<Double> freshBucket = new AtomicReference<>(Double.NaN);
-        gauges.freshBuckets.put(le, freshBucket);
-        Gauge.builder(METRIC_FRESH_WITHIN_TABLES, freshBucket, AtomicReference::get)
+        AtomicReference<Double> observedBucket = new AtomicReference<>(Double.NaN);
+        gauges.observedBuckets.put(le, observedBucket);
+        Gauge.builder(METRIC_OBSERVED_TABLES, observedBucket, AtomicReference::get)
             .tag("cluster", cluster)
             .tag("source", source)
             .tag("metric", metric)
@@ -170,22 +171,22 @@ public class TableMetricsExporter {
                   (double) t14d.toEpochMilli());
           gauges.totalTables.set((double) summary.getTotalCount());
           gauges.brokenTables.set((double) summary.getBrokenCount());
-          gauges.freshBuckets.get("1h").set((double) summary.getFreshLe1hCount());
-          gauges.freshBuckets.get("6h").set((double) summary.getFreshLe6hCount());
-          gauges.freshBuckets.get("12h").set((double) summary.getFreshLe12hCount());
-          gauges.freshBuckets.get("24h").set((double) summary.getFreshLe24hCount());
-          gauges.freshBuckets.get("48h").set((double) summary.getFreshLe48hCount());
-          gauges.freshBuckets.get("72h").set((double) summary.getFreshLe72hCount());
-          gauges.freshBuckets.get("7d").set((double) summary.getFreshLe7dCount());
-          gauges.freshBuckets.get("14d").set((double) summary.getFreshLe14dCount());
-          gauges.dueBuckets.get("1h").set((double) summary.getDueLe1hCount());
-          gauges.dueBuckets.get("6h").set((double) summary.getDueLe6hCount());
-          gauges.dueBuckets.get("12h").set((double) summary.getDueLe12hCount());
-          gauges.dueBuckets.get("24h").set((double) summary.getDueLe24hCount());
-          gauges.dueBuckets.get("48h").set((double) summary.getDueLe48hCount());
-          gauges.dueBuckets.get("72h").set((double) summary.getDueLe72hCount());
-          gauges.dueBuckets.get("7d").set((double) summary.getDueLe7dCount());
-          gauges.dueBuckets.get("14d").set((double) summary.getDueLe14dCount());
+          gauges.observedBuckets.get("1h").set((double) summary.getFreshLe1hCount());
+          gauges.observedBuckets.get("6h").set((double) summary.getFreshLe6hCount());
+          gauges.observedBuckets.get("12h").set((double) summary.getFreshLe12hCount());
+          gauges.observedBuckets.get("24h").set((double) summary.getFreshLe24hCount());
+          gauges.observedBuckets.get("48h").set((double) summary.getFreshLe48hCount());
+          gauges.observedBuckets.get("72h").set((double) summary.getFreshLe72hCount());
+          gauges.observedBuckets.get("7d").set((double) summary.getFreshLe7dCount());
+          gauges.observedBuckets.get("14d").set((double) summary.getFreshLe14dCount());
+          gauges.compliantBuckets.get("1h").set((double) summary.getDueLe1hCount());
+          gauges.compliantBuckets.get("6h").set((double) summary.getDueLe6hCount());
+          gauges.compliantBuckets.get("12h").set((double) summary.getDueLe12hCount());
+          gauges.compliantBuckets.get("24h").set((double) summary.getDueLe24hCount());
+          gauges.compliantBuckets.get("48h").set((double) summary.getDueLe48hCount());
+          gauges.compliantBuckets.get("72h").set((double) summary.getDueLe72hCount());
+          gauges.compliantBuckets.get("7d").set((double) summary.getDueLe7dCount());
+          gauges.compliantBuckets.get("14d").set((double) summary.getDueLe14dCount());
         } else {
           SumSummary summary = metricsRepository.summarizeSum(spec.getSource(), spec.getMetric());
           gauges.totalTables.set((double) summary.getTotalCount());
@@ -217,8 +218,8 @@ public class TableMetricsExporter {
   }
 
   private static final class SpecGauges {
-    final Map<String, AtomicReference<Double>> dueBuckets = new LinkedHashMap<>();
-    final Map<String, AtomicReference<Double>> freshBuckets = new LinkedHashMap<>();
+    final Map<String, AtomicReference<Double>> compliantBuckets = new LinkedHashMap<>();
+    final Map<String, AtomicReference<Double>> observedBuckets = new LinkedHashMap<>();
     final AtomicReference<Double> totalTables = new AtomicReference<>(Double.NaN);
     final AtomicReference<Double> brokenTables = new AtomicReference<>(Double.NaN);
     final AtomicReference<Double> valueSum = new AtomicReference<>(Double.NaN);
