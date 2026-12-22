@@ -459,6 +459,19 @@ class OptimizerDataServiceImplTest {
   }
 
   @Test
+  void upsertTableStats_newerCommitReplacesStoredSnapshotExpirationAssessment() {
+    String tableUuid = UUID.randomUUID().toString();
+    Instant olderCommit = Instant.parse("2026-12-21T11:00:00Z");
+    Instant newerCommit = Instant.parse("2026-12-21T12:00:00Z");
+    service.upsertTableStats(statsWithAssessment(tableUuid, olderCommit, olderCommit));
+    service.upsertTableStats(statsWithAssessment(tableUuid, newerCommit, newerCommit));
+
+    assertThat(service.getSnapshotExpiration(tableUuid))
+        .map(SnapshotExpirationDto::getMetadataUpdatedAt)
+        .contains(newerCommit);
+  }
+
+  @Test
   void deleteTableData_removesSnapshotExpirationAssessment() {
     String tableUuid = UUID.randomUUID().toString();
     Instant committedAt = Instant.parse("2026-12-21T12:00:00Z");

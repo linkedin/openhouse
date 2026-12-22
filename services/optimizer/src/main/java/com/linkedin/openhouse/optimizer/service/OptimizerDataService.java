@@ -69,11 +69,11 @@ public interface OptimizerDataService {
   Optional<SnapshotExpirationDto> getSnapshotExpiration(String tableUuid);
 
   /**
-   * Delete the current optimizer state for {@code tableUuid} — its stats row and its queued/active
-   * operations — so a dropped table is no longer analyzed or scheduled. History (stats history and
-   * operations history) is kept: it ages out by TTL and remains available for historical/offline
-   * use. Idempotent: deleting a table with no rows is a no-op. Called when a table is dropped. Does
-   * <em>not</em> trigger analysis.
+   * Delete the current optimizer state for {@code tableUuid}: its stats row, its snapshot
+   * expiration assessment and its queued/active operations, so a dropped table is no longer
+   * analyzed or scheduled. History (stats history and operations history) is kept: it ages out by
+   * TTL and remains available for historical/offline use. Idempotent: deleting a table with no rows
+   * is a no-op. Called when a table is dropped. Does <em>not</em> trigger analysis.
    */
   void deleteTableData(String tableUuid);
 

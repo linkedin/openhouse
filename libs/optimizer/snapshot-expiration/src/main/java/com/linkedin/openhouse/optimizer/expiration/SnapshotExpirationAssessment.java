@@ -3,6 +3,7 @@ package com.linkedin.openhouse.optimizer.expiration;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -20,27 +21,44 @@ import lombok.Value;
  * Whether a table has snapshot expiration work, read from its snapshot list.
  *
  * <p>Work exists only where expiration makes deleted data unreachable. A retained snapshot is
- * <i>exposing</i> when a later commit on its line removed data it can still see, so time travel to
- * it reaches deleted data. A table that only appends, or only compacts, has no exposing snapshot
- * and never has work, however many snapshots it keeps.
+ * <i>exposing</i> when it can still see data that a later commit removed: a later commit on its
+ * line removed rows, or a later table replace reset the table. Time travel to an exposing snapshot
+ * reaches deleted data. A table that only appends, or only compacts, has no exposing snapshot and
+ * never has work, however many snapshots it keeps.
  *
- * <p>Each exposing item snapshot expiration could remove (an exposing snapshot, or a stale branch
- * or tag on one) has the moment it became, or will become, removable. The assessment keeps two of
- * those moments:
+ * <p>Each exposing snapshot has the moment that the snapshot expiration job first removes it, if
+ * the table does not change. The assessment keeps two of those moments:
  *
  * <ul>
- *   <li>{@link #getExpirableSince()}: the earliest moment among items removable now. The table is
- *       due; the deadline for expiring it counts from here.
- *   <li>{@link #getNextDueAt()}: the earliest moment among items not yet removable, if the table
- *       does not change. Absent when nothing becomes removable without a new commit.
+ *   <li>{@link #expirableSince}: the earliest moment that has passed. The table is due; the
+ *       deadline for expiring it counts from here.
+ *   <li>{@link #nextDueAt}: the earliest moment still to come. Empty when no exposing snapshot
+ *       becomes removable without a new commit.
  * </ul>
  *
- * <p>The assessment follows the snapshot expiration job's two phases: snapshots older than the age
- * limit go first, then, if more snapshots remain than the version limit, the oldest beyond it.
+ * <p>The moments follow the job, which runs Iceberg's snapshot removal in two phases. A branch or
+ * tag other than {@code main} is dropped once its snapshot is older than its age limit; until then
+ * a tag keeps its snapshot and a branch keeps its newest minimum snapshots. The age phase also
+ * keeps each branch's ancestors younger than the branch's own snapshot age limit, or the job's age
+ * limit, and every snapshot outside all branches and tags that is younger than the job's age limit.
+ * If more snapshots remain than the version limit, the version phase then keeps only what branches
+ * and tags keep, with the version limit as the minimum of every branch that sets none.
  */
 @Value
 public class SnapshotExpirationAssessment {
   private static final String MAIN_BRANCH = "main";
+  private static final String DELETE_OPERATION = "delete";
+  private static final String REPLACE_OPERATION = "replace";
+  private static final List<String> REMOVAL_COUNTS =
+      Arrays.asList(
+          "deleted-data-files",
+          "deleted-records",
+          "added-delete-files",
+          "added-position-deletes",
+          "added-equality-deletes");
+
+  /** A moment that never comes: {@code main} is never dropped, and keeps its newest snapshots. */
+  private static final Instant NEVER = Instant.MAX;
 
   /** When the assessed metadata was committed. */
   @NonNull Instant metadataUpdatedAt;
@@ -48,20 +66,12 @@ public class SnapshotExpirationAssessment {
   /** When the assessment was made. */
   @NonNull Instant assessedAt;
 
-  Instant expirableSince;
+  @NonNull Optional<Instant> expirableSince;
 
-  Instant nextDueAt;
+  @NonNull Optional<Instant> nextDueAt;
 
   /** Whether any retained snapshot is exposing, removable now or not. */
   boolean retainedDeletes;
-
-  public Optional<Instant> getExpirableSince() {
-    return Optional.ofNullable(expirableSince);
-  }
-
-  public Optional<Instant> getNextDueAt() {
-    return Optional.ofNullable(nextDueAt);
-  }
 
   /** Assesses the table as of {@code now}. */
   public static SnapshotExpirationAssessment assess(TableSnapshots table, Instant now) {
@@ -69,30 +79,39 @@ public class SnapshotExpirationAssessment {
         SnapshotExpirationPolicy.fromTableProperties(table.getProperties());
     Map<Long, TableSnapshots.Snapshot> snapshotsById =
         table.getSnapshots().stream()
-            .collect(Collectors.toMap(TableSnapshots.Snapshot::getSnapshotId, Function.identity()));
-    Set<Long> exposing = exposingSnapshots(snapshotsById);
-
-    List<TableSnapshots.Reference> liveReferences =
+            .collect(Collectors.toMap(TableSnapshots.Snapshot::getId, Function.identity()));
+    List<Line> lines =
         table.getReferences().stream()
             .filter(reference -> snapshotsById.containsKey(reference.getSnapshotId()))
-            .filter(
+            .map(
                 reference ->
-                    referenceRemovableAt(reference, snapshotsById, policy)
-                        .map(removableAt -> removableAt.isAfter(now))
-                        .orElse(true))
+                    new Line(
+                        reference,
+                        reference.isBranch()
+                            ? ancestry(reference.getSnapshotId(), snapshotsById)
+                            : Collections.singletonList(reference.getSnapshotId())))
             .collect(Collectors.toList());
-    Set<Long> keptByReferences =
-        liveReferences.stream()
-            .flatMap(reference -> keptSnapshots(reference, snapshotsById, policy).stream())
-            .collect(Collectors.toSet());
+    Set<Long> exposing = exposingSnapshots(table.getSnapshots(), snapshotsById);
 
+    boolean versionPhaseRuns =
+        policy.getMaxVersions() > 0
+            && table.getSnapshots().stream()
+                    .filter(
+                        snapshot ->
+                            agePhaseRemovesAt(snapshot, lines, snapshotsById, policy).isAfter(now))
+                    .count()
+                > policy.getMaxVersions();
     List<Instant> removableMoments =
-        Stream.of(
-                expiredReferenceMoments(table, snapshotsById, exposing, policy),
-                agedSnapshotMoments(table, keptByReferences, exposing, policy),
-                excessVersionMoments(
-                    table, snapshotsById, liveReferences, keptByReferences, exposing, policy, now))
-            .flatMap(Function.identity())
+        exposing.stream()
+            .map(snapshotsById::get)
+            .map(
+                snapshot ->
+                    versionPhaseRuns
+                        ? earlier(
+                            agePhaseRemovesAt(snapshot, lines, snapshotsById, policy),
+                            versionPhaseRemovesAt(snapshot, lines, snapshotsById, policy))
+                        : agePhaseRemovesAt(snapshot, lines, snapshotsById, policy))
+            .filter(moment -> !NEVER.equals(moment))
             .collect(Collectors.toList());
 
     return new SnapshotExpirationAssessment(
@@ -100,147 +119,191 @@ public class SnapshotExpirationAssessment {
         now,
         removableMoments.stream()
             .filter(moment -> !moment.isAfter(now))
-            .min(Comparator.naturalOrder())
-            .orElse(null),
+            .min(Comparator.naturalOrder()),
         removableMoments.stream()
             .filter(moment -> moment.isAfter(now))
-            .min(Comparator.naturalOrder())
-            .orElse(null),
+            .min(Comparator.naturalOrder()),
         !exposing.isEmpty());
   }
 
   /**
    * Snapshots that can still see data a later commit removed: the parent of each data-removing
-   * snapshot and that parent's retained ancestors.
+   * snapshot with that parent's retained ancestors, and every snapshot older than a table replace,
+   * which commits a snapshot without a parent.
    */
-  private static Set<Long> exposingSnapshots(Map<Long, TableSnapshots.Snapshot> snapshotsById) {
-    return snapshotsById.values().stream()
-        .filter(TableSnapshots.Snapshot::isRemovedData)
-        .map(TableSnapshots.Snapshot::getParentSnapshotId)
-        .filter(Optional::isPresent)
-        .flatMap(parent -> ancestry(parent.get(), snapshotsById).stream())
-        .collect(Collectors.toSet());
+  private static Set<Long> exposingSnapshots(
+      List<TableSnapshots.Snapshot> snapshots, Map<Long, TableSnapshots.Snapshot> snapshotsById) {
+    Stream<Long> beforeRemovals =
+        snapshots.stream()
+            .filter(SnapshotExpirationAssessment::removesData)
+            .map(TableSnapshots.Snapshot::getParentId)
+            .filter(Optional::isPresent)
+            .flatMap(parent -> ancestry(parent.get(), snapshotsById).stream());
+    Stream<Long> beforeReplaces =
+        snapshots.stream()
+            .filter(snapshot -> !snapshot.getParentId().isPresent())
+            .flatMap(
+                replace ->
+                    snapshots.stream()
+                        .filter(older -> older.getCreatedAt().isBefore(replace.getCreatedAt())))
+            .map(TableSnapshots.Snapshot::getId);
+    return Stream.concat(beforeRemovals, beforeReplaces).collect(Collectors.toSet());
   }
 
   /**
-   * When a branch or tag other than {@code main} becomes removable: its snapshot's creation plus
-   * the reference's age limit. Empty for {@code main}, which never expires.
+   * Whether the commit removed rows: a delete, or an overwrite that removed data files or rows or
+   * added delete files (merge-on-read). A replace, such as compaction, rewrites the same rows and
+   * removes none.
    */
-  private static Optional<Instant> referenceRemovableAt(
+  private static boolean removesData(TableSnapshots.Snapshot snapshot) {
+    Optional<String> operation = snapshot.getOperation();
+    return !operation.filter(REPLACE_OPERATION::equals).isPresent()
+        && (operation.filter(DELETE_OPERATION::equals).isPresent()
+            || REMOVAL_COUNTS.stream()
+                .map(snapshot.getSummary()::get)
+                .anyMatch(SnapshotExpirationAssessment::positive));
+  }
+
+  private static boolean positive(String count) {
+    try {
+      return count != null && Long.parseLong(count.trim()) > 0;
+    } catch (NumberFormatException malformed) {
+      return false;
+    }
+  }
+
+  /**
+   * When the age phase first removes the snapshot. While a live branch or tag still has the
+   * snapshot on its line, the job removes it as soon as none of them keeps it. Once every branch
+   * and tag on it has been dropped, the job keeps it until it is older than the job's age limit.
+   */
+  private static Instant agePhaseRemovesAt(
+      TableSnapshots.Snapshot snapshot,
+      List<Line> lines,
+      Map<Long, TableSnapshots.Snapshot> snapshotsById,
+      SnapshotExpirationPolicy policy) {
+    Instant keptUntil =
+        lines.stream()
+            .filter(line -> line.contains(snapshot))
+            .map(
+                line -> {
+                  TableSnapshots.Reference reference = line.getReference();
+                  Instant droppedAt = droppedAt(reference, snapshotsById, policy);
+                  int minimum =
+                      Math.max(
+                          1,
+                          reference.getMinSnapshotsToKeep().orElse(policy.getMinSnapshotsToKeep()));
+                  Duration maxSnapshotAge =
+                      reference
+                          .getMaxSnapshotAgeMillis()
+                          .map(Duration::ofMillis)
+                          .orElse(policy.getMaxSnapshotAge());
+                  return line.position(snapshot) < minimum
+                      ? droppedAt
+                      : earlier(droppedAt, snapshot.getCreatedAt().plus(maxSnapshotAge));
+                })
+            .max(Comparator.naturalOrder())
+            .orElse(Instant.MIN);
+    Instant onALineUntil =
+        lines.stream()
+            .filter(line -> line.contains(snapshot))
+            .map(line -> droppedAt(line.getReference(), snapshotsById, policy))
+            .max(Comparator.naturalOrder())
+            .orElse(Instant.MIN);
+    return keptUntil.isBefore(onALineUntil)
+        ? keptUntil
+        : later(keptUntil, snapshot.getCreatedAt().plus(policy.getMaxSnapshotAge()));
+  }
+
+  /**
+   * When the version phase first removes the snapshot. A branch keeps its newest {@code
+   * minSnapshotsToKeep} ancestors, or {@code maxVersions} when it sets none, plus its ancestors
+   * younger than its own snapshot age limit when it sets one. An ancestor further back became
+   * excess when the ancestor that many positions newer was created. A snapshot on no line is excess
+   * from creation.
+   */
+  private static Instant versionPhaseRemovesAt(
+      TableSnapshots.Snapshot snapshot,
+      List<Line> lines,
+      Map<Long, TableSnapshots.Snapshot> snapshotsById,
+      SnapshotExpirationPolicy policy) {
+    return lines.stream()
+        .filter(line -> line.contains(snapshot))
+        .map(
+            line -> {
+              TableSnapshots.Reference reference = line.getReference();
+              Instant droppedAt = droppedAt(reference, snapshotsById, policy);
+              int minimum =
+                  Math.max(1, reference.getMinSnapshotsToKeep().orElse(policy.getMaxVersions()));
+              int position = line.position(snapshot);
+              if (position < minimum) {
+                return droppedAt;
+              }
+              Instant excessSince =
+                  snapshotsById.get(line.getSnapshotIds().get(position - minimum)).getCreatedAt();
+              Instant agedOut =
+                  reference
+                      .getMaxSnapshotAgeMillis()
+                      .map(age -> snapshot.getCreatedAt().plus(Duration.ofMillis(age)))
+                      .orElse(Instant.MIN);
+              return earlier(droppedAt, later(excessSince, agedOut));
+            })
+        .max(Comparator.naturalOrder())
+        .orElse(snapshot.getCreatedAt());
+  }
+
+  /**
+   * When the job drops a branch or tag: its snapshot's creation plus the reference's age limit.
+   * {@code main} is never dropped.
+   */
+  private static Instant droppedAt(
       TableSnapshots.Reference reference,
       Map<Long, TableSnapshots.Snapshot> snapshotsById,
       SnapshotExpirationPolicy policy) {
     if (MAIN_BRANCH.equals(reference.getName())) {
-      return Optional.empty();
+      return NEVER;
     }
     Duration maxRefAge =
         reference.getMaxRefAgeMillis().map(Duration::ofMillis).orElse(policy.getMaxRefAge());
-    return Optional.of(snapshotsById.get(reference.getSnapshotId()).getCreatedAt().plus(maxRefAge));
+    return snapshotsById.get(reference.getSnapshotId()).getCreatedAt().plus(maxRefAge);
   }
 
-  private static Stream<Instant> expiredReferenceMoments(
-      TableSnapshots table,
-      Map<Long, TableSnapshots.Snapshot> snapshotsById,
-      Set<Long> exposing,
-      SnapshotExpirationPolicy policy) {
-    return table.getReferences().stream()
-        .filter(reference -> exposing.contains(reference.getSnapshotId()))
-        .map(reference -> referenceRemovableAt(reference, snapshotsById, policy))
-        .filter(Optional::isPresent)
-        .map(Optional::get);
+  private static Instant earlier(Instant first, Instant second) {
+    return first.isBefore(second) ? first : second;
+  }
+
+  private static Instant later(Instant first, Instant second) {
+    return first.isAfter(second) ? first : second;
   }
 
   /**
-   * Exposing snapshots outside every live reference's kept set become removable once older than the
-   * limit.
+   * The snapshots a branch or tag points at, newest first: a branch's ancestry, a tag's snapshot.
    */
-  private static Stream<Instant> agedSnapshotMoments(
-      TableSnapshots table,
-      Set<Long> keptByReferences,
-      Set<Long> exposing,
-      SnapshotExpirationPolicy policy) {
-    return table.getSnapshots().stream()
-        .filter(snapshot -> exposing.contains(snapshot.getSnapshotId()))
-        .filter(snapshot -> !keptByReferences.contains(snapshot.getSnapshotId()))
-        .map(snapshot -> snapshot.getCreatedAt().plus(policy.getMaxSnapshotAge()));
-  }
+  @Value
+  private static class Line {
+    TableSnapshots.Reference reference;
 
-  /**
-   * The version phase runs after the age phase, on what remains: young snapshots and those a live
-   * reference keeps. It keeps the newest {@code maxVersions} snapshots of {@code main} and what
-   * other live references keep, and removes every other remaining snapshot. A snapshot on {@code
-   * main} became excess when the snapshot {@code maxVersions} positions newer was created; a
-   * snapshot off {@code main} is excess from creation.
-   */
-  private static Stream<Instant> excessVersionMoments(
-      TableSnapshots table,
-      Map<Long, TableSnapshots.Snapshot> snapshotsById,
-      List<TableSnapshots.Reference> liveReferences,
-      Set<Long> keptByReferences,
-      Set<Long> exposing,
-      SnapshotExpirationPolicy policy,
-      Instant now) {
-    int maxVersions = policy.getMaxVersions();
-    if (maxVersions == 0) {
-      return Stream.empty();
-    }
-    Set<Long> keptByOtherReferences =
-        liveReferences.stream()
-            .filter(reference -> !MAIN_BRANCH.equals(reference.getName()))
-            .flatMap(reference -> keptSnapshots(reference, snapshotsById, policy).stream())
-            .collect(Collectors.toSet());
-    List<TableSnapshots.Snapshot> remainingAfterAgePhase =
-        table.getSnapshots().stream()
-            .filter(
-                snapshot ->
-                    keptByReferences.contains(snapshot.getSnapshotId())
-                        || snapshot.getCreatedAt().plus(policy.getMaxSnapshotAge()).isAfter(now))
-            .collect(Collectors.toList());
-    if (remainingAfterAgePhase.size() <= maxVersions) {
-      return Stream.empty();
-    }
-    List<Long> mainAncestry =
-        liveReferences.stream()
-            .filter(reference -> MAIN_BRANCH.equals(reference.getName()))
-            .findFirst()
-            .map(main -> ancestry(main.getSnapshotId(), snapshotsById))
-            .orElse(Collections.emptyList());
-    Map<Long, Integer> mainPosition =
-        IntStream.range(0, mainAncestry.size())
-            .boxed()
-            .collect(Collectors.toMap(mainAncestry::get, Function.identity()));
-    return remainingAfterAgePhase.stream()
-        .filter(snapshot -> exposing.contains(snapshot.getSnapshotId()))
-        .filter(snapshot -> !keptByOtherReferences.contains(snapshot.getSnapshotId()))
-        .filter(
-            snapshot ->
-                Optional.ofNullable(mainPosition.get(snapshot.getSnapshotId()))
-                    .map(position -> position >= maxVersions)
-                    .orElse(true))
-        .map(
-            snapshot ->
-                Optional.ofNullable(mainPosition.get(snapshot.getSnapshotId()))
-                    .map(
-                        position ->
-                            snapshotsById
-                                .get(mainAncestry.get(position - maxVersions))
-                                .getCreatedAt())
-                    .orElse(snapshot.getCreatedAt()));
-  }
+    List<Long> snapshotIds;
 
-  /** A tag keeps its snapshot; a branch keeps its newest {@code minSnapshotsToKeep} ancestors. */
-  private static List<Long> keptSnapshots(
-      TableSnapshots.Reference reference,
-      Map<Long, TableSnapshots.Snapshot> snapshotsById,
-      SnapshotExpirationPolicy policy) {
-    if (!reference.isBranch()) {
-      return Collections.singletonList(reference.getSnapshotId());
+    Map<Long, Integer> positions;
+
+    Line(TableSnapshots.Reference reference, List<Long> snapshotIds) {
+      this.reference = reference;
+      this.snapshotIds = snapshotIds;
+      this.positions =
+          IntStream.range(0, snapshotIds.size())
+              .boxed()
+              .collect(Collectors.toMap(snapshotIds::get, Function.identity()));
     }
-    int keep =
-        Math.max(1, reference.getMinSnapshotsToKeep().orElse(policy.getMinSnapshotsToKeep()));
-    return ancestry(reference.getSnapshotId(), snapshotsById).stream()
-        .limit(keep)
-        .collect(Collectors.toList());
+
+    boolean contains(TableSnapshots.Snapshot snapshot) {
+      return positions.containsKey(snapshot.getId());
+    }
+
+    /** Zero for the newest snapshot on the line. */
+    int position(TableSnapshots.Snapshot snapshot) {
+      return positions.get(snapshot.getId());
+    }
   }
 
   /**
@@ -251,8 +314,8 @@ public class SnapshotExpirationAssessment {
     List<Long> ancestry = new ArrayList<>();
     Optional<TableSnapshots.Snapshot> current = Optional.ofNullable(byId.get(snapshotId));
     while (current.isPresent()) {
-      ancestry.add(current.get().getSnapshotId());
-      current = current.get().getParentSnapshotId().map(byId::get);
+      ancestry.add(current.get().getId());
+      current = current.get().getParentId().map(byId::get);
     }
     return ancestry;
   }

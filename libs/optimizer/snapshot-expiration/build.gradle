@@ -4,7 +4,7 @@ plugins {
 }
 
 // Decides from a table's snapshot list whether snapshot expiration has work. Free of Iceberg and
-// Spring so the catalog, the Spark jobs (built for each Iceberg version) and the optimizer share it.
+// Spring so the catalog and the Spark jobs (built for each Iceberg version) share it.
 dependencies {
   implementation 'com.google.code.gson:gson:2.8.9'
 }

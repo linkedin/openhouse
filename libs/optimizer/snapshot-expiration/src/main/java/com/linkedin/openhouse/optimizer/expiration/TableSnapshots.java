@@ -1,7 +1,6 @@
 package com.linkedin.openhouse.optimizer.expiration;
 
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,54 +26,28 @@ public class TableSnapshots {
 
   @NonNull Map<String, String> properties;
 
-  private static final String DELETE_OPERATION = "delete";
-  private static final String REPLACE_OPERATION = "replace";
-  private static final List<String> REMOVAL_COUNTS =
-      Arrays.asList(
-          "deleted-data-files",
-          "deleted-records",
-          "added-delete-files",
-          "added-position-deletes",
-          "added-equality-deletes");
-
-  /**
-   * Whether a commit with this Iceberg operation and snapshot summary removed rows: a delete, or an
-   * overwrite that removed data files or rows or added delete files (merge-on-read). A replace,
-   * such as compaction, rewrites the same rows and removes none.
-   */
-  public static boolean removesData(String operation, Map<String, String> summary) {
-    if (REPLACE_OPERATION.equals(operation)) {
-      return false;
-    }
-    return DELETE_OPERATION.equals(operation)
-        || REMOVAL_COUNTS.stream().map(summary::get).anyMatch(TableSnapshots::positive);
-  }
-
-  private static boolean positive(String count) {
-    try {
-      return count != null && Long.parseLong(count.trim()) > 0;
-    } catch (NumberFormatException malformed) {
-      return false;
-    }
-  }
-
   /** One snapshot in the table's history. */
   @Value
   @Builder
   public static class Snapshot {
-    long snapshotId;
+    long id;
 
-    /** Absent for the first snapshot, or when the parent was already expired. */
-    Long parentSnapshotId;
+    /**
+     * Absent for the table's first snapshot and for the snapshot a table replace commits. After the
+     * parent is expired, this still holds the parent's id, which then matches no snapshot in the
+     * list.
+     */
+    @NonNull Optional<Long> parentId;
 
     @NonNull Instant createdAt;
 
-    /** Whether this commit removed rows; see {@link TableSnapshots#removesData}. */
-    boolean removedData;
+    /** The Iceberg operation, such as {@code append}, {@code delete} or {@code replace}. */
+    @NonNull Optional<String> operation;
 
-    public Optional<Long> getParentSnapshotId() {
-      return Optional.ofNullable(parentSnapshotId);
-    }
+    /**
+     * The Iceberg snapshot summary, which counts the files and rows the commit added and removed.
+     */
+    @NonNull Map<String, String> summary;
   }
 
   /** A branch or tag. */
@@ -87,18 +60,13 @@ public class TableSnapshots {
 
     boolean branch;
 
-    /** The reference's own age limit; absent means the table's. */
-    Long maxRefAgeMillis;
+    /** The reference's own age limit; empty means the table's. */
+    @NonNull @Builder.Default Optional<Long> maxRefAgeMillis = Optional.empty();
 
-    /** The branch's own minimum snapshots to keep; absent means the table's. */
-    Integer minSnapshotsToKeep;
+    /** The branch's own snapshot age limit; empty means the expiration job's. */
+    @NonNull @Builder.Default Optional<Long> maxSnapshotAgeMillis = Optional.empty();
 
-    public Optional<Long> getMaxRefAgeMillis() {
-      return Optional.ofNullable(maxRefAgeMillis);
-    }
-
-    public Optional<Integer> getMinSnapshotsToKeep() {
-      return Optional.ofNullable(minSnapshotsToKeep);
-    }
+    /** The branch's own minimum snapshots to keep; empty means the table's. */
+    @NonNull @Builder.Default Optional<Integer> minSnapshotsToKeep = Optional.empty();
   }
 }
