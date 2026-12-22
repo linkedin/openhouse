@@ -93,19 +93,35 @@ class SnapshotExpirationAssessmentTest {
   }
 
   @Test
-  void tableReplaceExposesEverySnapshotBeforeIt() {
-    Instant firstBeforeReplace = NOW.minus(Duration.ofDays(5));
+  void quietTableThatTakesADeleteIsDueFromTheDelete() {
+    Instant deleted = NOW.minus(Duration.ofHours(1));
     SnapshotExpirationAssessment assessment =
         assess(
             List.of(
-                append(1, Optional.empty(), firstBeforeReplace),
-                append(2, Optional.of(1L), NOW.minus(Duration.ofDays(4))),
-                append(3, Optional.empty(), NOW.minus(Duration.ofHours(1)))),
+                append(1, Optional.empty(), NOW.minus(Duration.ofDays(20))),
+                append(2, Optional.of(1L), NOW.minus(Duration.ofDays(10))),
+                delete(3, Optional.of(2L), deleted)),
             List.of(main(3)),
             Map.of());
 
-    assertEquals(
-        Optional.of(firstBeforeReplace.plus(Duration.ofDays(3))), assessment.getExpirableSince());
+    assertEquals(Optional.of(deleted), assessment.getExpirableSince());
+    assertEquals(Optional.empty(), assessment.getNextDueAt());
+  }
+
+  @Test
+  void tableReplaceMakesEverySnapshotBeforeItDueFromTheReplace() {
+    Instant replaced = NOW.minus(Duration.ofHours(1));
+    SnapshotExpirationAssessment assessment =
+        assess(
+            List.of(
+                append(1, Optional.empty(), NOW.minus(Duration.ofDays(5))),
+                append(2, Optional.of(1L), NOW.minus(Duration.ofDays(4))),
+                append(3, Optional.empty(), replaced)),
+            List.of(main(3)),
+            Map.of());
+
+    assertEquals(Optional.of(replaced), assessment.getExpirableSince());
+    assertEquals(Optional.empty(), assessment.getNextDueAt());
   }
 
   @Test
@@ -113,7 +129,9 @@ class SnapshotExpirationAssessmentTest {
     Instant replaced = NOW.minus(Duration.ofHours(30));
     SnapshotExpirationAssessment assessment =
         assess(
-            List.of(append(1, Optional.empty(), replaced), delete(2, Optional.of(1L), NOW)),
+            List.of(
+                append(1, Optional.empty(), replaced),
+                delete(2, Optional.of(1L), NOW.minus(Duration.ofHours(20)))),
             List.of(main(2)),
             Map.of("policies", "{\"history\":{\"maxAge\":\"24\",\"granularity\":\"HOUR\"}}"));
 
@@ -131,6 +149,22 @@ class SnapshotExpirationAssessmentTest {
             Map.of("history.expire.min-snapshots-to-keep", "2"));
 
     assertEquals(Optional.empty(), assessment.getExpirableSince());
+    assertEquals(Optional.empty(), assessment.getNextDueAt());
+  }
+
+  @Test
+  void minimumSnapshotsKeepASnapshotBeforeADeleteUntilANewerCommitPushesItOut() {
+    Instant pushedOut = NOW.minus(Duration.ofHours(1));
+    SnapshotExpirationAssessment assessment =
+        assess(
+            List.of(
+                append(1, Optional.empty(), NOW.minus(Duration.ofDays(10))),
+                delete(2, Optional.of(1L), NOW.minus(Duration.ofDays(9))),
+                append(3, Optional.of(2L), pushedOut)),
+            List.of(main(3)),
+            Map.of("history.expire.min-snapshots-to-keep", "2"));
+
+    assertEquals(Optional.of(pushedOut), assessment.getExpirableSince());
     assertEquals(Optional.empty(), assessment.getNextDueAt());
   }
 
@@ -179,7 +213,7 @@ class SnapshotExpirationAssessmentTest {
         assess(
             List.of(
                 append(1, Optional.empty(), tagged),
-                delete(2, Optional.of(1L), NOW.minus(Duration.ofHours(1)))),
+                delete(2, Optional.of(1L), NOW.minus(Duration.ofDays(2)))),
             List.of(main(2), tag("audit", 1)),
             Map.of("history.expire.max-ref-age-ms", String.valueOf(Duration.ofDays(5).toMillis())));
 
@@ -247,7 +281,7 @@ class SnapshotExpirationAssessmentTest {
         assess(
             List.of(
                 append(1, Optional.empty(), branched),
-                delete(2, Optional.of(1L), NOW.minus(Duration.ofHours(1)))),
+                delete(2, Optional.of(1L), NOW.minus(Duration.ofDays(2)))),
             List.of(main(2), auditBranch),
             Map.of("history.expire.max-ref-age-ms", String.valueOf(Duration.ofDays(9).toMillis())));
 
@@ -338,9 +372,9 @@ class SnapshotExpirationAssessmentTest {
         assess(
             List.of(
                 append(1, Optional.empty(), NOW.minus(Duration.ofHours(4))),
-                append(2, Optional.of(1L), NOW.minus(Duration.ofHours(3))),
+                delete(2, Optional.of(1L), NOW.minus(Duration.ofHours(3))),
                 append(3, Optional.of(2L), third),
-                delete(4, Optional.of(3L), NOW.minus(Duration.ofHours(1)))),
+                append(4, Optional.of(3L), NOW.minus(Duration.ofHours(1)))),
             List.of(main(4)),
             Map.of("policies", "{\"history\":{\"versions\":2}}"));
 
@@ -378,7 +412,22 @@ class SnapshotExpirationAssessmentTest {
   }
 
   @Test
-  void versionLimitMakesASnapshotOffEveryBranchDueFromItsCommit() {
+  void versionLimitMakesASnapshotOffEveryBranchDueFromTheDeleteAfterIt() {
+    Instant rolledBackDelete = NOW.minus(Duration.ofHours(2));
+    SnapshotExpirationAssessment assessment =
+        assess(
+            List.of(
+                append(1, Optional.empty(), NOW.minus(Duration.ofHours(4))),
+                append(2, Optional.of(1L), NOW.minus(Duration.ofHours(3))),
+                delete(3, Optional.of(2L), rolledBackDelete)),
+            List.of(main(1)),
+            Map.of("policies", "{\"history\":{\"versions\":1}}"));
+
+    assertEquals(Optional.of(rolledBackDelete), assessment.getExpirableSince());
+  }
+
+  @Test
+  void versionLimitTheTableDoesNotExceedLeavesSnapshotsToTheAgeLimit() {
     Instant rolledBack = NOW.minus(Duration.ofHours(3));
     SnapshotExpirationAssessment assessment =
         assess(
@@ -387,9 +436,61 @@ class SnapshotExpirationAssessmentTest {
                 append(2, Optional.of(1L), rolledBack),
                 delete(3, Optional.of(2L), NOW.minus(Duration.ofHours(2)))),
             List.of(main(1)),
+            Map.of("policies", "{\"history\":{\"versions\":3}}"));
+
+    assertEquals(Optional.empty(), assessment.getExpirableSince());
+    assertEquals(Optional.of(rolledBack.plus(Duration.ofDays(3))), assessment.getNextDueAt());
+  }
+
+  @Test
+  void versionLimitKeepsABranchsOwnMinimumSnapshots() {
+    SnapshotRef mainKeepingThree =
+        SnapshotRef.builder()
+            .name("main")
+            .snapshotId(3)
+            .branch(true)
+            .maxRefAgeMillis(Optional.empty())
+            .maxSnapshotAgeMillis(Optional.empty())
+            .minSnapshotsToKeep(Optional.of(3))
+            .build();
+
+    SnapshotExpirationAssessment assessment =
+        assess(
+            List.of(
+                append(1, Optional.empty(), NOW.minus(Duration.ofHours(3))),
+                append(2, Optional.of(1L), NOW.minus(Duration.ofHours(2))),
+                delete(3, Optional.of(2L), NOW.minus(Duration.ofHours(1)))),
+            List.of(mainKeepingThree),
             Map.of("policies", "{\"history\":{\"versions\":1}}"));
 
-    assertEquals(Optional.of(rolledBack), assessment.getExpirableSince());
+    assertEquals(Optional.empty(), assessment.getExpirableSince());
+    assertEquals(Optional.empty(), assessment.getNextDueAt());
+  }
+
+  @Test
+  void versionLimitKeepsABranchsAncestorsYoungerThanItsOwnSnapshotAge() {
+    Instant first = NOW.minus(Duration.ofHours(3));
+    SnapshotRef mainKeepingOneDay =
+        SnapshotRef.builder()
+            .name("main")
+            .snapshotId(3)
+            .branch(true)
+            .maxRefAgeMillis(Optional.empty())
+            .maxSnapshotAgeMillis(Optional.of(Duration.ofDays(1).toMillis()))
+            .minSnapshotsToKeep(Optional.empty())
+            .build();
+
+    SnapshotExpirationAssessment assessment =
+        assess(
+            List.of(
+                append(1, Optional.empty(), first),
+                append(2, Optional.of(1L), NOW.minus(Duration.ofHours(2))),
+                delete(3, Optional.of(2L), NOW.minus(Duration.ofHours(1)))),
+            List.of(mainKeepingOneDay),
+            Map.of("policies", "{\"history\":{\"versions\":1}}"));
+
+    assertEquals(Optional.empty(), assessment.getExpirableSince());
+    assertEquals(Optional.of(first.plus(Duration.ofDays(1))), assessment.getNextDueAt());
   }
 
   @Test

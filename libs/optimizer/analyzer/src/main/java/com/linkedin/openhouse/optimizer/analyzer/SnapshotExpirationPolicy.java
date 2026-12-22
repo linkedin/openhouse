@@ -54,13 +54,16 @@ class SnapshotExpirationPolicy {
     Optional<JsonNode> history =
         Optional.ofNullable(properties.get(POLICIES_PROPERTY))
             .flatMap(SnapshotExpirationPolicy::parse)
-            .map(policies -> policies.get("history"))
+            .map(policies -> policies.path("history"))
             .filter(JsonNode::isObject);
     return new SnapshotExpirationPolicy(
         history.flatMap(SnapshotExpirationPolicy::maxSnapshotAge).orElse(DEFAULT_MAX_SNAPSHOT_AGE),
-        history.flatMap(policy -> positiveInt(policy.get("versions"))),
-        positiveLong(properties.get(MAX_REF_AGE_PROPERTY)).map(Duration::ofMillis),
-        positiveLong(properties.get(MIN_SNAPSHOTS_TO_KEEP_PROPERTY))
+        history.flatMap(policy -> positiveInt(policy.path("versions"))),
+        Optional.ofNullable(properties.get(MAX_REF_AGE_PROPERTY))
+            .flatMap(SnapshotExpirationPolicy::positiveLong)
+            .map(Duration::ofMillis),
+        Optional.ofNullable(properties.get(MIN_SNAPSHOTS_TO_KEEP_PROPERTY))
+            .flatMap(SnapshotExpirationPolicy::positiveLong)
             .map(Long::intValue)
             .orElse(DEFAULT_MIN_SNAPSHOTS_TO_KEEP));
   }
@@ -80,7 +83,7 @@ class SnapshotExpirationPolicy {
    */
   private static Optional<Duration> maxSnapshotAge(JsonNode history) {
     Optional<ChronoUnit> granularity =
-        Optional.ofNullable(history.get("granularity"))
+        Optional.of(history.path("granularity"))
             .filter(JsonNode::isValueNode)
             .map(JsonNode::asText)
             .flatMap(
@@ -88,12 +91,12 @@ class SnapshotExpirationPolicy {
                     Arrays.stream(ChronoUnit.values())
                         .filter(unit -> unit.name().equalsIgnoreCase(name + "S"))
                         .findFirst());
-    return positiveInt(history.get("maxAge"))
+    return positiveInt(history.path("maxAge"))
         .flatMap(maxAge -> granularity.map(unit -> unit.getDuration().multipliedBy(maxAge)));
   }
 
   private static Optional<Integer> positiveInt(JsonNode value) {
-    return Optional.ofNullable(value)
+    return Optional.of(value)
         .filter(JsonNode::isValueNode)
         .map(JsonNode::asText)
         .flatMap(SnapshotExpirationPolicy::positiveLong)
@@ -102,9 +105,7 @@ class SnapshotExpirationPolicy {
 
   private static Optional<Long> positiveLong(String value) {
     try {
-      return Optional.ofNullable(value)
-          .map(text -> Long.parseLong(text.trim()))
-          .filter(parsed -> parsed > 0);
+      return Optional.of(Long.parseLong(value.trim())).filter(parsed -> parsed > 0);
     } catch (NumberFormatException notANumber) {
       return Optional.empty();
     }

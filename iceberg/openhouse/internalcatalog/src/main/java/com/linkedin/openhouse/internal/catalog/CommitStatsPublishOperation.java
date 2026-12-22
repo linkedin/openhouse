@@ -28,15 +28,19 @@ import org.apache.iceberg.catalog.TableIdentifier;
  * timeout-guarded envelope.
  *
  * <p><b>Enablement.</b> A commit is published only when the global runner switch {@code
- * cluster.tables.postcommit.enabled} (owns the seam) is on, and either of these is true:
+ * cluster.tables.postcommit.enabled} (owns the seam) is on, and the table is enabled. Table
+ * configuration shades database configuration:
  *
  * <ul>
- *   <li><b>Per-table opt-in</b> table property {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP}{@code
- *       =true}. This is a plain user property (no reserved {@code openhouse.} prefix) so table
- *       owners can set it via {@code ALTER TABLE ... SET TBLPROPERTIES}; reserved {@code
- *       openhouse.} keys cannot be modified by users and would make the gate un-settable.
- *   <li><b>Published database</b>: the deployment constructs this operation with the table's
- *       database, or with {@value #ALL_DATABASES} for every database.
+ *   <li><b>Table property</b> {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP}. When the table sets
+ *       it, its value decides: {@code true} publishes and any other value does not. This is a plain
+ *       user property (no reserved {@code openhouse.} prefix) so table owners can set it via {@code
+ *       ALTER TABLE ... SET TBLPROPERTIES}; reserved {@code openhouse.} keys cannot be modified by
+ *       users and would make the gate un-settable.
+ *   <li><b>Published database</b>: a table that leaves the property unset is published when the
+ *       deployment constructs this operation with the table's database, or with {@value
+ *       #ALL_DATABASES} for every database. The table's database is the committed {@code
+ *       openhouse.databaseId}, so a rename is checked against the database the table moves to.
  * </ul>
  *
  * <p>A {@link CommitType#DROP} is published like any other change, as {@link CommitStats} with only
@@ -61,7 +65,10 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
 
   private final CommitStatsPublisher publisher;
 
-  /** Lower-cased database names whose every commit is published, or {@value #ALL_DATABASES}. */
+  /**
+   * Lower-cased database names whose tables are published unless they set {@value
+   * #COMMIT_STATS_COLLECTION_ENABLED_PROP}, or {@value #ALL_DATABASES}.
+   */
   private final Set<String> publishedDatabases;
 
   /** @param publisher transport the stats are published with; never null */
@@ -71,9 +78,10 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
 
   /**
    * @param publisher transport the stats are published with; never null
-   * @param publishedDatabases databases whose every commit is published, compared without case, or
-   *     {@value #ALL_DATABASES} for every database. Tables in other databases are published only
-   *     when they set {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP}.
+   * @param publishedDatabases databases whose tables are published when they leave {@value
+   *     #COMMIT_STATS_COLLECTION_ENABLED_PROP} unset, compared without case, or {@value
+   *     #ALL_DATABASES} for every database. A table that sets the property is published only when
+   *     it is {@code true}, in any database.
    */
   public CommitStatsPublishOperation(
       CommitStatsPublisher publisher, Set<String> publishedDatabases) {
@@ -92,8 +100,7 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
   @Override
   public void execute(PostCommitContext context) throws Exception {
     if (context.getCommitType() != CommitType.DROP
-        && !isDatabasePublished(context.getTableIdentifier())
-        && !isCollectionEnabled(context.getCommittedMetadata())) {
+        && !isPublished(context.getTableIdentifier(), context.getCommittedMetadata())) {
       return;
     }
     Optional<CommitStats> stats = toCommitStats(context);
@@ -102,18 +109,25 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
     }
   }
 
-  private boolean isDatabasePublished(TableIdentifier tableIdentifier) {
-    return publishedDatabases.contains(ALL_DATABASES)
-        || publishedDatabases.contains(
-            tableIdentifier.namespace().toString().toLowerCase(Locale.ROOT));
+  /**
+   * The table's {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP} decides when it is set; a table that
+   * leaves it unset is published when its database is published.
+   */
+  private boolean isPublished(TableIdentifier tableIdentifier, TableMetadata committedMetadata) {
+    return Optional.ofNullable(committedMetadata)
+        .map(TableMetadata::properties)
+        .map(
+            properties ->
+                Optional.ofNullable(properties.get(COMMIT_STATS_COLLECTION_ENABLED_PROP))
+                    .map(Boolean::parseBoolean)
+                    .orElseGet(
+                        () -> isDatabasePublished(databaseName(tableIdentifier, properties))))
+        .orElse(false);
   }
 
-  private static boolean isCollectionEnabled(TableMetadata committedMetadata) {
-    return committedMetadata != null
-        && Boolean.parseBoolean(
-            committedMetadata
-                .properties()
-                .getOrDefault(COMMIT_STATS_COLLECTION_ENABLED_PROP, "false"));
+  private boolean isDatabasePublished(String databaseName) {
+    return publishedDatabases.contains(ALL_DATABASES)
+        || publishedDatabases.contains(databaseName.toLowerCase(Locale.ROOT));
   }
 
   /**
@@ -172,10 +186,7 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
         CommitStats.builder()
             .tableUuid(tableUuid)
             .commitType(commitType)
-            .databaseName(
-                firstNonBlank(
-                    properties.get(getCanonicalFieldName("databaseId")),
-                    tableIdentifier.namespace().toString()))
+            .databaseName(databaseName(tableIdentifier, properties))
             .tableName(
                 firstNonBlank(
                     properties.get(getCanonicalFieldName("tableId")), tableIdentifier.name()))
@@ -263,6 +274,14 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
     } catch (NumberFormatException e) {
       return null;
     }
+  }
+
+  /** The committed {@code openhouse.databaseId}, or the identifier's namespace without it. */
+  private static String databaseName(
+      TableIdentifier tableIdentifier, Map<String, String> properties) {
+    return firstNonBlank(
+        properties.get(getCanonicalFieldName("databaseId")),
+        tableIdentifier.namespace().toString());
   }
 
   /** Return {@code value} if it is non-null and non-blank, otherwise {@code fallback}. */
