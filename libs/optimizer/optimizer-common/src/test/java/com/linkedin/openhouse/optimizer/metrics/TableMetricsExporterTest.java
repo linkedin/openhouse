@@ -239,11 +239,17 @@ class TableMetricsExporterTest {
     when(sumTick2.getTotalCount()).thenReturn(3L);
     when(sumTick2.getValueSum()).thenReturn(250.0);
 
-    TableMetricsRepository.AgeBucketSummary ageOk =
-        new TableMetricsRepository.AgeBucketSummary(5L, 0L, new long[9], new long[9]);
-
     when(repo.summarizeAgeBuckets(any(), anyString(), any(), anyList()))
-        .thenReturn(ageOk)
+        .thenAnswer(
+            inv -> {
+              List<Duration> windows = inv.getArgument(3);
+              java.util.Map<Duration, TableMetricsRepository.BucketCount> byWindow =
+                  new java.util.LinkedHashMap<>();
+              for (Duration w : windows) {
+                byWindow.put(w, new TableMetricsRepository.BucketCount(5L, 5L));
+              }
+              return new TableMetricsRepository.AgeBucketSummary(5L, 0L, byWindow);
+            })
         .thenThrow(new RuntimeException("transient db error"));
     when(repo.summarizeSum(any(), anyString())).thenReturn(sumTick1).thenReturn(sumTick2);
 

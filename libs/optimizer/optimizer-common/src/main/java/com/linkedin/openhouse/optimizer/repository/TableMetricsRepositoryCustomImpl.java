@@ -4,8 +4,11 @@ import com.linkedin.openhouse.optimizer.db.TableMetricsRow;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
 import javax.persistence.Query;
@@ -58,44 +61,45 @@ public class TableMetricsRepositoryCustomImpl implements TableMetricsRepositoryC
   @Transactional(readOnly = true)
   public AgeBucketSummary summarizeAgeBuckets(
       String source, String metric, Instant now, List<Duration> windows) {
-    int n = windows.size();
-    StringBuilder jpql =
-        new StringBuilder(
-            "SELECT COUNT(r), "
-                + "COALESCE(SUM(CASE WHEN r.value IS NOT NULL AND r.value <= 0.0 THEN 1L ELSE 0L END), 0L)");
-    for (int i = 0; i < n; i++) {
-      jpql.append(", COALESCE(SUM(CASE WHEN r.observedAt >= :t")
-          .append(i)
-          .append(" THEN 1L ELSE 0L END), 0L)");
+    List<String> selects = new ArrayList<>();
+    selects.add("COUNT(r)");
+    selects.add(sumWhen("r.value IS NOT NULL AND r.value <= 0.0"));
+    for (int i = 0; i < windows.size(); i++) {
+      selects.add(sumWhen("r.observedAt >= :t" + i));
+      selects.add(
+          sumWhen("r.observedAt >= :t" + i + " AND (r.value IS NULL OR r.value >= :ms" + i + ")"));
     }
-    for (int i = 0; i < n; i++) {
-      jpql.append(", COALESCE(SUM(CASE WHEN r.observedAt >= :t")
-          .append(i)
-          .append(" AND (r.value IS NULL OR r.value >= :ms")
-          .append(i)
-          .append(") THEN 1L ELSE 0L END), 0L)");
-    }
-    jpql.append(" FROM TableMetricsRow r WHERE r.source = :source AND r.metric = :metric");
+    String jpql =
+        "SELECT "
+            + String.join(", ", selects)
+            + " FROM TableMetricsRow r WHERE r.source = :source AND r.metric = :metric";
 
-    Query query = entityManager.createQuery(jpql.toString());
+    Query query = entityManager.createQuery(jpql);
     query.setParameter("source", source);
     query.setParameter("metric", metric);
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < windows.size(); i++) {
       Instant cutoff = now.minus(windows.get(i));
       query.setParameter("t" + i, cutoff);
       query.setParameter("ms" + i, (double) cutoff.toEpochMilli());
     }
 
     Object[] cols = (Object[]) query.getSingleResult();
-    long total = ((Number) cols[0]).longValue();
-    long broken = ((Number) cols[1]).longValue();
-    long[] observed = new long[n];
-    long[] compliant = new long[n];
-    for (int i = 0; i < n; i++) {
-      observed[i] = ((Number) cols[2 + i]).longValue();
-      compliant[i] = ((Number) cols[2 + n + i]).longValue();
+    int col = 0;
+    long total = toLong(cols[col++]);
+    long broken = toLong(cols[col++]);
+    Map<Duration, BucketCount> byWindow = new LinkedHashMap<>();
+    for (Duration window : windows) {
+      byWindow.put(window, new BucketCount(toLong(cols[col++]), toLong(cols[col++])));
     }
-    return new AgeBucketSummary(total, broken, observed, compliant);
+    return new AgeBucketSummary(total, broken, byWindow);
+  }
+
+  private static String sumWhen(String predicate) {
+    return "COALESCE(SUM(CASE WHEN " + predicate + " THEN 1L ELSE 0L END), 0L)";
+  }
+
+  private static long toLong(Object value) {
+    return ((Number) value).longValue();
   }
 
   private void executeBatch(List<TableMetricsRow> batch) {

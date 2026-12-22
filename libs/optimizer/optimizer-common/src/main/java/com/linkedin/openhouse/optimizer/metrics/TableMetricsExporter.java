@@ -4,6 +4,7 @@ import com.linkedin.openhouse.optimizer.metrics.TableMetricSpec.Mode;
 import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository.SumSummary;
 import com.linkedin.openhouse.optimizer.repository.TableMetricsRepositoryCustom.AgeBucketSummary;
+import com.linkedin.openhouse.optimizer.repository.TableMetricsRepositoryCustom.BucketCount;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -11,10 +12,11 @@ import io.micrometer.core.instrument.Tags;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import lombok.NonNull;
@@ -127,8 +129,8 @@ public class TableMetricsExporter {
     if (spec.getMode() == Mode.AGE_BUCKETS) {
       for (AgeBucket bucket : AgeBucket.values()) {
         Tags leTags = tags.and("le", bucket.label);
-        gauges.compliant.add(registerGauge(registry, METRIC_COMPLIANT_TABLES, leTags));
-        gauges.observed.add(registerGauge(registry, METRIC_OBSERVED_TABLES, leTags));
+        gauges.compliant.put(bucket, registerGauge(registry, METRIC_COMPLIANT_TABLES, leTags));
+        gauges.observed.put(bucket, registerGauge(registry, METRIC_OBSERVED_TABLES, leTags));
       }
       gauges.broken = registerGauge(registry, METRIC_BROKEN_TABLES, tags);
     } else {
@@ -142,30 +144,14 @@ public class TableMetricsExporter {
     Instant now = clock.instant();
     boolean anyFailure = false;
     for (BoundSpec bound : boundSpecs) {
-      TableMetricSpec spec = bound.spec;
       try {
-        SpecGauges gauges = bound.gauges;
-        if (spec.getMode() == Mode.AGE_BUCKETS) {
-          AgeBucketSummary summary =
-              metricsRepository.summarizeAgeBuckets(
-                  spec.getSource(), spec.getMetric(), now, BUCKET_WINDOWS);
-          gauges.total.set((double) summary.getTotalCount());
-          gauges.broken.set((double) summary.getBrokenCount());
-          for (int i = 0; i < BUCKET_WINDOWS.size(); i++) {
-            gauges.observed.get(i).set((double) summary.getObservedCounts()[i]);
-            gauges.compliant.get(i).set((double) summary.getCompliantCounts()[i]);
-          }
-        } else {
-          SumSummary summary = metricsRepository.summarizeSum(spec.getSource(), spec.getMetric());
-          gauges.total.set((double) summary.getTotalCount());
-          gauges.valueSum.set(summary.getValueSum());
-        }
+        exportSpec(bound, now);
       } catch (RuntimeException e) {
         anyFailure = true;
         log.warn(
             "Failed to export metrics for source={} metric={}",
-            spec.getSource(),
-            spec.getMetric(),
+            bound.spec.getSource(),
+            bound.spec.getMetric(),
             e);
       }
     }
@@ -173,6 +159,27 @@ public class TableMetricsExporter {
       failureRuns.increment();
     } else {
       successRuns.increment();
+    }
+  }
+
+  private void exportSpec(BoundSpec bound, Instant now) {
+    TableMetricSpec spec = bound.spec;
+    SpecGauges gauges = bound.gauges;
+    if (spec.getMode() == Mode.AGE_BUCKETS) {
+      AgeBucketSummary summary =
+          metricsRepository.summarizeAgeBuckets(
+              spec.getSource(), spec.getMetric(), now, BUCKET_WINDOWS);
+      gauges.total.set((double) summary.getTotalCount());
+      gauges.broken.set((double) summary.getBrokenCount());
+      for (AgeBucket bucket : AgeBucket.values()) {
+        BucketCount counts = summary.getByWindow().get(bucket.window);
+        gauges.observed.get(bucket).set((double) counts.getObserved());
+        gauges.compliant.get(bucket).set((double) counts.getCompliant());
+      }
+    } else {
+      SumSummary summary = metricsRepository.summarizeSum(spec.getSource(), spec.getMetric());
+      gauges.total.set((double) summary.getTotalCount());
+      gauges.valueSum.set(summary.getValueSum());
     }
   }
 
@@ -188,8 +195,8 @@ public class TableMetricsExporter {
 
   private static final class SpecGauges {
     final AtomicReference<Double> total;
-    final List<AtomicReference<Double>> compliant = new ArrayList<>();
-    final List<AtomicReference<Double>> observed = new ArrayList<>();
+    final Map<AgeBucket, AtomicReference<Double>> compliant = new EnumMap<>(AgeBucket.class);
+    final Map<AgeBucket, AtomicReference<Double>> observed = new EnumMap<>(AgeBucket.class);
     AtomicReference<Double> broken;
     AtomicReference<Double> valueSum;
 
