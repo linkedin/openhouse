@@ -75,11 +75,10 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // SNAPSHOT_EXPIRATION launches under one account; see schedule_snapshotExpiration_*.
+  // These types launch under the account resolved from the table creator.
   @EnumSource(
       value = OperationTypeDto.class,
-      names = "SNAPSHOT_EXPIRATION",
-      mode = EnumSource.Mode.EXCLUDE)
+      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"})
   void schedule_groupsByDatabaseAndAccount_andCommitsEachJob(OperationTypeDto type) {
     TableOperationsRow a = seed(type, "db1", "a", "alice", 600_000L, 1_000L);
     TableOperationsRow b = seed(type, "db1", "b", "alice", 500_000L, 1_000L);
@@ -109,11 +108,10 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // SNAPSHOT_EXPIRATION launches under one account; see schedule_snapshotExpiration_*.
+  // These types launch under the account resolved from the table creator.
   @EnumSource(
       value = OperationTypeDto.class,
-      names = "SNAPSHOT_EXPIRATION",
-      mode = EnumSource.Mode.EXCLUDE)
+      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"})
   void schedule_missingCreator_leavesOperationUnclaimed(OperationTypeDto type) {
     TableOperationsRow missing = seed(type, "db1", "missing", null, 10L, 1_000L);
     TableOperationsRow valid = seed(type, "db1", "valid", "alice", 10L, 1_000L);
@@ -130,11 +128,10 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // SNAPSHOT_EXPIRATION launches under one account; see schedule_snapshotExpiration_*.
+  // These types launch under the account resolved from the table creator.
   @EnumSource(
       value = OperationTypeDto.class,
-      names = "SNAPSHOT_EXPIRATION",
-      mode = EnumSource.Mode.EXCLUDE)
+      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"})
   void schedule_failedLaunch_releasesClaimForRetry(OperationTypeDto type) {
     TableOperationsRow row = seed(type, "db1", "a", "alice", 10L, 1_000L);
     doAnswer(

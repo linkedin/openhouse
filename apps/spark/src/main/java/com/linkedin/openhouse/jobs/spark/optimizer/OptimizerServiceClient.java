@@ -2,11 +2,8 @@ package com.linkedin.openhouse.jobs.spark.optimizer;
 
 import com.linkedin.openhouse.client.ssl.OptimizerApiClientFactory;
 import com.linkedin.openhouse.jobs.util.RetryUtil;
-import com.linkedin.openhouse.optimizer.client.api.SnapshotExpirationControllerApi;
 import com.linkedin.openhouse.optimizer.client.api.TableOperationsControllerApi;
 import com.linkedin.openhouse.optimizer.client.invoker.ApiClient;
-import com.linkedin.openhouse.optimizer.client.model.RecordSnapshotExpirationRequest;
-import com.linkedin.openhouse.optimizer.client.model.SnapshotExpiration;
 import com.linkedin.openhouse.optimizer.client.model.TableOperationsHistory;
 import com.linkedin.openhouse.optimizer.client.model.UpdateOperationRequest;
 import java.net.MalformedURLException;
@@ -36,34 +33,18 @@ public class OptimizerServiceClient {
 
   private final RetryTemplate retryTemplate;
   private final TableOperationsControllerApi api;
-  private final SnapshotExpirationControllerApi snapshotExpirationApi;
 
   public OptimizerServiceClient(String baseUrl) {
     this(baseUrl, null);
   }
 
   public OptimizerServiceClient(String baseUrl, String truststoreLocation) {
-    this(RetryUtil.getOptimizerApiRetryTemplate(), buildApiClient(baseUrl, truststoreLocation));
-  }
-
-  private OptimizerServiceClient(RetryTemplate retryTemplate, ApiClient apiClient) {
-    this(
-        retryTemplate,
-        new TableOperationsControllerApi(apiClient),
-        new SnapshotExpirationControllerApi(apiClient));
+    this(RetryUtil.getOptimizerApiRetryTemplate(), buildApi(baseUrl, truststoreLocation));
   }
 
   OptimizerServiceClient(RetryTemplate retryTemplate, TableOperationsControllerApi api) {
-    this(retryTemplate, api, new SnapshotExpirationControllerApi(api.getApiClient()));
-  }
-
-  OptimizerServiceClient(
-      RetryTemplate retryTemplate,
-      TableOperationsControllerApi api,
-      SnapshotExpirationControllerApi snapshotExpirationApi) {
     this.retryTemplate = retryTemplate;
     this.api = api;
-    this.snapshotExpirationApi = snapshotExpirationApi;
   }
 
   /**
@@ -87,32 +68,13 @@ public class OptimizerServiceClient {
             null));
   }
 
-  /**
-   * Records the table's snapshot expiration assessment made after an expiration run.
-   *
-   * @return the assessment the optimizer kept, or {@link Optional#empty()} if the call failed after
-   *     retries (logged; the next commit or reconciliation reports the table again).
-   */
-  public Optional<SnapshotExpiration> recordSnapshotExpiration(
-      String tableUuid, RecordSnapshotExpirationRequest request) {
-    Objects.requireNonNull(tableUuid, "tableUuid");
-    Objects.requireNonNull(request, "request");
-    return Optional.ofNullable(
-        RetryUtil.executeWithRetry(
-            retryTemplate,
-            (RetryCallback<SnapshotExpiration, Exception>)
-                context ->
-                    snapshotExpirationApi
-                        .recordSnapshotExpiration(tableUuid, request)
-                        .block(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS)),
-            null));
-  }
-
-  private static ApiClient buildApiClient(String baseUrl, String truststoreLocation) {
+  private static TableOperationsControllerApi buildApi(String baseUrl, String truststoreLocation) {
     Objects.requireNonNull(baseUrl, "baseUrl");
     try {
-      return OptimizerApiClientFactory.getInstance()
-          .createApiClient(baseUrl, null, truststoreLocation);
+      ApiClient apiClient =
+          OptimizerApiClientFactory.getInstance()
+              .createApiClient(baseUrl, null, truststoreLocation);
+      return new TableOperationsControllerApi(apiClient);
     } catch (MalformedURLException | SSLException e) {
       throw new RuntimeException(
           "Failed to construct optimizer service client for baseUrl=" + baseUrl, e);

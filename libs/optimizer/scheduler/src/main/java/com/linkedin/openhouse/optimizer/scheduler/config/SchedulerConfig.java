@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.StringUtils;
 import org.springframework.web.reactive.function.client.WebClient;
 
 /**
@@ -65,6 +66,9 @@ public class SchedulerConfig {
    * (decimal terabytes, default 10) and {@code max-tables-per-bin}. A table at or above the cap, or
    * of unknown size, runs alone. Every job launches under {@code launch-account}, so a table
    * without {@code openhouse.tableCreator} is still scheduled.
+   *
+   * @throws InvalidSchedulerConfigException when snapshot expiration is enabled without a launch
+   *     account
    */
   @Bean
   public SchedulerRunner schedulerRunner(
@@ -84,7 +88,8 @@ public class SchedulerConfig {
       @Value("${optimizer.scheduler.snapshot-expiration.max-tables-per-bin:50}")
           int snapshotExpirationMaxTablesPerBin,
       @Value("${optimizer.scheduler.snapshot-expiration.launch-account:}")
-          String snapshotExpirationLaunchAccount) {
+          String snapshotExpirationLaunchAccount)
+      throws InvalidSchedulerConfigException {
     SchedulerRunner runner =
         new SchedulerRunner(operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint)
             .registerOperation(
@@ -103,6 +108,11 @@ public class SchedulerConfig {
                     .build());
     if (!snapshotExpirationEnabled) {
       return runner;
+    }
+    if (!StringUtils.hasText(snapshotExpirationLaunchAccount)) {
+      throw new InvalidSchedulerConfigException(
+          "optimizer.scheduler.snapshot-expiration.launch-account is required when snapshot"
+              + " expiration is enabled");
     }
     long maxBytesPerBin = snapshotExpirationMaxTerabytesPerBin * BYTES_PER_TERABYTE;
     return runner.registerOperation(

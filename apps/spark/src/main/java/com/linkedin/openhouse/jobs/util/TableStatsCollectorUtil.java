@@ -316,7 +316,7 @@ public final class TableStatsCollectorUtil {
         .orElse(null);
   }
 
-  private static PolicyStats getTablePolicies(Table table) {
+  public static PolicyStats getTablePolicies(Table table) {
     String policies = table.properties().get("policies");
     JsonObject policiesObject = new Gson().fromJson(policies, JsonObject.class);
     return convertObjectToPolicyStats(policiesObject);

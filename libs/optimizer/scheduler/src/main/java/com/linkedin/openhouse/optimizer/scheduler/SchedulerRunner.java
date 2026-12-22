@@ -127,9 +127,6 @@ public class SchedulerRunner {
    */
   public SchedulerRunner registerOperation(
       OperationTypeDto type, BinPacker packer, String launchAccount) {
-    if (!StringUtils.hasText(launchAccount)) {
-      throw new IllegalArgumentException("A launch account is required for " + type);
-    }
     SchedulerRunner registered = registerOperation(type, packer);
     HashMap<OperationTypeDto, String> nextAccounts = new HashMap<>(registered.launchAccounts);
     nextAccounts.put(type, launchAccount);

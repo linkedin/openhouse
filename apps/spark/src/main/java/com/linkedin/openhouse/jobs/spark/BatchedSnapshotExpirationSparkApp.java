@@ -2,6 +2,7 @@ package com.linkedin.openhouse.jobs.spark;
 
 import com.linkedin.openhouse.common.metrics.DefaultOtelConfig;
 import com.linkedin.openhouse.common.metrics.OtelEmitter;
+import com.linkedin.openhouse.common.stats.model.HistoryPolicyStatsSchema;
 import com.linkedin.openhouse.jobs.exception.OperationTaskException;
 import com.linkedin.openhouse.jobs.exception.TableValidationException;
 import com.linkedin.openhouse.jobs.spark.optimizer.OptimizerServiceClient;
@@ -9,17 +10,10 @@ import com.linkedin.openhouse.jobs.spark.state.StateManager;
 import com.linkedin.openhouse.jobs.util.AppConstants;
 import com.linkedin.openhouse.jobs.util.AppsOtelEmitter;
 import com.linkedin.openhouse.jobs.util.TableStateValidator;
-import com.linkedin.openhouse.optimizer.client.model.RecordSnapshotExpirationRequest;
-import com.linkedin.openhouse.optimizer.client.model.SnapshotExpiration;
+import com.linkedin.openhouse.jobs.util.TableStatsCollectorUtil;
 import com.linkedin.openhouse.optimizer.client.model.UpdateOperationRequest;
-import com.linkedin.openhouse.optimizer.expiration.SnapshotExpirationAssessment;
-import com.linkedin.openhouse.optimizer.expiration.SnapshotExpirationPolicy;
-import com.linkedin.openhouse.optimizer.expiration.TableSnapshots;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -38,23 +32,18 @@ import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.ParseException;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.iceberg.HasTableOperations;
 import org.apache.iceberg.Table;
-import org.apache.iceberg.TableMetadata;
-import org.apache.iceberg.TableProperties;
 
 /**
  * Batched snapshot expiration Spark app. One Spark job expires snapshots for the tables the
  * optimizer scheduler packed into a batch, each on a worker thread, and reports each table's
- * outcome independently.
+ * outcome to the optimizer independently.
  *
- * <p>For each table the job first reassesses the current snapshot list. When no removable snapshot,
- * branch or tag still reaches deleted data, the job reports success and skips the table, which
- * covers an outdated queue entry. Otherwise the job expires with the table's own history policy,
- * exactly as the single-table {@link SnapshotsExpirationSparkApp} does, and first sets OpenHouse's
- * 7-day branch and tag age on a table that lacks it, so stale branches and tags go in the same run.
- * It then validates the table as the single-table job does. After each table, expired or skipped,
- * the job reports the table's fresh assessment so the optimizer records what remains.
+ * <p>For each table the job expires snapshots with the table's own history policy, as the
+ * single-table {@link SnapshotsExpirationSparkApp} does: the age and version limits come from the
+ * OpenHouse {@code policies} table property, and a table without an age limit keeps three days. The
+ * job then validates the table as the single-table job does and reports SUCCESS or FAILED for the
+ * table's operation.
  *
  * <p>Example invocation:
  *
@@ -67,9 +56,6 @@ import org.apache.iceberg.TableProperties;
 @Slf4j
 public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
 
-  /** Canonical OpenHouse property holding the stable table UUID. */
-  private static final String TABLE_UUID_PROPERTY = "openhouse.tableUUID";
-
   /**
    * Most tables one job accepts. The tables travel as parallel comma-separated arguments, so this
    * keeps the command line well under the typical Linux {@code ARG_MAX}. The scheduler sizes jobs
@@ -78,7 +64,7 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
   private static final int MAX_BATCH_SIZE = 200;
 
   private final List<BatchEntry> entries;
-  private final Optional<String> resultsEndpoint;
+  private final String resultsEndpoint;
   private final int driverParallelism;
   private final boolean deleteFiles;
   private final String backupDir;
@@ -88,7 +74,7 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
       StateManager stateManager,
       OtelEmitter otelEmitter,
       List<BatchEntry> entries,
-      Optional<String> resultsEndpoint,
+      String resultsEndpoint,
       int driverParallelism,
       boolean deleteFiles,
       String backupDir) {
@@ -112,7 +98,7 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
         entries.size(),
         driverParallelism,
         deleteFiles);
-    Optional<OptimizerServiceClient> client = resultsEndpoint.map(OptimizerServiceClient::new);
+    OptimizerServiceClient client = new OptimizerServiceClient(resultsEndpoint);
     ExecutorService pool = Executors.newFixedThreadPool(driverParallelism);
     long succeeded;
     try {
@@ -144,35 +130,28 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
     }
   }
 
-  /** Expires one table if it has removable work and reports the outcome; never throws. */
-  private boolean expire(
-      Operations ops, BatchEntry entry, Optional<OptimizerServiceClient> client) {
+  /** Expires one table with its history policy and reports the outcome; never throws. */
+  private boolean expire(Operations ops, BatchEntry entry, OptimizerServiceClient client) {
     String fqtn = entry.getFqtn();
     TableOperationResult result;
     try {
       Table table = ops.getTable(fqtn);
-      boolean due = assess(table).getExpirableSince().isPresent();
-      if (due) {
-        setDefaultMaxRefAge(table);
-        SnapshotExpirationPolicy policy =
-            SnapshotExpirationPolicy.fromTableProperties(table.properties());
-        ops.expireSnapshots(
-            table,
-            Math.toIntExact(policy.getMaxSnapshotAge().toHours()),
-            "HOUR",
-            policy.getMaxVersions(),
-            deleteFiles,
-            backupDir);
-        table.refresh();
-        validate(ops, fqtn);
-      }
-      log.info("Snapshot expiration success: fqtn={} expired={}", fqtn, due);
-      reportAssessment(
-          entry,
-          Optional.ofNullable(
-              entry.getTableUuid().orElseGet(() -> table.properties().get(TABLE_UUID_PROPERTY))),
-          assess(table),
-          client);
+      HistoryPolicyStatsSchema history =
+          TableStatsCollectorUtil.getTablePolicies(table).getHistoryPolicy();
+      int maxAge = Optional.ofNullable(history.getMaxAge()).orElse(0);
+      int versions = Optional.ofNullable(history.getVersions()).orElse(0);
+      ops.expireSnapshots(
+          table,
+          maxAge > 0 ? maxAge : SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.MAX_AGE,
+          maxAge > 0
+              ? history.getGranularity()
+              : SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.GRANULARITY,
+          versions,
+          deleteFiles,
+          backupDir);
+      table.refresh();
+      validate(ops, fqtn);
+      log.info("Snapshot expiration success: fqtn={}", fqtn);
       result = TableOperationResult.success();
     } catch (Throwable t) {
       log.error("Snapshot expiration failed: fqtn={}", fqtn, t);
@@ -203,111 +182,9 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
     }
   }
 
-  /**
-   * Sets OpenHouse's branch and tag age on a table that has none. Iceberg reads the age from the
-   * table when it plans expiration, and treats a missing one as unlimited.
-   */
-  private static void setDefaultMaxRefAge(Table table) {
-    if (!table.properties().containsKey(TableProperties.MAX_REF_AGE_MS)) {
-      table
-          .updateProperties()
-          .set(
-              TableProperties.MAX_REF_AGE_MS,
-              String.valueOf(SnapshotExpirationPolicy.DEFAULT_MAX_REF_AGE.toMillis()))
-          .commit();
-      table.refresh();
-    }
-  }
-
-  static SnapshotExpirationAssessment assess(Table table) {
-    return SnapshotExpirationAssessment.assess(tableSnapshots(table), Instant.now());
-  }
-
-  /** The table's snapshots, branches, tags and properties, as the assessment reads them. */
-  static TableSnapshots tableSnapshots(Table table) {
-    TableMetadata metadata = ((HasTableOperations) table).operations().current();
-    return TableSnapshots.builder()
-        .metadataUpdatedAt(Instant.ofEpochMilli(metadata.lastUpdatedMillis()))
-        .snapshots(
-            metadata.snapshots().stream()
-                .map(
-                    snapshot ->
-                        TableSnapshots.Snapshot.builder()
-                            .id(snapshot.snapshotId())
-                            .parentId(Optional.ofNullable(snapshot.parentId()))
-                            .createdAt(Instant.ofEpochMilli(snapshot.timestampMillis()))
-                            .operation(Optional.ofNullable(snapshot.operation()))
-                            .summary(
-                                Optional.ofNullable(snapshot.summary())
-                                    .orElse(Collections.emptyMap()))
-                            .build())
-                .collect(Collectors.toList()))
-        .references(
-            metadata.refs().entrySet().stream()
-                .map(
-                    reference ->
-                        TableSnapshots.Reference.builder()
-                            .name(reference.getKey())
-                            .snapshotId(reference.getValue().snapshotId())
-                            .branch(reference.getValue().isBranch())
-                            .maxRefAgeMillis(
-                                Optional.ofNullable(reference.getValue().maxRefAgeMs()))
-                            .maxSnapshotAgeMillis(
-                                Optional.ofNullable(reference.getValue().maxSnapshotAgeMs()))
-                            .minSnapshotsToKeep(
-                                Optional.ofNullable(reference.getValue().minSnapshotsToKeep()))
-                            .build())
-                .collect(Collectors.toList()))
-        .properties(metadata.properties())
-        .build();
-  }
-
-  /** Records the fresh assessment; a failed report is logged, and the next commit reports again. */
-  private void reportAssessment(
-      BatchEntry entry,
-      Optional<String> tableUuid,
-      SnapshotExpirationAssessment assessment,
-      Optional<OptimizerServiceClient> client) {
-    if (!client.isPresent()) {
-      return;
-    }
-    if (!tableUuid.isPresent()) {
-      log.warn(
-          "Skipping snapshot expiration assessment report without a table UUID: fqtn={}",
-          entry.getFqtn());
-      return;
-    }
-    try {
-      SnapshotExpiration body =
-          new SnapshotExpiration()
-              .metadataUpdatedAt(utc(assessment.getMetadataUpdatedAt()))
-              .assessedAt(utc(assessment.getAssessedAt()))
-              .expirableSince(assessment.getExpirableSince().map(this::utc).orElse(null))
-              .nextDueAt(assessment.getNextDueAt().map(this::utc).orElse(null))
-              .retainedDeletes(assessment.isRetainedDeletes());
-      client
-          .get()
-          .recordSnapshotExpiration(
-              tableUuid.get(),
-              new RecordSnapshotExpirationRequest()
-                  .databaseName(entry.getDatabaseName())
-                  .tableName(entry.getTableName())
-                  .snapshotExpiration(body));
-    } catch (Throwable t) {
-      log.error("Failed to report snapshot expiration assessment: fqtn={}", entry.getFqtn(), t);
-    }
-  }
-
-  private OffsetDateTime utc(Instant instant) {
-    return instant.atOffset(ZoneOffset.UTC);
-  }
-
   /** Records the outcome; a failed report leaves the operation for the in-flight timeout. */
   private void reportResult(
-      BatchEntry entry, TableOperationResult result, Optional<OptimizerServiceClient> client) {
-    if (!client.isPresent()) {
-      return;
-    }
+      BatchEntry entry, TableOperationResult result, OptimizerServiceClient client) {
     if (!entry.getOperationId().isPresent()) {
       log.warn(
           "Skipping snapshot expiration result report without an operation id: fqtn={}",
@@ -328,7 +205,7 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
               .tableName(entry.getTableName())
               .operationType(UpdateOperationRequest.OperationTypeEnum.SNAPSHOT_EXPIRATION)
               .failureReason(result.failureReason().orElse(null));
-      if (!client.get().updateOperation(operationId, body).isPresent()) {
+      if (!client.updateOperation(operationId, body).isPresent()) {
         log.error(
             "Failed to report snapshot expiration result: operationId={} fqtn={}",
             operationId,
@@ -369,7 +246,7 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
             new Option(null, "backupDir", true, "Backup directory for deleted data"));
     CommandLine cmdLine = createCommandLine(args, extraOptions);
     String resultsEndpoint = cmdLine.getOptionValue("resultsEndpoint");
-    if (resultsEndpoint == null || resultsEndpoint.isEmpty()) {
+    if (StringUtils.isBlank(resultsEndpoint)) {
       throw new ParseException("--resultsEndpoint is required");
     }
     return new BatchedSnapshotExpirationSparkApp(
@@ -380,7 +257,7 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
             cmdLine.getOptionValue("tableNames"),
             cmdLine.getOptionValue("operationIds"),
             cmdLine.getOptionValue("tableUuids")),
-        Optional.of(resultsEndpoint),
+        resultsEndpoint,
         Integer.parseInt(cmdLine.getOptionValue("driverParallelism", "1")),
         cmdLine.hasOption("deleteFiles"),
         cmdLine.getOptionValue("backupDir", ".backup"));
@@ -437,15 +314,5 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
           String.format("--%s has %d values for %d tables", option, values.size(), tableCount));
     }
     return Optional.of(values);
-  }
-
-  /** Visible for tests. */
-  List<BatchEntry> getEntries() {
-    return Collections.unmodifiableList(entries);
-  }
-
-  /** Visible for tests. */
-  boolean isDeleteFiles() {
-    return deleteFiles;
   }
 }
