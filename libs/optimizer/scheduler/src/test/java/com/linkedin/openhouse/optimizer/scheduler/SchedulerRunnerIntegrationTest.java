@@ -81,11 +81,11 @@ class SchedulerRunnerIntegrationTest {
       names = "SNAPSHOT_EXPIRATION",
       mode = EnumSource.Mode.EXCLUDE)
   void schedule_groupsByDatabaseAndAccount_andCommitsEachJob(OperationTypeDto type) {
-    TableOperationsRow a = seed(type, "db1", "a", "alice", 600_000L);
-    TableOperationsRow b = seed(type, "db1", "b", "alice", 500_000L);
-    TableOperationsRow c = seed(type, "db1", "c", "alice", 400_000L);
-    TableOperationsRow d = seed(type, "db1", "d", "headless", 10L);
-    TableOperationsRow e = seed(type, "db2", "e", "alice", 10L);
+    TableOperationsRow a = seed(type, "db1", "a", "alice", 600_000L, 1_000L);
+    TableOperationsRow b = seed(type, "db1", "b", "alice", 500_000L, 1_000L);
+    TableOperationsRow c = seed(type, "db1", "c", "alice", 400_000L, 1_000L);
+    TableOperationsRow d = seed(type, "db1", "d", "headless", 10L, 1_000L);
+    TableOperationsRow e = seed(type, "db2", "e", "alice", 10L, 1_000L);
     TableOperationsRow duplicate =
         operationsRepo.save(
             a.toBuilder()
@@ -115,8 +115,8 @@ class SchedulerRunnerIntegrationTest {
       names = "SNAPSHOT_EXPIRATION",
       mode = EnumSource.Mode.EXCLUDE)
   void schedule_missingCreator_leavesOperationUnclaimed(OperationTypeDto type) {
-    TableOperationsRow missing = seed(type, "db1", "missing", null, 10L);
-    TableOperationsRow valid = seed(type, "db1", "valid", "alice", 10L);
+    TableOperationsRow missing = seed(type, "db1", "missing", null, 10L, 1_000L);
+    TableOperationsRow valid = seed(type, "db1", "valid", "alice", 10L, 1_000L);
     stubSuccessfulLaunch();
 
     runner.schedule(type);
@@ -136,7 +136,7 @@ class SchedulerRunnerIntegrationTest {
       names = "SNAPSHOT_EXPIRATION",
       mode = EnumSource.Mode.EXCLUDE)
   void schedule_failedLaunch_releasesClaimForRetry(OperationTypeDto type) {
-    TableOperationsRow row = seed(type, "db1", "a", "alice", 10L);
+    TableOperationsRow row = seed(type, "db1", "a", "alice", 10L, 1_000L);
     doAnswer(
             invocation -> {
               assertClaimed(invocation.getArgument(4));
@@ -171,9 +171,9 @@ class SchedulerRunnerIntegrationTest {
   @Test
   void schedule_snapshotExpiration_packsBySizeUnderTheLaunchAccount() {
     OperationTypeDto type = OperationTypeDto.SNAPSHOT_EXPIRATION;
-    TableOperationsRow noCreator = seed(type, "db1", "a", null, TERABYTE);
-    TableOperationsRow small = seed(type, "db1", "b", "alice", 2 * TERABYTE);
-    TableOperationsRow atCap = seed(type, "db1", "c", "alice", 10 * TERABYTE);
+    TableOperationsRow noCreator = seed(type, "db1", "a", null, 1L, TERABYTE);
+    TableOperationsRow small = seed(type, "db1", "b", "alice", 1L, 2 * TERABYTE);
+    TableOperationsRow atCap = seed(type, "db1", "c", "alice", 1L, 10 * TERABYTE);
     stubSuccessfulLaunch();
 
     runner.schedule(type);
@@ -237,7 +237,12 @@ class SchedulerRunnerIntegrationTest {
   }
 
   private TableOperationsRow seed(
-      OperationTypeDto type, String database, String table, String creator, long weight) {
+      OperationTypeDto type,
+      String database,
+      String table,
+      String creator,
+      long files,
+      long sizeBytes) {
     String tableUuid = UUID.randomUUID().toString();
     Instant now = Instant.now();
     statsRepo.save(
@@ -245,9 +250,8 @@ class SchedulerRunnerIntegrationTest {
             .tableUuid(tableUuid)
             .databaseName(database)
             .tableName(table)
-            // The weight is the file count for file-packed types and the size for size-packed ones.
             .snapshot(
-                SnapshotMetrics.builder().numCurrentFiles(weight).tableSizeBytes(weight).build())
+                SnapshotMetrics.builder().numCurrentFiles(files).tableSizeBytes(sizeBytes).build())
             .tableProperties(creator == null ? Map.of() : Map.of("openhouse.tableCreator", creator))
             .updatedAt(now)
             .build());

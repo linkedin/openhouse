@@ -63,8 +63,8 @@ public class SchedulerConfig {
    * <p>Snapshot expiration, when enabled: a {@link FirstFitDecreasingBinPacker} over {@link
    * TableSizeBinItem}, packing tables by current data size up to {@code max-terabytes-per-bin}
    * (decimal terabytes, default 10) and {@code max-tables-per-bin}. A table at or above the cap, or
-   * of unknown size, runs alone. Every job launches under {@code launch-account}, so a table never
-   * waits on its creator's account.
+   * of unknown size, runs alone. Every job launches under {@code launch-account}, so a table
+   * without {@code openhouse.tableCreator} is still scheduled.
    */
   @Bean
   public SchedulerRunner schedulerRunner(

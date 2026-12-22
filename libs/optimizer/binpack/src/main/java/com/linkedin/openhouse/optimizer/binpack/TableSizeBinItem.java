@@ -42,16 +42,12 @@ public class TableSizeBinItem implements BinItem {
   @Override
   public BinItem fromOpAndStats(TableOperationDto op, TableStatsDto stats) {
     long weight =
-        tableSizeBytes(stats)
+        Optional.ofNullable(stats)
+            .map(TableStatsDto::getSnapshot)
+            .map(TableStatsDto.SnapshotMetrics::getTableSizeBytes)
             .map(size -> Math.min(Math.max(1L, size), maxBytesPerBin))
             .orElse(maxBytesPerBin);
     return new TableSizeBinItem(
         maxBytesPerBin, op.getDatabaseName() + "." + op.getTableName(), op.getId(), weight);
-  }
-
-  private static Optional<Long> tableSizeBytes(TableStatsDto stats) {
-    return Optional.ofNullable(stats)
-        .map(TableStatsDto::getSnapshot)
-        .map(TableStatsDto.SnapshotMetrics::getTableSizeBytes);
   }
 }
