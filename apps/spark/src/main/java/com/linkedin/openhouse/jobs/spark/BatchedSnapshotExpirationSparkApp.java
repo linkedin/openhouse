@@ -17,6 +17,7 @@ import io.opentelemetry.api.common.Attributes;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -59,7 +60,8 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
   /**
    * Most tables one job accepts. The tables travel as parallel comma-separated arguments, so this
    * keeps the command line well under the typical Linux {@code ARG_MAX}. The scheduler sizes jobs
-   * with {@code optimizer.scheduler.snapshot-expiration.max-tables-per-bin}, default 50.
+   * with {@code optimizer.scheduler.snapshot-expiration.max-tables-per-bin}, default 50, and
+   * refuses to start with it above this limit.
    */
   private static final int MAX_BATCH_SIZE = 200;
 
@@ -139,17 +141,12 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
     TableOperationResult result;
     try {
       Table table = ops.getTable(fqtn);
-      HistoryPolicyStatsSchema history =
-          TableStatsCollectorUtil.getTablePolicies(table).getHistoryPolicy();
-      Optional<Integer> policyMaxAge =
-          Optional.ofNullable(history.getMaxAge()).filter(age -> age > 0);
+      ExpireSnapshotsArguments arguments = ExpireSnapshotsArguments.from(table.properties());
       ops.expireSnapshots(
           table,
-          policyMaxAge.orElse(SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.MAX_AGE),
-          policyMaxAge
-              .map(age -> history.getGranularity())
-              .orElse(SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.GRANULARITY),
-          Optional.ofNullable(history.getVersions()).orElse(0),
+          arguments.getMaxAge(),
+          arguments.getGranularity(),
+          arguments.getVersions(),
           deleteFiles,
           backupDir);
       table.refresh();
@@ -213,6 +210,34 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
       }
     } catch (Throwable t) {
       log.error("Failed to report snapshot expiration result: fqtn={}", entry.getFqtn(), t);
+    }
+  }
+
+  /** The age, granularity and versions the job expires one table's snapshots with. */
+  @Value
+  static class ExpireSnapshotsArguments {
+    int maxAge;
+    @NonNull String granularity;
+    int versions;
+
+    /**
+     * Reads the arguments from the history policy in the table's OpenHouse {@code policies}
+     * property. A policy without an age keeps three days, as {@link SnapshotsExpirationSparkApp}
+     * does.
+     */
+    static ExpireSnapshotsArguments from(Map<String, String> tableProperties) {
+      HistoryPolicyStatsSchema history =
+          TableStatsCollectorUtil.getTablePolicies(tableProperties).getHistoryPolicy();
+      int versions = Optional.ofNullable(history.getVersions()).orElse(0);
+      return Optional.ofNullable(history.getMaxAge())
+          .filter(age -> age > 0)
+          .map(age -> new ExpireSnapshotsArguments(age, history.getGranularity(), versions))
+          .orElseGet(
+              () ->
+                  new ExpireSnapshotsArguments(
+                      SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.MAX_AGE,
+                      SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.GRANULARITY,
+                      versions));
     }
   }
 

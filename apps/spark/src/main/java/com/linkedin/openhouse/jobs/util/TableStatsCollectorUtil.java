@@ -166,7 +166,7 @@ public final class TableStatsCollectorUtil {
 
     Long currentSnapshotTimestamp =
         Optional.ofNullable(table.currentSnapshot()).map(Snapshot::timestampMillis).orElse(null);
-    PolicyStats policyStats = getTablePolicies(table);
+    PolicyStats policyStats = getTablePolicies(table.properties());
     String earliestPartitionDate =
         getEarliestPartitionDate(table, spark, policyStats.getRetentionPolicy());
 
@@ -215,7 +215,7 @@ public final class TableStatsCollectorUtil {
 
   /** Collect table metadata for a given table. */
   public static IcebergTableStats populateTableMetadata(Table table, IcebergTableStats stats) {
-    PolicyStats policyStats = getTablePolicies(table);
+    PolicyStats policyStats = getTablePolicies(table.properties());
     return stats
         .toBuilder()
         .recordTimestamp(System.currentTimeMillis())
@@ -316,8 +316,8 @@ public final class TableStatsCollectorUtil {
         .orElse(null);
   }
 
-  public static PolicyStats getTablePolicies(Table table) {
-    String policies = table.properties().get("policies");
+  public static PolicyStats getTablePolicies(Map<String, String> tableProperties) {
+    String policies = tableProperties.get("policies");
     JsonObject policiesObject = new Gson().fromJson(policies, JsonObject.class);
     return convertObjectToPolicyStats(policiesObject);
   }

@@ -27,11 +27,11 @@ and the optimizer stores on the table's `table_stats` row.
 
 ## How a table is covered
 
-1. The catalog publishes every commit to a table in its published databases, the set the
-   deployment passes to `CommitStatsPublishOperation` (`*` for all databases), and in other
-   databases every commit to a table that sets `optimizer.commitStatsCollectionEnabled=true`. Each
-   commit carries every retained snapshot and every branch and tag. The optimizer stores them and
-   evaluates the table at once.
+1. The catalog publishes every commit to a table in a published database, and every commit to a
+   table in any other database that sets `optimizer.commitStatsCollectionEnabled=true`. The
+   published databases are the set the deployment passes to `CommitStatsPublishOperation` (`*`
+   for all databases). Each commit carries every retained snapshot and every branch and tag. The
+   optimizer stores them and evaluates the table at once.
 2. The analyzer app runs a full scan hourly and evaluates every table from its stored snapshots. A
    table whose old snapshots age past its policy without a new commit becomes due in the next
    scan.
@@ -75,27 +75,27 @@ The optimizer service and the analyzer app read the `snapshot-expiration.*` and
 | `snapshot-expiration.stale-timeout-hours` | `12` | An attempt with no outcome after this is presumed lost and retried. |
 | `optimizer.scheduler.snapshot-expiration.enabled` | `false` | Registers SE with the scheduler. |
 | `optimizer.scheduler.snapshot-expiration.max-terabytes-per-bin` | `10` | Size cap per job in decimal terabytes. |
-| `optimizer.scheduler.snapshot-expiration.max-tables-per-bin` | `50` | Table cap per job. |
+| `optimizer.scheduler.snapshot-expiration.max-tables-per-bin` | `50` | Table cap per job; at most 200, the most tables one job accepts. The scheduler refuses to start with a larger value. |
 | `optimizer.scheduler.snapshot-expiration.launch-account` | empty | Account every SE job launches under. The scheduler refuses to start with SE enabled and this empty. |
 
-## What is logged for a human
+## Tables that need an operator
 
-The analyzer logs these tables by name at WARN when it evaluates them, after each commit and in
-each hourly scan:
+The analyzer logs these tables by name at WARN, in a line ending in `needs a human`, when it
+evaluates them after each commit and in each hourly scan:
 
 1. A table that has been due for `warning-hours` or longer, as at risk. The line gives the time the
-   work became due, so a table past its deadline is the one due for more than `deadline-hours`.
+   work became due. A table due for more than `deadline-hours` has missed its deadline.
 2. A table whose last run succeeded but left work that was already due when the run was submitted.
 
 ## Rollout
 
-1. The first step adds one database to both the catalog's published databases and
-   `snapshot-expiration.databases`, and enables `analyzer.snapshot-expiration.enabled` on the service
-   and the analyzer app and `optimizer.scheduler.snapshot-expiration.enabled` with
-   `launch-account` on the scheduler. The legacy daily job keeps running SE on the database.
+1. Start with one database. Add it to the catalog's published databases and to
+   `snapshot-expiration.databases`. Enable `analyzer.snapshot-expiration.enabled` on the service
+   and the analyzer app. On the scheduler, enable `optimizer.scheduler.snapshot-expiration.enabled`
+   and set `launch-account`. The legacy daily job keeps running SE on the database.
 2. Grow the scope one database at a time. Each published commit carries the table's retained
    snapshots, and each `table_stats` row stores them at about 150 bytes per snapshot. Most tables
    keep a few snapshots and a streaming table can keep thousands. The full scan loads a database's
    tables at once, so each added database adds its snapshot history to the scan's memory.
-3. Removing the database from both the published databases and
-   `snapshot-expiration.databases` turns SE off for it. The legacy daily job covers it as before.
+3. Remove the database from both the published databases and `snapshot-expiration.databases` to
+   turn SE off for it. The legacy daily job covers it as before.

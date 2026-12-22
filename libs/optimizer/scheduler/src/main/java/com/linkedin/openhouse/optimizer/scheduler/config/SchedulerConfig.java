@@ -28,6 +28,9 @@ public class SchedulerConfig {
 
   private static final long BYTES_PER_TERABYTE = 1_000_000_000_000L;
 
+  /** Most tables one batched snapshot expiration job accepts at launch. */
+  private static final int SNAPSHOT_EXPIRATION_MAX_TABLES_PER_JOB = 200;
+
   @Value("${optimizer.scheduler.jobs.base-uri}")
   private String jobsBaseUri;
 
@@ -69,7 +72,7 @@ public class SchedulerConfig {
    * without {@code openhouse.tableCreator} is still scheduled.
    *
    * @throws InvalidSchedulerConfigException when snapshot expiration is enabled without a launch
-   *     account
+   *     account, or with {@code max-tables-per-bin} above the 200 tables one job accepts
    */
   @Bean
   public SchedulerRunner schedulerRunner(
@@ -116,6 +119,13 @@ public class SchedulerConfig {
       throw new InvalidSchedulerConfigException(
           "optimizer.scheduler.snapshot-expiration.launch-account is required when snapshot"
               + " expiration is enabled");
+    }
+    if (snapshotExpirationMaxTablesPerBin > SNAPSHOT_EXPIRATION_MAX_TABLES_PER_JOB) {
+      throw new InvalidSchedulerConfigException(
+          String.format(
+              "optimizer.scheduler.snapshot-expiration.max-tables-per-bin is %d, above the %d"
+                  + " tables one snapshot expiration job accepts",
+              snapshotExpirationMaxTablesPerBin, SNAPSHOT_EXPIRATION_MAX_TABLES_PER_JOB));
     }
     long maxBytesPerBin = snapshotExpirationMaxTerabytesPerBin * BYTES_PER_TERABYTE;
     return runner.registerOperation(

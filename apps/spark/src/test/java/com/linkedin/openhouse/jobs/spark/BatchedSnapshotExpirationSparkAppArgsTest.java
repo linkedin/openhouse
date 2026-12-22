@@ -9,7 +9,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Parsing of the arguments the optimizer scheduler launches the batched snapshot expiration with.
+ * Parsing of the arguments the optimizer scheduler launches the batched snapshot expiration with,
+ * and of the expiration arguments each table's history policy gives.
  */
 public class BatchedSnapshotExpirationSparkAppArgsTest {
 
@@ -52,5 +53,48 @@ public class BatchedSnapshotExpirationSparkAppArgsTest {
                         Collections.singletonList(DefaultOtelConfig.getOpenTelemetry()))));
 
     Assertions.assertEquals("--resultsEndpoint is required", thrown.getMessage());
+  }
+
+  @Test
+  public void historyPolicyWithAnAgeInHoursExpiresWithThatAge() {
+    BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments arguments =
+        BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments.from(
+            Collections.singletonMap(
+                "policies",
+                "{\"history\":{\"maxAge\":24,\"granularity\":\"HOUR\",\"versions\":0}}"));
+
+    Assertions.assertEquals(
+        new BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments(24, "HOUR", 0), arguments);
+  }
+
+  @Test
+  public void historyPolicyWithAnAgeInDaysAndVersionsExpiresWithBoth() {
+    BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments arguments =
+        BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments.from(
+            Collections.singletonMap(
+                "policies",
+                "{\"history\":{\"maxAge\":2,\"granularity\":\"DAY\",\"versions\":20}}"));
+
+    Assertions.assertEquals(
+        new BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments(2, "DAY", 20), arguments);
+  }
+
+  @Test
+  public void historyPolicyWithOnlyVersionsKeepsThreeDays() {
+    BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments arguments =
+        BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments.from(
+            Collections.singletonMap("policies", "{\"history\":{\"maxAge\":0,\"versions\":2}}"));
+
+    Assertions.assertEquals(
+        new BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments(3, "Days", 2), arguments);
+  }
+
+  @Test
+  public void tableWithoutPoliciesKeepsThreeDays() {
+    BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments arguments =
+        BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments.from(Collections.emptyMap());
+
+    Assertions.assertEquals(
+        new BatchedSnapshotExpirationSparkApp.ExpireSnapshotsArguments(3, "DAY", 0), arguments);
   }
 }

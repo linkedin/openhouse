@@ -35,4 +35,29 @@ class SchedulerConfigTest {
             "optimizer.scheduler.snapshot-expiration.launch-account is required when snapshot"
                 + " expiration is enabled");
   }
+
+  @Test
+  void snapshotExpirationWithMoreTablesPerBinThanOneJobAcceptsIsRejected() {
+    assertThatThrownBy(
+            () ->
+                new SchedulerConfig()
+                    .schedulerRunner(
+                        mock(TableOperationsRepository.class),
+                        mock(TableStatsRepository.class),
+                        mock(JobsServiceClient.class),
+                        new DummyAccountResolver(),
+                        "http://optimizer/operations",
+                        1_000_000L,
+                        50,
+                        1_000_000L,
+                        25,
+                        true,
+                        10L,
+                        201,
+                        "se-launcher"))
+        .isExactlyInstanceOf(InvalidSchedulerConfigException.class)
+        .hasMessage(
+            "optimizer.scheduler.snapshot-expiration.max-tables-per-bin is 201, above the 200"
+                + " tables one snapshot expiration job accepts");
+  }
 }
