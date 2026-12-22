@@ -54,6 +54,87 @@ class CadenceBasedStatsCollectionAnalyzerTest {
     assertThat(analyzer.isEnabled(TableDto.builder().tableUuid("uuid").build())).isFalse();
   }
 
+  // --- decide: the stats-collection judgment and its evidence ---
+
+  @Test
+  void decide_isDisabled_withOptInProperty_whenTableNotOptedIn() {
+    AnalyzerDecision decision = analyzer.decide(tableWithProperty(false), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
+    assertThat(decision.getReason()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getDetails())
+        .isEqualTo(
+            Map.of("optInProperty", "maintenance.optimizer.stats.enabled", "optInValue", "false"));
+  }
+
+  @Test
+  void decide_isYes_neverRun_whenNoHistory() {
+    AnalyzerDecision decision = analyzer.decide(tableWithProperty(true), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.YES);
+    assertThat(decision.getReason()).isEqualTo("NEVER_RUN");
+    assertThat(decision.getDetails()).isEmpty();
+  }
+
+  @Test
+  void decide_isYes_lastRunFailed_whenLatestRunFailed() {
+    Instant completedAt = Instant.now().minusSeconds(60);
+
+    AnalyzerDecision decision =
+        analyzer.decide(
+            tableWithProperty(true),
+            Optional.of(historyWithStatus(HistoryStatusDto.FAILED, completedAt)));
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.YES);
+    assertThat(decision.getReason()).isEqualTo("LAST_RUN_FAILED");
+    assertThat(decision.getDetails())
+        .isEqualTo(Map.of("lastRunId", "hist-id", "lastRunCompletedAt", completedAt.toString()));
+  }
+
+  @Test
+  void decide_isYes_successIntervalElapsed_whenLastSuccessOlderThan24h() {
+    Instant completedAt = Instant.now().minus(Duration.ofHours(25));
+
+    AnalyzerDecision decision =
+        analyzer.decide(
+            tableWithProperty(true),
+            Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, completedAt)));
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.YES);
+    assertThat(decision.getReason()).isEqualTo("SUCCESS_INTERVAL_ELAPSED");
+    assertThat(decision.getDetails())
+        .isEqualTo(
+            Map.of(
+                "lastRunId",
+                "hist-id",
+                "lastRunCompletedAt",
+                completedAt.toString(),
+                "successInterval",
+                "PT24H"));
+  }
+
+  @Test
+  void decide_isNo_withinSuccessInterval_whenLastSuccessWithin24h() {
+    Instant completedAt = Instant.now().minus(Duration.ofHours(23));
+
+    AnalyzerDecision decision =
+        analyzer.decide(
+            tableWithProperty(true),
+            Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, completedAt)));
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.NO);
+    assertThat(decision.getReason()).isEqualTo("WITHIN_SUCCESS_INTERVAL");
+    assertThat(decision.getDetails())
+        .isEqualTo(
+            Map.of(
+                "lastRunId",
+                "hist-id",
+                "lastRunCompletedAt",
+                completedAt.toString(),
+                "successInterval",
+                "PT24H"));
+  }
+
   // --- shouldSchedule: no active op → cadence on history ---
 
   @Test

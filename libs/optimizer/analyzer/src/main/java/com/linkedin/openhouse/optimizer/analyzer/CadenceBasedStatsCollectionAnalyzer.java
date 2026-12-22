@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
  *
  * <ol>
  *   <li><b>Opt-in.</b> The table sets {@code maintenance.optimizer.stats.enabled=true} in its table
- *       properties. Without this flag, the analyzer ignores the table entirely.
+ *       properties. Without this flag, the analyzer decides DISABLED.
  *   <li><b>No <i>live</i> operation already in flight.</b> If the table has a non-CANCELED
  *       operation row — PENDING or in-progress (SCHEDULING/SCHEDULED) — the scheduler owns it and
  *       the analyzer stays out. A CANCELED row does not block. <b>Exception (deadline):</b> a
@@ -103,6 +103,15 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
   @Override
   public boolean isEnabled(TableDto table) {
     return "true".equals(table.getTableProperties().get(STATS_ENABLED_PROPERTY));
+  }
+
+  @Override
+  public AnalyzerDecision decide(
+      TableDto table, Optional<TableOperationsHistoryDto> latestHistory) {
+    if (!isEnabled(table)) {
+      return AnalyzerDecision.notOptedIn(STATS_ENABLED_PROPERTY, table);
+    }
+    return cadencePolicy.decide(latestHistory);
   }
 
   @Override

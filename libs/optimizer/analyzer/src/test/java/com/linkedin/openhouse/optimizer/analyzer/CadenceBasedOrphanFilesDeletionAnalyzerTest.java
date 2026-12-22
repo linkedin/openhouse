@@ -37,6 +37,17 @@ class CadenceBasedOrphanFilesDeletionAnalyzerTest {
   }
 
   @Test
+  void decide_isDisabled_withOfdOptInProperty_whenPropertyUnset() {
+    AnalyzerDecision decision =
+        analyzer.decide(TableDto.builder().tableUuid("uuid").build(), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
+    assertThat(decision.getReason()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getDetails())
+        .isEqualTo(Map.of("optInProperty", "maintenance.optimizer.ofd.enabled"));
+  }
+
+  @Test
   void isEnabled_returnsFalse_whenPropertyFalse() {
     assertThat(analyzer.isEnabled(tableWithProperty(false))).isFalse();
   }

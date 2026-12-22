@@ -52,6 +52,7 @@ public class AnalyzerRunner {
   private final TableStatsRepository statsRepo;
   private final TableOperationsRepository operationsRepo;
   private final TableOperationsHistoryRepository historyRepo;
+  private final AnalyzerDecisionAuditor auditor;
 
   /**
    * Unified, filter-driven entry point. Every dimension of {@link AnalyzeRequest} is an optional
@@ -264,10 +265,11 @@ public class AnalyzerRunner {
   /**
    * Process phase (shared by the commit-driven {@link #analyzeTable} and the full-scan {@link
    * #analyzeDatabase}): evaluate one {@code (analyzer, table)} against the table's already-loaded
-   * current operation and latest history, and persist a PENDING operation when it is due. Keeping
-   * this phase separate from the load phase lets the commit path reuse the in-memory stats while
-   * sharing the identical opt-in / active-op / cadence decision. Returns whether a PENDING op was
-   * created.
+   * current operation and latest history. The analyzer's decision (DISABLED, YES or NO, with its
+   * reason) is recorded first; after a YES, the active-op, retry-backoff and cadence gates decide
+   * whether to persist a PENDING operation on this pass. Keeping this phase separate from the load
+   * phase lets the commit path reuse the in-memory stats while sharing the identical opt-in /
+   * active-op / cadence decision. Returns whether a PENDING op was created.
    *
    * <p>Named for what it does — analyze and record a PENDING recommendation; it does <i>not</i>
    * schedule a job (the scheduler claims PENDING rows and submits jobs).
@@ -277,20 +279,9 @@ public class AnalyzerRunner {
       TableDto table,
       Optional<TableOperationDto> currentOp,
       Optional<TableOperationsHistoryDto> latestHistory) {
-    if (!table.isPrimary() && !analyzer.runsOnReplica()) {
-      // Replica tables mirror their primary; skip any operation that would change the replica's
-      // committed metadata/snapshots (e.g. snapshot expiration) on both the commit-driven and
-      // full-scan paths. Operations safe on a replica (stats collection, OFD) override
-      // runsOnReplica() and are not skipped here.
-      log.debug(
-          "Skipping {} for non-primary (replica) table {}.{} (uuid={})",
-          analyzer.getOperationType(),
-          table.getDatabaseName(),
-          table.getTableId(),
-          table.getTableUuid());
-      return false;
-    }
-    if (!analyzer.isEnabled(table)) {
+    AnalyzerDecision decision = decide(analyzer, table, latestHistory);
+    audit(analyzer, table, decision);
+    if (decision.getVerdict() != AnalyzerVerdict.YES) {
       return false;
     }
     if (recordExpiryBackoff(analyzer, currentOp)) {
@@ -303,6 +294,54 @@ public class AnalyzerRunner {
       return false;
     }
     return createPending(analyzer, table, nextAttempts(currentOp, latestHistory));
+  }
+
+  /**
+   * The judgment for one (analyzer, table). A replica is {@link AnalyzerVerdict#DISABLED} for an
+   * operation that changes committed metadata or snapshots (e.g. snapshot expiration), on both the
+   * commit-driven and full-scan paths; operations safe on a replica (stats collection, OFD)
+   * override {@link OperationAnalyzer#runsOnReplica()}. Every other table gets the analyzer's own
+   * decision.
+   */
+  private static AnalyzerDecision decide(
+      OperationAnalyzer analyzer,
+      TableDto table,
+      Optional<TableOperationsHistoryDto> latestHistory) {
+    if (!table.isPrimary() && !analyzer.runsOnReplica()) {
+      return AnalyzerDecision.builder()
+          .verdict(AnalyzerVerdict.DISABLED)
+          .reason(AnalyzerDecision.REPLICA_TABLE)
+          .detail("tableType", table.getTableProperties().get(TableDto.TABLE_TYPE_PROPERTY))
+          .build();
+    }
+    return analyzer.decide(table, latestHistory);
+  }
+
+  /**
+   * Records one decision through the {@link AnalyzerDecisionAuditor}. An audit failure is logged
+   * and the pass continues, so the audit sink cannot stall maintenance.
+   */
+  private void audit(OperationAnalyzer analyzer, TableDto table, AnalyzerDecision decision) {
+    AnalyzerDecisionEvent event =
+        AnalyzerDecisionEvent.builder()
+            .decidedAt(Instant.now())
+            .operationType(analyzer.getOperationType())
+            .tableUuid(table.getTableUuid())
+            .databaseName(table.getDatabaseName())
+            .tableName(table.getTableId())
+            .decision(decision)
+            .build();
+    try {
+      auditor.record(event);
+    } catch (AnalyzerAuditException e) {
+      log.warn(
+          "Failed to record {} decision for table {}.{} (uuid={})",
+          analyzer.getOperationType(),
+          table.getDatabaseName(),
+          table.getTableId(),
+          table.getTableUuid(),
+          e);
+    }
   }
 
   /**

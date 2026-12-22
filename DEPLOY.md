@@ -247,6 +247,20 @@ describes MySQL grants that limit a user to the optimizer tables. CI runs the mi
 grants. Production still uses shared credentials. The CI test does not isolate production. Require
 the build. Review the SQL before you deploy.
 
+#### Analyzer Decision Audit
+
+For every table and operation type it evaluates, the Analyzer records one decision: a verdict of
+`DISABLED` (the table has not opted in, or the operation runs only on primary tables), `YES` (the
+table needs the operation) or `NO` (the table has opted in and does not need it now), a reason code
+such as `NEVER_RUN` or `WITHIN_SUCCESS_INTERVAL`, and operation-specific details such as the time of
+the last successful run. The record describes the Analyzer's judgment; whether a `YES` produced a
+`PENDING` row on that pass is in `table_operations`.
+
+The default `LoggingAnalyzerDecisionAuditor` writes each decision to its logger at `DEBUG`. To send
+decisions elsewhere, register a Spring bean that implements `AnalyzerDecisionAuditor`; it replaces
+the default in both the scheduled Analyzer app and the commit-driven analysis in the Optimizer
+service.
+
 #### Hadoop Compatible File System for Tables Service
 
 To use remote Hadoop compatible filesystem, update the `storage.uri` in [cluster.yaml](infra/recipes/k8s/config/tables/minikube/tables.yaml)

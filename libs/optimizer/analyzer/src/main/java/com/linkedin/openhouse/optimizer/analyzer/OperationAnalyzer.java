@@ -25,10 +25,21 @@ public interface OperationAnalyzer {
   OperationTypeDto getOperationType();
 
   /**
-   * Returns {@code true} if this operation is opted-in for the given table. Tables that return
-   * {@code false} are skipped entirely — no upsert is issued.
+   * Returns {@code true} if this operation is opted-in for the given table. {@link #decide} returns
+   * {@link AnalyzerVerdict#DISABLED} for a table that returns {@code false}.
    */
   boolean isEnabled(TableDto table);
+
+  /**
+   * The analyzer's judgment on whether {@code table} needs this operation, with the reason and its
+   * evidence. {@link AnalyzerRunner} records every decision through the {@link
+   * AnalyzerDecisionAuditor} and applies scheduling mechanics (active-op dedup, retry backoff, the
+   * PENDING write) only after a {@link AnalyzerVerdict#YES}.
+   *
+   * @param table the table entry
+   * @param latestHistory the most recent completed run for this (table, type), or empty
+   */
+  AnalyzerDecision decide(TableDto table, Optional<TableOperationsHistoryDto> latestHistory);
 
   /**
    * Cheap pre-filter evaluated <i>before</i> any DB load on the commit-driven path: should a commit
@@ -59,7 +70,7 @@ public interface OperationAnalyzer {
    * <p>Defaults to {@code false} so the metadata/snapshot-mutating maintenance case is primary-only
    * by default; an operation that is safe on a replica opts in by overriding to {@code true}.
    * Enforced centrally by {@code AnalyzerRunner} on both the commit-driven and full-scan paths, so
-   * a replica is skipped before {@link #isEnabled}/{@link #shouldSchedule} are consulted.
+   * a replica is recorded as {@link AnalyzerVerdict#DISABLED} before {@link #decide} is consulted.
    */
   default boolean runsOnReplica() {
     return false;
