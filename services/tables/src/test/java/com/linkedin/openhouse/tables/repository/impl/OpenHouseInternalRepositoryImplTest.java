@@ -292,6 +292,43 @@ public class OpenHouseInternalRepositoryImplTest {
   }
 
   @Test
+  void doUpdateSchemaIfNeededPropagatesUnexpectedValidatorExceptionDirectly() {
+    Schema tableSchema = new Schema(Types.NestedField.required(1, "id", Types.StringType.get()));
+    Schema writeSchema =
+        new Schema(
+            Types.NestedField.required(1, "id", Types.StringType.get()),
+            Types.NestedField.optional(2, "name", Types.StringType.get()));
+    TableDto tableDto =
+        TableDto.builder()
+            .databaseId(DB_ID)
+            .tableId(TABLE_ID)
+            .tableUri("db.table")
+            .schema(SchemaParser.toJson(writeSchema))
+            .build();
+    Counter invalidSchemaCounter = mock(Counter.class);
+    when(meterRegistry.counter(MetricsConstant.REPO_TABLE_INVALID_SCHEMA_EVOLUTION))
+        .thenReturn(invalidSchemaCounter);
+    IllegalStateException validatorFailure =
+        new IllegalStateException("unexpected validator failure");
+    doThrow(validatorFailure)
+        .when(schemaValidator)
+        .validateWriteSchema(
+            eq(tableSchema), argThat(schema -> schema.sameSchema(writeSchema)), eq("db.table"));
+    UpdateProperties updateProperties = mock(UpdateProperties.class);
+
+    IllegalStateException thrown =
+        Assertions.assertThrows(
+            IllegalStateException.class,
+            () ->
+                openHouseInternalRepository.doUpdateSchemaIfNeeded(
+                    writeSchema, tableSchema, tableDto, updateProperties));
+
+    Assertions.assertSame(validatorFailure, thrown);
+    verify(invalidSchemaCounter, never()).increment();
+    verifyNoInteractions(updateProperties);
+  }
+
+  @Test
   void doUpdateSchemaIfNeededPropagatesUpdatePropertiesFailureDirectly() {
     Schema tableSchema = new Schema(Types.NestedField.required(1, "id", Types.StringType.get()));
     Schema writeSchema =
