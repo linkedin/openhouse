@@ -132,6 +132,8 @@ class TableMetricsExporterTest {
     // (4)
     assertThat(dueWithin(registry, "holdem", OperationType.ORPHAN_FILES_DELETION, "1h"))
         .isEqualTo(1.0);
+    assertThat(dueWithin(registry, "holdem", OperationType.ORPHAN_FILES_DELETION, "3h"))
+        .isEqualTo(1.0);
     assertThat(dueWithin(registry, "holdem", OperationType.ORPHAN_FILES_DELETION, "6h"))
         .isEqualTo(1.0);
     assertThat(dueWithin(registry, "holdem", OperationType.ORPHAN_FILES_DELETION, "12h"))
@@ -213,6 +215,8 @@ class TableMetricsExporterTest {
             any(),
             any(),
             any(),
+            any(),
+            anyDouble(),
             anyDouble(),
             anyDouble(),
             anyDouble(),
@@ -270,6 +274,8 @@ class TableMetricsExporterTest {
             any(),
             any(),
             any(),
+            any(),
+            anyDouble(),
             anyDouble(),
             anyDouble(),
             anyDouble(),

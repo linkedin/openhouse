@@ -26,8 +26,8 @@ import lombok.extern.slf4j.Slf4j;
  * only by {@code (cluster, source, metric)} — never {@code table_uuid}.
  *
  * <p>For {@link Mode#AGE_BUCKETS} specs, {@code optimizer.metrics.compliant.tables} and {@code
- * optimizer.metrics.observed.tables} carry a {@code le} tag ({@code 1h, 6h, 12h, 24h, 48h, 72h, 7d,
- * 14d}). Both are strictly <strong>cumulative</strong>, so dashboards and SLO queries select a
+ * optimizer.metrics.observed.tables} carry a {@code le} tag ({@code 1h, 3h, 6h, 12h, 24h, 48h, 72h,
+ * 7d, 14d}). Both are strictly <strong>cumulative</strong>, so dashboards and SLO queries select a
  * single {@code le} window rather than summing across {@code le}. Compliance SLO is {@code
  * compliant.tables{le=W} / total.tables}, and freshness SLO is {@code observed.tables{le=W} /
  * total.tables} ({@code stale(W) = total - observed{le=W}}).
@@ -48,7 +48,7 @@ public class TableMetricsExporter {
   static final String OUTCOME_FAILURE = "failure";
 
   static final List<String> AGE_BUCKET_LABELS =
-      List.of("1h", "6h", "12h", "24h", "48h", "72h", "7d", "14d");
+      List.of("1h", "3h", "6h", "12h", "24h", "48h", "72h", "7d", "14d");
 
   private final TableMetricsRepository metricsRepository;
   private final Clock clock;
@@ -147,6 +147,7 @@ public class TableMetricsExporter {
         SpecGauges gauges = bound.gauges;
         if (spec.getMode() == Mode.AGE_BUCKETS) {
           Instant t1h = now.minus(Duration.ofHours(1));
+          Instant t3h = now.minus(Duration.ofHours(3));
           Instant t6h = now.minus(Duration.ofHours(6));
           Instant t12h = now.minus(Duration.ofHours(12));
           Instant t24h = now.minus(Duration.ofHours(24));
@@ -159,6 +160,7 @@ public class TableMetricsExporter {
                   spec.getSource(),
                   spec.getMetric(),
                   t1h,
+                  t3h,
                   t6h,
                   t12h,
                   t24h,
@@ -167,6 +169,7 @@ public class TableMetricsExporter {
                   t7d,
                   t14d,
                   (double) t1h.toEpochMilli(),
+                  (double) t3h.toEpochMilli(),
                   (double) t6h.toEpochMilli(),
                   (double) t12h.toEpochMilli(),
                   (double) t24h.toEpochMilli(),
@@ -177,6 +180,7 @@ public class TableMetricsExporter {
           gauges.totalTables.set((double) summary.getTotalCount());
           gauges.brokenTables.set((double) summary.getBrokenCount());
           gauges.observedBuckets.get("1h").set((double) summary.getFreshLe1hCount());
+          gauges.observedBuckets.get("3h").set((double) summary.getFreshLe3hCount());
           gauges.observedBuckets.get("6h").set((double) summary.getFreshLe6hCount());
           gauges.observedBuckets.get("12h").set((double) summary.getFreshLe12hCount());
           gauges.observedBuckets.get("24h").set((double) summary.getFreshLe24hCount());
@@ -185,6 +189,7 @@ public class TableMetricsExporter {
           gauges.observedBuckets.get("7d").set((double) summary.getFreshLe7dCount());
           gauges.observedBuckets.get("14d").set((double) summary.getFreshLe14dCount());
           gauges.compliantBuckets.get("1h").set((double) summary.getDueLe1hCount());
+          gauges.compliantBuckets.get("3h").set((double) summary.getDueLe3hCount());
           gauges.compliantBuckets.get("6h").set((double) summary.getDueLe6hCount());
           gauges.compliantBuckets.get("12h").set((double) summary.getDueLe12hCount());
           gauges.compliantBuckets.get("24h").set((double) summary.getDueLe24hCount());
