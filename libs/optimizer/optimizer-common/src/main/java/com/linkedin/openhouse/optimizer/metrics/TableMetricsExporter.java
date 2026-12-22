@@ -7,15 +7,18 @@ import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository.SumSum
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tags;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
-import java.util.LinkedHashMap;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.ToLongFunction;
 import java.util.stream.Collectors;
+import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -47,8 +50,73 @@ public class TableMetricsExporter {
   static final String OUTCOME_SUCCESS = "success";
   static final String OUTCOME_FAILURE = "failure";
 
-  static final List<String> AGE_BUCKET_LABELS =
-      List.of("1h", "3h", "6h", "12h", "24h", "48h", "72h", "7d", "14d");
+  private enum AgeBucket {
+    LE_1H(
+        "1h",
+        Duration.ofHours(1),
+        AgeBucketSummary::getFreshLe1hCount,
+        AgeBucketSummary::getDueLe1hCount),
+    LE_3H(
+        "3h",
+        Duration.ofHours(3),
+        AgeBucketSummary::getFreshLe3hCount,
+        AgeBucketSummary::getDueLe3hCount),
+    LE_6H(
+        "6h",
+        Duration.ofHours(6),
+        AgeBucketSummary::getFreshLe6hCount,
+        AgeBucketSummary::getDueLe6hCount),
+    LE_12H(
+        "12h",
+        Duration.ofHours(12),
+        AgeBucketSummary::getFreshLe12hCount,
+        AgeBucketSummary::getDueLe12hCount),
+    LE_24H(
+        "24h",
+        Duration.ofHours(24),
+        AgeBucketSummary::getFreshLe24hCount,
+        AgeBucketSummary::getDueLe24hCount),
+    LE_48H(
+        "48h",
+        Duration.ofHours(48),
+        AgeBucketSummary::getFreshLe48hCount,
+        AgeBucketSummary::getDueLe48hCount),
+    LE_72H(
+        "72h",
+        Duration.ofHours(72),
+        AgeBucketSummary::getFreshLe72hCount,
+        AgeBucketSummary::getDueLe72hCount),
+    LE_7D(
+        "7d",
+        Duration.ofDays(7),
+        AgeBucketSummary::getFreshLe7dCount,
+        AgeBucketSummary::getDueLe7dCount),
+    LE_14D(
+        "14d",
+        Duration.ofDays(14),
+        AgeBucketSummary::getFreshLe14dCount,
+        AgeBucketSummary::getDueLe14dCount);
+
+    final String label;
+    final Duration window;
+    final ToLongFunction<AgeBucketSummary> observed;
+    final ToLongFunction<AgeBucketSummary> compliant;
+
+    AgeBucket(
+        String label,
+        Duration window,
+        ToLongFunction<AgeBucketSummary> observed,
+        ToLongFunction<AgeBucketSummary> compliant) {
+      this.label = label;
+      this.window = window;
+      this.observed = observed;
+      this.compliant = compliant;
+    }
+
+    Instant cutoff(Instant now) {
+      return now.minus(window);
+    }
+  }
 
   private final TableMetricsRepository metricsRepository;
   private final Clock clock;
@@ -60,7 +128,7 @@ public class TableMetricsExporter {
       TableMetricsRepository metricsRepository,
       List<TableMetricSpec> specs,
       MeterRegistry meterRegistry,
-      String clusterName) {
+      @NonNull String clusterName) {
     this(metricsRepository, specs, meterRegistry, clusterName, Clock.systemUTC());
   }
 
@@ -68,71 +136,49 @@ public class TableMetricsExporter {
       TableMetricsRepository metricsRepository,
       List<TableMetricSpec> specs,
       MeterRegistry meterRegistry,
-      String clusterName,
+      @NonNull String clusterName,
       Clock clock) {
     this.metricsRepository = metricsRepository;
     this.clock = clock;
 
-    String cluster = clusterName != null ? clusterName : "unknown";
     this.boundSpecs =
         specs == null
             ? Collections.emptyList()
             : specs.stream()
-                .map(spec -> registerSpec(spec, cluster, meterRegistry))
+                .map(spec -> registerSpec(spec, clusterName, meterRegistry))
                 .collect(Collectors.toUnmodifiableList());
     this.successRuns =
         Counter.builder(METRIC_EXPORTER_RUNS)
-            .tag("cluster", cluster)
+            .tag("cluster", clusterName)
             .tag("outcome", OUTCOME_SUCCESS)
             .register(meterRegistry);
     this.failureRuns =
         Counter.builder(METRIC_EXPORTER_RUNS)
-            .tag("cluster", cluster)
+            .tag("cluster", clusterName)
             .tag("outcome", OUTCOME_FAILURE)
             .register(meterRegistry);
   }
 
-  private static BoundSpec registerSpec(
-      TableMetricSpec spec, String cluster, MeterRegistry meterRegistry) {
-    SpecGauges gauges = new SpecGauges();
-    String source = spec.getSource();
-    String metric = spec.getMetric();
-    Gauge.builder(METRIC_TOTAL_TABLES, gauges.totalTables, AtomicReference::get)
-        .tag("cluster", cluster)
-        .tag("source", source)
-        .tag("metric", metric)
-        .register(meterRegistry);
-    if (spec.getMode() == Mode.AGE_BUCKETS) {
-      for (String le : AGE_BUCKET_LABELS) {
-        AtomicReference<Double> compliantBucket = new AtomicReference<>(Double.NaN);
-        gauges.compliantBuckets.put(le, compliantBucket);
-        Gauge.builder(METRIC_COMPLIANT_TABLES, compliantBucket, AtomicReference::get)
-            .tag("cluster", cluster)
-            .tag("source", source)
-            .tag("metric", metric)
-            .tag("le", le)
-            .register(meterRegistry);
+  private static AtomicReference<Double> registerGauge(
+      MeterRegistry registry, String name, Tags tags) {
+    AtomicReference<Double> ref = new AtomicReference<>(Double.NaN);
+    Gauge.builder(name, ref, AtomicReference::get).tags(tags).register(registry);
+    return ref;
+  }
 
-        AtomicReference<Double> observedBucket = new AtomicReference<>(Double.NaN);
-        gauges.observedBuckets.put(le, observedBucket);
-        Gauge.builder(METRIC_OBSERVED_TABLES, observedBucket, AtomicReference::get)
-            .tag("cluster", cluster)
-            .tag("source", source)
-            .tag("metric", metric)
-            .tag("le", le)
-            .register(meterRegistry);
+  private static BoundSpec registerSpec(
+      TableMetricSpec spec, String cluster, MeterRegistry registry) {
+    Tags tags = Tags.of("cluster", cluster, "source", spec.getSource(), "metric", spec.getMetric());
+    SpecGauges gauges = new SpecGauges(registerGauge(registry, METRIC_TOTAL_TABLES, tags));
+    if (spec.getMode() == Mode.AGE_BUCKETS) {
+      for (AgeBucket bucket : AgeBucket.values()) {
+        Tags leTags = tags.and("le", bucket.label);
+        gauges.compliant.put(bucket, registerGauge(registry, METRIC_COMPLIANT_TABLES, leTags));
+        gauges.observed.put(bucket, registerGauge(registry, METRIC_OBSERVED_TABLES, leTags));
       }
-      Gauge.builder(METRIC_BROKEN_TABLES, gauges.brokenTables, AtomicReference::get)
-          .tag("cluster", cluster)
-          .tag("source", source)
-          .tag("metric", metric)
-          .register(meterRegistry);
+      gauges.broken = registerGauge(registry, METRIC_BROKEN_TABLES, tags);
     } else {
-      Gauge.builder(METRIC_VALUE_SUM, gauges.valueSum, AtomicReference::get)
-          .tag("cluster", cluster)
-          .tag("source", source)
-          .tag("metric", metric)
-          .register(meterRegistry);
+      gauges.valueSum = registerGauge(registry, METRIC_VALUE_SUM, tags);
     }
     return new BoundSpec(spec, gauges);
   }
@@ -146,60 +192,16 @@ public class TableMetricsExporter {
       try {
         SpecGauges gauges = bound.gauges;
         if (spec.getMode() == Mode.AGE_BUCKETS) {
-          Instant t1h = now.minus(Duration.ofHours(1));
-          Instant t3h = now.minus(Duration.ofHours(3));
-          Instant t6h = now.minus(Duration.ofHours(6));
-          Instant t12h = now.minus(Duration.ofHours(12));
-          Instant t24h = now.minus(Duration.ofHours(24));
-          Instant t48h = now.minus(Duration.ofHours(48));
-          Instant t72h = now.minus(Duration.ofHours(72));
-          Instant t7d = now.minus(Duration.ofDays(7));
-          Instant t14d = now.minus(Duration.ofDays(14));
-          AgeBucketSummary summary =
-              metricsRepository.summarizeAgeBuckets(
-                  spec.getSource(),
-                  spec.getMetric(),
-                  t1h,
-                  t3h,
-                  t6h,
-                  t12h,
-                  t24h,
-                  t48h,
-                  t72h,
-                  t7d,
-                  t14d,
-                  (double) t1h.toEpochMilli(),
-                  (double) t3h.toEpochMilli(),
-                  (double) t6h.toEpochMilli(),
-                  (double) t12h.toEpochMilli(),
-                  (double) t24h.toEpochMilli(),
-                  (double) t48h.toEpochMilli(),
-                  (double) t72h.toEpochMilli(),
-                  (double) t7d.toEpochMilli(),
-                  (double) t14d.toEpochMilli());
-          gauges.totalTables.set((double) summary.getTotalCount());
-          gauges.brokenTables.set((double) summary.getBrokenCount());
-          gauges.observedBuckets.get("1h").set((double) summary.getFreshLe1hCount());
-          gauges.observedBuckets.get("3h").set((double) summary.getFreshLe3hCount());
-          gauges.observedBuckets.get("6h").set((double) summary.getFreshLe6hCount());
-          gauges.observedBuckets.get("12h").set((double) summary.getFreshLe12hCount());
-          gauges.observedBuckets.get("24h").set((double) summary.getFreshLe24hCount());
-          gauges.observedBuckets.get("48h").set((double) summary.getFreshLe48hCount());
-          gauges.observedBuckets.get("72h").set((double) summary.getFreshLe72hCount());
-          gauges.observedBuckets.get("7d").set((double) summary.getFreshLe7dCount());
-          gauges.observedBuckets.get("14d").set((double) summary.getFreshLe14dCount());
-          gauges.compliantBuckets.get("1h").set((double) summary.getDueLe1hCount());
-          gauges.compliantBuckets.get("3h").set((double) summary.getDueLe3hCount());
-          gauges.compliantBuckets.get("6h").set((double) summary.getDueLe6hCount());
-          gauges.compliantBuckets.get("12h").set((double) summary.getDueLe12hCount());
-          gauges.compliantBuckets.get("24h").set((double) summary.getDueLe24hCount());
-          gauges.compliantBuckets.get("48h").set((double) summary.getDueLe48hCount());
-          gauges.compliantBuckets.get("72h").set((double) summary.getDueLe72hCount());
-          gauges.compliantBuckets.get("7d").set((double) summary.getDueLe7dCount());
-          gauges.compliantBuckets.get("14d").set((double) summary.getDueLe14dCount());
+          AgeBucketSummary summary = queryAgeBuckets(spec, now);
+          gauges.total.set((double) summary.getTotalCount());
+          gauges.broken.set((double) summary.getBrokenCount());
+          for (AgeBucket bucket : AgeBucket.values()) {
+            gauges.observed.get(bucket).set((double) bucket.observed.applyAsLong(summary));
+            gauges.compliant.get(bucket).set((double) bucket.compliant.applyAsLong(summary));
+          }
         } else {
           SumSummary summary = metricsRepository.summarizeSum(spec.getSource(), spec.getMetric());
-          gauges.totalTables.set((double) summary.getTotalCount());
+          gauges.total.set((double) summary.getTotalCount());
           gauges.valueSum.set(summary.getValueSum());
         }
       } catch (RuntimeException e) {
@@ -218,6 +220,39 @@ public class TableMetricsExporter {
     }
   }
 
+  private AgeBucketSummary queryAgeBuckets(TableMetricSpec spec, Instant now) {
+    Instant t1h = AgeBucket.LE_1H.cutoff(now);
+    Instant t3h = AgeBucket.LE_3H.cutoff(now);
+    Instant t6h = AgeBucket.LE_6H.cutoff(now);
+    Instant t12h = AgeBucket.LE_12H.cutoff(now);
+    Instant t24h = AgeBucket.LE_24H.cutoff(now);
+    Instant t48h = AgeBucket.LE_48H.cutoff(now);
+    Instant t72h = AgeBucket.LE_72H.cutoff(now);
+    Instant t7d = AgeBucket.LE_7D.cutoff(now);
+    Instant t14d = AgeBucket.LE_14D.cutoff(now);
+    return metricsRepository.summarizeAgeBuckets(
+        spec.getSource(),
+        spec.getMetric(),
+        t1h,
+        t3h,
+        t6h,
+        t12h,
+        t24h,
+        t48h,
+        t72h,
+        t7d,
+        t14d,
+        (double) t1h.toEpochMilli(),
+        (double) t3h.toEpochMilli(),
+        (double) t6h.toEpochMilli(),
+        (double) t12h.toEpochMilli(),
+        (double) t24h.toEpochMilli(),
+        (double) t48h.toEpochMilli(),
+        (double) t72h.toEpochMilli(),
+        (double) t7d.toEpochMilli(),
+        (double) t14d.toEpochMilli());
+  }
+
   private static final class BoundSpec {
     final TableMetricSpec spec;
     final SpecGauges gauges;
@@ -229,10 +264,14 @@ public class TableMetricsExporter {
   }
 
   private static final class SpecGauges {
-    final Map<String, AtomicReference<Double>> compliantBuckets = new LinkedHashMap<>();
-    final Map<String, AtomicReference<Double>> observedBuckets = new LinkedHashMap<>();
-    final AtomicReference<Double> totalTables = new AtomicReference<>(Double.NaN);
-    final AtomicReference<Double> brokenTables = new AtomicReference<>(Double.NaN);
-    final AtomicReference<Double> valueSum = new AtomicReference<>(Double.NaN);
+    final AtomicReference<Double> total;
+    final Map<AgeBucket, AtomicReference<Double>> compliant = new EnumMap<>(AgeBucket.class);
+    final Map<AgeBucket, AtomicReference<Double>> observed = new EnumMap<>(AgeBucket.class);
+    AtomicReference<Double> broken;
+    AtomicReference<Double> valueSum;
+
+    SpecGauges(AtomicReference<Double> total) {
+      this.total = total;
+    }
   }
 }
