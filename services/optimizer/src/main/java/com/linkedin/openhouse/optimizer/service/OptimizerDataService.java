@@ -3,7 +3,6 @@ package com.linkedin.openhouse.optimizer.service;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
-import com.linkedin.openhouse.optimizer.model.SnapshotExpirationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
@@ -62,15 +61,12 @@ public interface OptimizerDataService {
   /** Return the stats row for {@code tableUuid}, or empty if none exists. */
   Optional<TableStatsDto> getTableStats(String tableUuid);
 
-  /** The table's newest snapshot expiration assessment, if one was received. */
-  Optional<SnapshotExpirationDto> getSnapshotExpiration(String tableUuid);
-
   /**
-   * Delete the current optimizer state for {@code tableUuid}: its stats row, its snapshot
-   * expiration assessment and its queued/active operations, so a dropped table is no longer
-   * analyzed or scheduled. History (stats history and operations history) is kept: it ages out by
-   * TTL and remains available for historical/offline use. Idempotent: deleting a table with no rows
-   * is a no-op. Called when a table is dropped. Does <em>not</em> trigger analysis.
+   * Delete the current optimizer state for {@code tableUuid} — its stats row and its queued/active
+   * operations — so a dropped table is no longer analyzed or scheduled. History (stats history and
+   * operations history) is kept: it ages out by TTL and remains available for historical/offline
+   * use. Idempotent: deleting a table with no rows is a no-op. Called when a table is dropped. Does
+   * <em>not</em> trigger analysis.
    */
   void deleteTableData(String tableUuid);
 

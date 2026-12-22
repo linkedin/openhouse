@@ -11,10 +11,10 @@ import static org.mockito.Mockito.when;
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzerRunner;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
+import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
-import com.linkedin.openhouse.optimizer.model.SnapshotExpirationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import javax.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -45,6 +46,7 @@ class OptimizerDataServiceImplTest {
   @Autowired TableStatsRepository statsRepository;
   @Autowired TableStatsHistoryRepository statsHistoryRepository;
   @Autowired TableOperationsHistoryRepository operationsHistoryRepository;
+  @Autowired EntityManager entityManager;
 
   // Replace the real analyzer so the trigger is observable and no analysis runs during these tests.
   @MockBean AnalyzerRunner analyzerRunner;
@@ -336,6 +338,128 @@ class OptimizerDataServiceImplTest {
     assertThat(history.get(1).getDelta().getNumFilesAdded()).isEqualTo(5L);
   }
 
+  @Test
+  void upsertTableStats_storesSnapshotsAndRefs() {
+    String tableUuid = UUID.randomUUID().toString();
+    service.upsertTableStats(
+        TableStatsDto.builder().tableUuid(tableUuid).databaseName("db1").tableName("tbl1").build());
+    List<TableStatsDto.Snapshot> snapshots =
+        List.of(
+            TableStatsDto.Snapshot.builder()
+                .snapshotId(1L)
+                .parentId(Optional.empty())
+                .committedAt(Instant.parse("2026-12-21T12:00:00Z"))
+                .operation(Optional.of("append"))
+                .addedDataFiles(2L)
+                .addedRecords(100L)
+                .build(),
+            TableStatsDto.Snapshot.builder()
+                .snapshotId(2L)
+                .parentId(Optional.of(1L))
+                .committedAt(Instant.parse("2026-12-22T12:00:00Z"))
+                .operation(Optional.of("delete"))
+                .deletedDataFiles(1L)
+                .deletedRecords(40L)
+                .build());
+    List<TableStatsDto.SnapshotRef> refs =
+        List.of(
+            TableStatsDto.SnapshotRef.builder()
+                .name("audit")
+                .snapshotId(1L)
+                .branch(false)
+                .maxRefAgeMillis(Optional.of(604800000L))
+                .maxSnapshotAgeMillis(Optional.empty())
+                .minSnapshotsToKeep(Optional.empty())
+                .build(),
+            TableStatsDto.SnapshotRef.builder()
+                .name("main")
+                .snapshotId(2L)
+                .branch(true)
+                .maxRefAgeMillis(Optional.empty())
+                .maxSnapshotAgeMillis(Optional.of(259200000L))
+                .minSnapshotsToKeep(Optional.of(2))
+                .build());
+
+    service.upsertTableStats(
+        TableStatsDto.builder()
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .snapshots(snapshots)
+            .refs(refs)
+            .build());
+    // Read the row back from MySQL rather than from the persistence context.
+    entityManager.flush();
+    entityManager.clear();
+
+    TableStatsDto stored = service.getTableStats(tableUuid).orElseThrow();
+    assertThat(stored.getSnapshots()).isEqualTo(snapshots);
+    assertThat(stored.getRefs()).isEqualTo(refs);
+  }
+
+  @Test
+  void upsertTableStats_handsSnapshotsAndRefsToAnalysis() {
+    String tableUuid = UUID.randomUUID().toString();
+    List<TableStatsDto.Snapshot> snapshots =
+        List.of(
+            TableStatsDto.Snapshot.builder()
+                .snapshotId(1L)
+                .parentId(Optional.empty())
+                .committedAt(Instant.parse("2026-12-21T12:00:00Z"))
+                .operation(Optional.of("append"))
+                .addedDataFiles(2L)
+                .addedRecords(100L)
+                .build());
+    List<TableStatsDto.SnapshotRef> refs =
+        List.of(
+            TableStatsDto.SnapshotRef.builder()
+                .name("main")
+                .snapshotId(1L)
+                .branch(true)
+                .maxRefAgeMillis(Optional.empty())
+                .maxSnapshotAgeMillis(Optional.empty())
+                .minSnapshotsToKeep(Optional.empty())
+                .build());
+
+    service.upsertTableStats(
+        TableStatsDto.builder()
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .snapshots(snapshots)
+            .refs(refs)
+            .build());
+
+    verify(analyzerRunner, timeout(5000))
+        .analyze(
+            argThat(
+                req ->
+                    req.getTable()
+                        .map(
+                            t ->
+                                snapshots.equals(t.getStats().getSnapshots())
+                                    && refs.equals(t.getStats().getRefs()))
+                        .orElse(false)));
+  }
+
+  @Test
+  void getTableStats_rowStoredWithoutSnapshotsAndRefs_readsEmptyLists() {
+    String tableUuid = UUID.randomUUID().toString();
+    statsRepository.save(
+        TableStatsRow.builder()
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .updatedAt(Instant.parse("2026-12-22T12:00:00Z"))
+            .build());
+    entityManager.flush();
+    entityManager.clear();
+
+    TableStatsDto stored = service.getTableStats(tableUuid).orElseThrow();
+    assertThat(stored.getSnapshots()).isEmpty();
+    assertThat(stored.getRefs()).isEmpty();
+  }
+
   // --- list filters touch the operations enum mapping path ---
 
   @Test
@@ -436,69 +560,6 @@ class OptimizerDataServiceImplTest {
     assertThat(statsHistoryRepository.find(tableUuid, Optional.empty(), PageRequest.of(0, 10)))
         .hasSize(1);
     assertThat(operationsHistoryRepository.find(tableUuid, PageRequest.of(0, 10))).hasSize(1);
-  }
-
-  @Test
-  void upsertTableStats_keepsTheNewestSnapshotExpirationAssessment() {
-    String tableUuid = UUID.randomUUID().toString();
-    Instant newerCommit = Instant.parse("2026-12-21T12:00:00Z");
-    Instant olderCommit = newerCommit.minus(1, ChronoUnit.HOURS);
-    service.upsertTableStats(statsWithAssessment(tableUuid, newerCommit, newerCommit));
-    service.upsertTableStats(statsWithAssessment(tableUuid, olderCommit, olderCommit));
-
-    assertThat(service.getSnapshotExpiration(tableUuid))
-        .map(SnapshotExpirationDto::getMetadataUpdatedAt)
-        .contains(newerCommit);
-
-    Instant reassessedLater = newerCommit.plus(1, ChronoUnit.DAYS);
-    service.upsertTableStats(statsWithAssessment(tableUuid, newerCommit, reassessedLater));
-
-    assertThat(service.getSnapshotExpiration(tableUuid))
-        .map(SnapshotExpirationDto::getAssessedAt)
-        .contains(reassessedLater);
-  }
-
-  @Test
-  void upsertTableStats_newerCommitReplacesStoredSnapshotExpirationAssessment() {
-    String tableUuid = UUID.randomUUID().toString();
-    Instant olderCommit = Instant.parse("2026-12-21T11:00:00Z");
-    Instant newerCommit = Instant.parse("2026-12-21T12:00:00Z");
-    service.upsertTableStats(statsWithAssessment(tableUuid, olderCommit, olderCommit));
-    service.upsertTableStats(statsWithAssessment(tableUuid, newerCommit, newerCommit));
-
-    assertThat(service.getSnapshotExpiration(tableUuid))
-        .map(SnapshotExpirationDto::getMetadataUpdatedAt)
-        .contains(newerCommit);
-  }
-
-  @Test
-  void deleteTableData_removesSnapshotExpirationAssessment() {
-    String tableUuid = UUID.randomUUID().toString();
-    Instant committedAt = Instant.parse("2026-12-21T12:00:00Z");
-    service.upsertTableStats(statsWithAssessment(tableUuid, committedAt, committedAt));
-
-    service.deleteTableData(tableUuid);
-
-    assertThat(service.getSnapshotExpiration(tableUuid)).isEmpty();
-  }
-
-  private static TableStatsDto statsWithAssessment(
-      String tableUuid, Instant metadataUpdatedAt, Instant assessedAt) {
-    return TableStatsDto.builder()
-        .tableUuid(tableUuid)
-        .databaseName("db1")
-        .tableName("tbl1")
-        .snapshotExpiration(
-            SnapshotExpirationDto.builder()
-                .tableUuid(tableUuid)
-                .databaseName("db1")
-                .tableName("tbl1")
-                .metadataUpdatedAt(metadataUpdatedAt)
-                .assessedAt(assessedAt)
-                .expirableSince(metadataUpdatedAt.minus(1, ChronoUnit.HOURS))
-                .retainedDeletes(true)
-                .build())
-        .build();
   }
 
   @Test

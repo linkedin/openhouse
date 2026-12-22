@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -102,6 +101,8 @@ public class CommitStatsPublishOperationTest {
     Assertions.assertEquals("tbl", stats.getTableName());
     Assertions.assertNull(stats.getDelta());
     Assertions.assertNull(stats.getTableProperties());
+    Assertions.assertEquals(List.of(), stats.getSnapshots());
+    Assertions.assertEquals(List.of(), stats.getRefs());
   }
 
   @Test
@@ -155,60 +156,108 @@ public class CommitStatsPublishOperationTest {
   }
 
   @Test
-  void testPublishedStatsCarryTheSnapshotExpirationAssessmentAsOfTheCommit() throws Exception {
-    Instant committedAt = Instant.parse("2026-12-21T12:00:00Z");
-    Instant replacedAt = committedAt.minus(Duration.ofDays(4));
+  void testPublishesEverySnapshotWithItsCountsAndEveryRefWithItsLimits() throws Exception {
     TableMetadata md = metadataWith(propsWith("uuid-123", "true"));
-    when(md.lastUpdatedMillis()).thenReturn(committedAt.toEpochMilli());
-    List<Snapshot> snapshots =
-        Arrays.asList(
-            snapshot(1L, null, replacedAt, DataOperations.APPEND),
-            snapshot(2L, 1L, committedAt, DataOperations.DELETE));
-    when(md.snapshots()).thenReturn(snapshots);
+    Snapshot append = mock(Snapshot.class);
+    when(append.snapshotId()).thenReturn(1L);
+    when(append.parentId()).thenReturn(null);
+    when(append.timestampMillis()).thenReturn(Instant.parse("2026-12-20T12:00:00Z").toEpochMilli());
+    when(append.operation()).thenReturn(DataOperations.APPEND);
+    when(append.summary()).thenReturn(Map.of("added-data-files", "2", "added-records", "100"));
+    Snapshot positionDelete = mock(Snapshot.class);
+    when(positionDelete.snapshotId()).thenReturn(2L);
+    when(positionDelete.parentId()).thenReturn(1L);
+    when(positionDelete.timestampMillis())
+        .thenReturn(Instant.parse("2026-12-21T12:00:00Z").toEpochMilli());
+    when(positionDelete.operation()).thenReturn(DataOperations.DELETE);
+    when(positionDelete.summary()).thenReturn(Map.of("added-delete-files", "1"));
+    Snapshot compaction = mock(Snapshot.class);
+    when(compaction.snapshotId()).thenReturn(3L);
+    when(compaction.parentId()).thenReturn(2L);
+    when(compaction.timestampMillis())
+        .thenReturn(Instant.parse("2026-12-22T12:00:00Z").toEpochMilli());
+    when(compaction.operation()).thenReturn(DataOperations.REPLACE);
+    when(compaction.summary())
+        .thenReturn(
+            Map.of(
+                "added-data-files", "1",
+                "deleted-data-files", "2",
+                "added-records", "99",
+                "deleted-records", "100",
+                "removed-delete-files", "1"));
+    when(md.snapshots()).thenReturn(List.of(append, positionDelete, compaction));
     when(md.refs())
-        .thenReturn(Collections.singletonMap("main", SnapshotRef.branchBuilder(2L).build()));
+        .thenReturn(
+            Map.of(
+                "main",
+                SnapshotRef.branchBuilder(3L)
+                    .maxSnapshotAgeMs(Duration.ofDays(3).toMillis())
+                    .minSnapshotsToKeep(2)
+                    .build(),
+                "audit",
+                SnapshotRef.tagBuilder(1L).maxRefAgeMs(Duration.ofDays(7).toMillis()).build()));
 
     op.execute(new PostCommitContext(TABLE, md, CommitType.DATA_UPDATE, "uuid-123"));
 
     CommitStats stats = published.get(0);
     Assertions.assertEquals(
-        Optional.of(replacedAt.plus(Duration.ofDays(3))),
-        stats.getSnapshotExpiration().getExpirableSince());
-    Assertions.assertEquals(committedAt, stats.getSnapshotExpiration().getMetadataUpdatedAt());
-    Assertions.assertTrue(stats.getSnapshotExpiration().isRetainedDeletes());
-  }
-
-  @Test
-  void testMetadataOnlyCommitIsAssessedAsOfItsMetadataTime() throws Exception {
-    Instant committedAt = Instant.parse("2026-12-21T12:00:00Z");
-    Instant appendedAt = committedAt.minus(Duration.ofDays(4));
-    TableMetadata md = metadataWith(propsWith("uuid-123", "true"));
-    when(md.lastUpdatedMillis()).thenReturn(committedAt.toEpochMilli());
-    List<Snapshot> snapshots =
-        Arrays.asList(
-            snapshot(1L, null, appendedAt, DataOperations.APPEND),
-            snapshot(2L, 1L, committedAt.minus(Duration.ofHours(84)), DataOperations.DELETE));
-    when(md.snapshots()).thenReturn(snapshots);
-    when(md.refs())
-        .thenReturn(Collections.singletonMap("main", SnapshotRef.branchBuilder(2L).build()));
-
-    op.execute(new PostCommitContext(TABLE, md, CommitType.METADATA_UPDATE, "uuid-123"));
-
-    CommitStats stats = published.get(0);
+        List.of(
+            CommitStats.Snapshot.builder()
+                .snapshotId(1L)
+                .parentId(Optional.empty())
+                .committedAt(Instant.parse("2026-12-20T12:00:00Z"))
+                .operation(Optional.of("append"))
+                .addedDataFiles(2L)
+                .deletedDataFiles(0L)
+                .addedRecords(100L)
+                .deletedRecords(0L)
+                .addedDeleteFiles(0L)
+                .removedDeleteFiles(0L)
+                .build(),
+            CommitStats.Snapshot.builder()
+                .snapshotId(2L)
+                .parentId(Optional.of(1L))
+                .committedAt(Instant.parse("2026-12-21T12:00:00Z"))
+                .operation(Optional.of("delete"))
+                .addedDataFiles(0L)
+                .deletedDataFiles(0L)
+                .addedRecords(0L)
+                .deletedRecords(0L)
+                .addedDeleteFiles(1L)
+                .removedDeleteFiles(0L)
+                .build(),
+            CommitStats.Snapshot.builder()
+                .snapshotId(3L)
+                .parentId(Optional.of(2L))
+                .committedAt(Instant.parse("2026-12-22T12:00:00Z"))
+                .operation(Optional.of("replace"))
+                .addedDataFiles(1L)
+                .deletedDataFiles(2L)
+                .addedRecords(99L)
+                .deletedRecords(100L)
+                .addedDeleteFiles(0L)
+                .removedDeleteFiles(1L)
+                .build()),
+        stats.getSnapshots());
     Assertions.assertEquals(
-        Optional.of(appendedAt.plus(Duration.ofDays(3))),
-        stats.getSnapshotExpiration().getExpirableSince());
-    Assertions.assertEquals(committedAt, stats.getSnapshotExpiration().getAssessedAt());
-  }
-
-  private static Snapshot snapshot(long id, Long parentId, Instant createdAt, String operation) {
-    Snapshot snapshot = mock(Snapshot.class);
-    when(snapshot.snapshotId()).thenReturn(id);
-    when(snapshot.parentId()).thenReturn(parentId);
-    when(snapshot.timestampMillis()).thenReturn(createdAt.toEpochMilli());
-    when(snapshot.operation()).thenReturn(operation);
-    when(snapshot.summary()).thenReturn(Collections.emptyMap());
-    return snapshot;
+        List.of(
+            CommitStats.SnapshotRef.builder()
+                .name("audit")
+                .snapshotId(1L)
+                .branch(false)
+                .maxRefAgeMillis(Optional.of(Duration.ofDays(7).toMillis()))
+                .maxSnapshotAgeMillis(Optional.empty())
+                .minSnapshotsToKeep(Optional.empty())
+                .build(),
+            CommitStats.SnapshotRef.builder()
+                .name("main")
+                .snapshotId(3L)
+                .branch(true)
+                .maxRefAgeMillis(Optional.empty())
+                .maxSnapshotAgeMillis(Optional.of(Duration.ofDays(3).toMillis()))
+                .minSnapshotsToKeep(Optional.of(2))
+                .build()),
+        stats.getRefs());
   }
 
   @Test

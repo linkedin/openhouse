@@ -47,7 +47,6 @@ include ':iceberg:azure'
 
 include ':libs:datalayout'
 include ':libs:optimizer:binpack'
-include ':libs:optimizer:snapshot-expiration'
 
 include ':services:common'
 include ':services:housetables'
