@@ -29,6 +29,11 @@ public class TableMetricsRepositoryCustomImpl implements TableMetricsRepositoryC
           + "(table_uuid, source, metric, database_name, table_name, value, unit, observed_at, job_id) "
           + "VALUES ";
 
+  private static final String INSERT_IGNORE_PREFIX =
+      "INSERT IGNORE INTO table_metrics "
+          + "(table_uuid, source, metric, database_name, table_name, value, unit, observed_at, job_id) "
+          + "VALUES ";
+
   private static final String ROW_PLACEHOLDER = "(?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
   // Guard every payload column against stale out-of-order writes and assign observed_at LAST so
@@ -52,9 +57,21 @@ public class TableMetricsRepositoryCustomImpl implements TableMetricsRepositoryC
     }
     for (int start = 0; start < rows.size(); start += MAX_BATCH_SIZE) {
       int end = Math.min(start + MAX_BATCH_SIZE, rows.size());
-      executeBatch(rows.subList(start, end));
+      executeBatch(rows.subList(start, end), INSERT_PREFIX, ON_DUPLICATE_SUFFIX);
     }
     entityManager.clear();
+  }
+
+  @Override
+  @Transactional
+  public void insertIgnoreAll(List<TableMetricsRow> rows) {
+    if (rows == null || rows.isEmpty()) {
+      return;
+    }
+    for (int start = 0; start < rows.size(); start += MAX_BATCH_SIZE) {
+      int end = Math.min(start + MAX_BATCH_SIZE, rows.size());
+      executeBatch(rows.subList(start, end), INSERT_IGNORE_PREFIX, "");
+    }
   }
 
   @Override
@@ -102,11 +119,9 @@ public class TableMetricsRepositoryCustomImpl implements TableMetricsRepositoryC
     return ((Number) value).longValue();
   }
 
-  private void executeBatch(List<TableMetricsRow> batch) {
+  private void executeBatch(List<TableMetricsRow> batch, String prefix, String suffix) {
     String sql =
-        INSERT_PREFIX
-            + String.join(", ", Collections.nCopies(batch.size(), ROW_PLACEHOLDER))
-            + ON_DUPLICATE_SUFFIX;
+        prefix + String.join(", ", Collections.nCopies(batch.size(), ROW_PLACEHOLDER)) + suffix;
 
     Query query = entityManager.createNativeQuery(sql);
     int paramIdx = 1;

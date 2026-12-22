@@ -17,6 +17,9 @@ public interface TableMetricsRepositoryCustom {
    */
   void upsertAll(List<TableMetricsRow> rows);
 
+  /** Seed missing series at registration without replacing an observation from a worker. */
+  void insertIgnoreAll(List<TableMetricsRow> rows);
+
   /**
    * Aggregate for {@code due_at} epoch-ms metrics across the given cumulative {@code windows},
    * designed to be served by {@code idx_table_metrics_export (source, metric, observed_at, value)}.
