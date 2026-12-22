@@ -47,7 +47,10 @@ import org.springframework.util.StringUtils;
  * </ol>
  *
  * <p>The runner is operation-agnostic. All IO and the claim/launch/mark lifecycle live here; the
- * only per-operation knowledge in the module is the {@link BinPacker} the caller registers.
+ * per-operation knowledge in the module is what the caller registers with each type: the {@link
+ * BinPacker}, and optionally a launch account. A type registered with a launch account launches
+ * every job under that account; any other type launches under the account resolved from each
+ * table's {@value #TABLE_CREATOR_PROPERTY}.
  */
 @Slf4j
 public class SchedulerRunner {
@@ -102,14 +105,17 @@ public class SchedulerRunner {
 
   /**
    * Return a new {@link SchedulerRunner} whose registry is this one's plus {@code (type, packer)}.
-   * If {@code type} was already registered, the new entry replaces the prior one. Pure: the
-   * receiver is unchanged.
+   * When {@code launchAccount} is present, every job of {@code type} launches under it rather than
+   * the account resolved from each table's creator. If {@code type} was already registered, the new
+   * entry replaces the prior one. Pure: the receiver is unchanged.
    */
-  public SchedulerRunner registerOperation(OperationTypeDto type, BinPacker packer) {
+  public SchedulerRunner registerOperation(
+      OperationTypeDto type, BinPacker packer, Optional<String> launchAccount) {
     HashMap<OperationTypeDto, BinPacker> next = new HashMap<>(registry);
     next.put(type, packer);
     HashMap<OperationTypeDto, String> nextAccounts = new HashMap<>(launchAccounts);
-    nextAccounts.remove(type);
+    launchAccount.ifPresentOrElse(
+        account -> nextAccounts.put(type, account), () -> nextAccounts.remove(type));
     return new SchedulerRunner(
         operationsRepo,
         statsRepo,
@@ -117,26 +123,6 @@ public class SchedulerRunner {
         accountResolver,
         resultsEndpoint,
         Map.copyOf(next),
-        Map.copyOf(nextAccounts));
-  }
-
-  /**
-   * Like {@link #registerOperation(OperationTypeDto, BinPacker)}, but every job of {@code type}
-   * launches under {@code launchAccount} rather than the account resolved from each table's
-   * creator.
-   */
-  public SchedulerRunner registerOperation(
-      OperationTypeDto type, BinPacker packer, String launchAccount) {
-    SchedulerRunner registered = registerOperation(type, packer);
-    HashMap<OperationTypeDto, String> nextAccounts = new HashMap<>(registered.launchAccounts);
-    nextAccounts.put(type, launchAccount);
-    return new SchedulerRunner(
-        operationsRepo,
-        statsRepo,
-        jobsClient,
-        accountResolver,
-        resultsEndpoint,
-        registered.registry,
         Map.copyOf(nextAccounts));
   }
 

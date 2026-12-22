@@ -10,6 +10,7 @@ import com.linkedin.openhouse.optimizer.scheduler.SchedulerRunner;
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.account.DummyAccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.client.JobsServiceClient;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -98,14 +99,16 @@ public class SchedulerConfig {
                     .binItemSupplier(TotalFilesBinItem::new)
                     .maxWeightPerBin(ofdMaxFilesPerBin)
                     .maxItemsPerBin(ofdMaxTablesPerBin)
-                    .build())
+                    .build(),
+                Optional.empty())
             .registerOperation(
                 OperationTypeDto.TABLE_STATS_COLLECTION,
                 FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
                     .binItemSupplier(TotalFilesBinItem::new)
                     .maxWeightPerBin(statsMaxFilesPerBin)
                     .maxItemsPerBin(statsMaxTablesPerBin)
-                    .build());
+                    .build(),
+                Optional.empty());
     if (!snapshotExpirationEnabled) {
       return runner;
     }
@@ -122,6 +125,6 @@ public class SchedulerConfig {
             .maxWeightPerBin(maxBytesPerBin)
             .maxItemsPerBin(snapshotExpirationMaxTablesPerBin)
             .build(),
-        snapshotExpirationLaunchAccount);
+        Optional.of(snapshotExpirationLaunchAccount));
   }
 }

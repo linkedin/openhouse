@@ -14,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
@@ -39,8 +38,8 @@ public class BatchedSnapshotExpirationSparkAppTest extends OpenHouseSparkITest {
     try (Operations ops = Operations.withCatalog(getSparkSession(), otelEmitter)) {
       ops.spark().sql("DROP TABLE IF EXISTS db.batched_se_expired").show();
       ops.spark().sql("CREATE TABLE db.batched_se_expired (data string)").show();
-      // The policy keeps the two newest snapshots, so the first insert, the only snapshot that
-      // still holds the deleted row, is past it.
+      // The policy keeps the two newest snapshots, so expiration removes the first insert. The
+      // second insert also holds the deleted row and stays because the policy retains it.
       ops.spark().sql("ALTER TABLE db.batched_se_expired SET POLICY (HISTORY VERSIONS=2)").show();
       ops.spark().sql("INSERT INTO db.batched_se_expired VALUES ('v0')").show();
       Table table = ops.getTable("db.batched_se_expired");
@@ -64,8 +63,7 @@ public class BatchedSnapshotExpirationSparkAppTest extends OpenHouseSparkITest {
               Collections.singletonList(
                   BatchedSnapshotExpirationSparkApp.BatchEntry.builder()
                       .fqtn("db.batched_se_expired")
-                      .operationId(Optional.of("op-expired"))
-                      .tableUuid(Optional.empty())
+                      .operationId("op-expired")
                       .databaseName("db")
                       .tableName("batched_se_expired")
                       .build()),
@@ -104,8 +102,7 @@ public class BatchedSnapshotExpirationSparkAppTest extends OpenHouseSparkITest {
               Collections.singletonList(
                   BatchedSnapshotExpirationSparkApp.BatchEntry.builder()
                       .fqtn("db.batched_se_missing")
-                      .operationId(Optional.of("op-missing"))
-                      .tableUuid(Optional.empty())
+                      .operationId("op-missing")
                       .databaseName("db")
                       .tableName("batched_se_missing")
                       .build()),
@@ -121,6 +118,53 @@ public class BatchedSnapshotExpirationSparkAppTest extends OpenHouseSparkITest {
       JsonNode report = optimizerRequests.get("POST /v1/optimizer/operations/op-missing/update");
       Assertions.assertEquals("FAILED", report.get("status").asText());
       Assertions.assertEquals("batched_se_missing", report.get("tableName").asText());
+    } finally {
+      optimizer.stop(0);
+    }
+  }
+
+  @Test
+  public void batchWithAnExistingAndAMissingTableReportsEachTableAndSucceeds() throws Exception {
+    Map<String, JsonNode> optimizerRequests = new ConcurrentHashMap<>();
+    HttpServer optimizer = startOptimizer(optimizerRequests);
+    try (Operations ops = Operations.withCatalog(getSparkSession(), otelEmitter)) {
+      ops.spark().sql("DROP TABLE IF EXISTS db.batched_se_present").show();
+      ops.spark().sql("DROP TABLE IF EXISTS db.batched_se_absent").show();
+      ops.spark().sql("CREATE TABLE db.batched_se_present (data string)").show();
+      ops.spark().sql("INSERT INTO db.batched_se_present VALUES ('v0')").show();
+      BatchedSnapshotExpirationSparkApp app =
+          new BatchedSnapshotExpirationSparkApp(
+              "test-job",
+              null,
+              otelEmitter,
+              Arrays.asList(
+                  BatchedSnapshotExpirationSparkApp.BatchEntry.builder()
+                      .fqtn("db.batched_se_present")
+                      .operationId("op-present")
+                      .databaseName("db")
+                      .tableName("batched_se_present")
+                      .build(),
+                  BatchedSnapshotExpirationSparkApp.BatchEntry.builder()
+                      .fqtn("db.batched_se_absent")
+                      .operationId("op-absent")
+                      .databaseName("db")
+                      .tableName("batched_se_absent")
+                      .build()),
+              "http://localhost:" + optimizer.getAddress().getPort(),
+              2,
+              true,
+              ".backup");
+
+      Assertions.assertDoesNotThrow(() -> app.runInner(ops));
+
+      JsonNode presentReport =
+          optimizerRequests.get("POST /v1/optimizer/operations/op-present/update");
+      Assertions.assertEquals("SUCCESS", presentReport.get("status").asText());
+      Assertions.assertEquals("batched_se_present", presentReport.get("tableName").asText());
+      JsonNode absentReport =
+          optimizerRequests.get("POST /v1/optimizer/operations/op-absent/update");
+      Assertions.assertEquals("FAILED", absentReport.get("status").asText());
+      Assertions.assertEquals("batched_se_absent", absentReport.get("tableName").asText());
     } finally {
       optimizer.stop(0);
     }

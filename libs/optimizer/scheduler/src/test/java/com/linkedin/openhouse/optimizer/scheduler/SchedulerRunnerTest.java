@@ -68,7 +68,8 @@ class SchedulerRunnerTest {
                 .binItemSupplier(TotalFilesBinItem::new)
                 .maxWeightPerBin(1_000_000L)
                 .maxItemsPerBin(50)
-                .build());
+                .build(),
+            Optional.empty());
   }
 
   // ---- Stubbing helpers ----

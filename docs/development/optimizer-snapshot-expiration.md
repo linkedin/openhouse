@@ -13,8 +13,9 @@ The analyzer decides from the snapshots, branches and tags the catalog publishes
 and the optimizer stores on the table's `table_stats` row.
 
 1. A retained snapshot is exposing when time travel to it reaches deleted data: a later commit on
-   its line removed rows, or a later replace reset the table. A table that only appends or only
-   compacts has no exposing snapshot and is never scheduled, however many snapshots it keeps.
+   its line removed rows, or a later replace reset the table. The optimizer schedules only tables
+   with an exposing snapshot; the legacy daily job expires snapshots on a table that only appends
+   or only compacts, however many snapshots it keeps.
 2. Each exposing snapshot becomes removable at the moment the SE job would first remove it if the
    table does not change. The job keeps snapshots younger than the history policy's age (three days
    when the policy sets none) and, when the policy sets versions, only that many.
@@ -26,7 +27,7 @@ and the optimizer stores on the table's `table_stats` row.
 
 ## How a table is covered
 
-1. The catalog publishes every commit to a table in the databases the
+1. The catalog publishes every commit to a table in its published databases, the set the
    deployment passes to `CommitStatsPublishOperation` (`*` for all databases), and in other
    databases every commit to a table that sets `optimizer.commitStatsCollectionEnabled=true`. Each
    commit carries every retained snapshot and every branch and tag. The optimizer stores them and
@@ -77,9 +78,6 @@ The optimizer service and the analyzer app read the `snapshot-expiration.*` and
 | `optimizer.scheduler.snapshot-expiration.max-tables-per-bin` | `50` | Table cap per job. |
 | `optimizer.scheduler.snapshot-expiration.launch-account` | empty | Account every SE job launches under. The scheduler refuses to start with SE enabled and this empty. |
 
-The catalog's published databases are the set the deployment passes to
-`CommitStatsPublishOperation`.
-
 ## What is logged for a human
 
 The analyzer logs these tables by name at WARN when it evaluates them, after each commit and in
@@ -95,9 +93,9 @@ each hourly scan:
    `snapshot-expiration.databases`, and enables `analyzer.snapshot-expiration.enabled` on the service
    and the analyzer app and `optimizer.scheduler.snapshot-expiration.enabled` with
    `launch-account` on the scheduler. The legacy daily job keeps running SE on the database.
-2. Each published commit carries the table's retained snapshots, and each `table_stats`
-   row stores them. Most tables keep a few snapshots; a streaming table can keep thousands, at
-   about 150 bytes each. The full scan loads a database's tables at once, so snapshot history adds
-   to its memory. Grow the scope one database at a time.
+2. Grow the scope one database at a time. Each published commit carries the table's retained
+   snapshots, and each `table_stats` row stores them at about 150 bytes per snapshot. Most tables
+   keep a few snapshots and a streaming table can keep thousands. The full scan loads a database's
+   tables at once, so each added database adds its snapshot history to the scan's memory.
 3. Removing the database from both the published databases and
    `snapshot-expiration.databases` turns SE off for it. The legacy daily job covers it as before.

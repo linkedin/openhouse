@@ -49,7 +49,7 @@ import org.apache.iceberg.Table;
  *
  * <pre>{@code
  * com.linkedin.openhouse.jobs.spark.BatchedSnapshotExpirationSparkApp \
- *   --tableNames db.t1,db.t2 --operationIds op-1,op-2 --tableUuids uuid-1,uuid-2 \
+ *   --tableNames db.t1,db.t2 --operationIds op-1,op-2 \
  *   --resultsEndpoint http://optimizer.svc:8080 --deleteFiles --backupDir .backup
  * }</pre>
  */
@@ -130,7 +130,10 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
     }
   }
 
-  /** Expires one table with its history policy and reports the outcome; never throws. */
+  /**
+   * Expires one table with its history policy, reports the outcome, and returns true on success and
+   * false on any failure.
+   */
   private boolean expire(Operations ops, BatchEntry entry, OptimizerServiceClient client) {
     String fqtn = entry.getFqtn();
     TableOperationResult result;
@@ -138,21 +141,19 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
       Table table = ops.getTable(fqtn);
       HistoryPolicyStatsSchema history =
           TableStatsCollectorUtil.getTablePolicies(table).getHistoryPolicy();
-      int maxAge = Optional.ofNullable(history.getMaxAge()).orElse(0);
-      int versions = Optional.ofNullable(history.getVersions()).orElse(0);
+      Optional<Integer> policyMaxAge =
+          Optional.ofNullable(history.getMaxAge()).filter(age -> age > 0);
       ops.expireSnapshots(
           table,
-          maxAge > 0 ? maxAge : SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.MAX_AGE,
-          maxAge > 0
-              ? history.getGranularity()
-              : SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.GRANULARITY,
-          versions,
+          policyMaxAge.orElse(SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.MAX_AGE),
+          policyMaxAge
+              .map(age -> history.getGranularity())
+              .orElse(SnapshotsExpirationSparkApp.DEFAULT_CONFIGURATION.GRANULARITY),
+          Optional.ofNullable(history.getVersions()).orElse(0),
           deleteFiles,
           backupDir);
       table.refresh();
-      validate(ops, fqtn);
-      log.info("Snapshot expiration success: fqtn={}", fqtn);
-      result = TableOperationResult.success();
+      result = validate(ops, fqtn);
     } catch (Throwable t) {
       log.error("Snapshot expiration failed: fqtn={}", fqtn, t);
       result = TableOperationResult.failure(t);
@@ -165,10 +166,13 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
    * Runs the post-expiration checks the single-table job runs, so a table whose metadata or data
    * queries fail after expiration is reported as failed.
    */
-  private void validate(Operations ops, String fqtn) {
+  private TableOperationResult validate(Operations ops, String fqtn) {
     try {
       TableStateValidator.run(ops.spark(), fqtn);
+      log.info("Snapshot expiration success: fqtn={}", fqtn);
+      return TableOperationResult.success();
     } catch (TableValidationException e) {
+      log.error("Snapshot expiration validation failed: fqtn={}", fqtn, e);
       otelEmitter.count(
           METRICS_SCOPE,
           "post_run_validation_error",
@@ -178,20 +182,17 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
               fqtn,
               AttributeKey.stringKey(AppConstants.JOB_NAME),
               BatchedSnapshotExpirationSparkApp.class.getSimpleName()));
-      throw e;
+      return TableOperationResult.failure(e);
     }
   }
 
-  /** Records the outcome; a failed report leaves the operation for the in-flight timeout. */
+  /**
+   * Reports the outcome for the entry's operation. When the report fails, the analyzer retries the
+   * operation after {@code snapshot-expiration.stale-timeout-hours}.
+   */
   private void reportResult(
       BatchEntry entry, TableOperationResult result, OptimizerServiceClient client) {
-    if (!entry.getOperationId().isPresent()) {
-      log.warn(
-          "Skipping snapshot expiration result report without an operation id: fqtn={}",
-          entry.getFqtn());
-      return;
-    }
-    String operationId = entry.getOperationId().get();
+    String operationId = entry.getOperationId();
     try {
       UpdateOperationRequest body =
           new UpdateOperationRequest()
@@ -200,7 +201,6 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
                   result.isSuccess()
                       ? UpdateOperationRequest.StatusEnum.SUCCESS
                       : UpdateOperationRequest.StatusEnum.FAILED)
-              .tableUuid(entry.getTableUuid().orElse(null))
               .databaseName(entry.getDatabaseName())
               .tableName(entry.getTableName())
               .operationType(UpdateOperationRequest.OperationTypeEnum.SNAPSHOT_EXPIRATION)
@@ -216,13 +216,12 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
     }
   }
 
-  /** One table in the batch, with the operation and table UUID the optimizer gave it. */
+  /** One table in the batch, with the operation the optimizer gave it. */
   @Value
   @Builder
   static class BatchEntry {
     @NonNull String fqtn;
-    @NonNull Optional<String> operationId;
-    @NonNull Optional<String> tableUuid;
+    @NonNull String operationId;
     @NonNull String databaseName;
     @NonNull String tableName;
   }
@@ -239,7 +238,6 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
         Arrays.asList(
             new Option(null, "tableNames", true, "Comma-separated fully-qualified table names"),
             new Option(null, "operationIds", true, "Comma-separated operation ids, parallel"),
-            new Option(null, "tableUuids", true, "Comma-separated table UUIDs, parallel"),
             new Option(null, "resultsEndpoint", true, "Base URL of the Optimizer Service"),
             new Option(null, "driverParallelism", true, "Worker threads in this batch"),
             new Option(null, "deleteFiles", false, "Delete files of expired snapshots"),
@@ -253,10 +251,7 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
         getJobId(cmdLine),
         createStateManager(cmdLine, otelEmitter),
         otelEmitter,
-        buildEntries(
-            cmdLine.getOptionValue("tableNames"),
-            cmdLine.getOptionValue("operationIds"),
-            cmdLine.getOptionValue("tableUuids")),
+        buildEntries(cmdLine.getOptionValue("tableNames"), cmdLine.getOptionValue("operationIds")),
         resultsEndpoint,
         Integer.parseInt(cmdLine.getOptionValue("driverParallelism", "1")),
         cmdLine.hasOption("deleteFiles"),
@@ -264,10 +259,10 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
   }
 
   /**
-   * Builds the batch from the parallel comma-separated arguments. Operation ids and table UUIDs are
-   * optional, and when given hold one value per table.
+   * Builds the batch from the parallel comma-separated arguments, pairing each table with the
+   * operation id at the same position.
    */
-  static List<BatchEntry> buildEntries(String tableNames, String operationIds, String tableUuids)
+  static List<BatchEntry> buildEntries(String tableNames, String operationIds)
       throws ParseException {
     if (StringUtils.isBlank(tableNames)) {
       throw new ParseException("--tableNames is required and must be non-empty");
@@ -281,8 +276,16 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
                   + " optimizer.scheduler.snapshot-expiration.max-tables-per-bin",
               tables.size(), MAX_BATCH_SIZE));
     }
-    Optional<List<String>> operations = parallelValues("operationIds", operationIds, tables.size());
-    Optional<List<String>> uuids = parallelValues("tableUuids", tableUuids, tables.size());
+    if (StringUtils.isBlank(operationIds)) {
+      throw new ParseException("--operationIds is required and must be non-empty");
+    }
+    List<String> operations =
+        Arrays.stream(operationIds.split(",")).map(String::trim).collect(Collectors.toList());
+    if (operations.size() != tables.size()) {
+      throw new ParseException(
+          String.format(
+              "--operationIds has %d values for %d tables", operations.size(), tables.size()));
+    }
     List<String> malformed =
         tables.stream().filter(fqtn -> !fqtn.matches("[^.]+\\..+")).collect(Collectors.toList());
     if (!malformed.isEmpty()) {
@@ -294,25 +297,10 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
             index ->
                 BatchEntry.builder()
                     .fqtn(tables.get(index))
-                    .operationId(operations.map(values -> values.get(index)))
-                    .tableUuid(uuids.map(values -> values.get(index)))
+                    .operationId(operations.get(index))
                     .databaseName(tables.get(index).split("\\.", 2)[0])
                     .tableName(tables.get(index).split("\\.", 2)[1])
                     .build())
         .collect(Collectors.toList());
-  }
-
-  private static Optional<List<String>> parallelValues(String option, String csv, int tableCount)
-      throws ParseException {
-    if (StringUtils.isBlank(csv)) {
-      return Optional.empty();
-    }
-    List<String> values =
-        Arrays.stream(csv.split(",")).map(String::trim).collect(Collectors.toList());
-    if (values.size() != tableCount) {
-      throw new ParseException(
-          String.format("--%s has %d values for %d tables", option, values.size(), tableCount));
-    }
-    return Optional.of(values);
   }
 }

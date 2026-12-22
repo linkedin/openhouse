@@ -56,6 +56,10 @@ dependencies {
     testImplementation(project(tablesTestFixturesModule)) {
         exclude group: "io.netty"
     }
+    // Checks the analyzer's snapshot expiration assessment against the job's Iceberg removal.
+    testImplementation(project(':libs:optimizer:analyzer')) {
+        exclude group: 'org.apache.logging.log4j', module: 'log4j-slf4j2-impl'
+    }
 }
 
 // because we depend on project(':apps:openhouse-spark-apps_2.12').sourceSets
