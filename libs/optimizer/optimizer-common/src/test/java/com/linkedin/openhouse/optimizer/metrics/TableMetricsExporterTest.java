@@ -195,17 +195,12 @@ class TableMetricsExporterTest {
                 OperationType.ORPHAN_FILES_DELETION,
                 TableMetrics.DUE_BYTES))
         .isEqualTo(0.0);
-    assertThat(
-            registry
-                .get(TableMetricsExporter.METRIC_LAST_RUN_EPOCH)
-                .tag("cluster", "war")
-                .gauge()
-                .value())
-        .isEqualTo((double) NOW.getEpochSecond());
+    assertThat(runs(registry, "war", TableMetricsExporter.OUTCOME_SUCCESS)).isEqualTo(1.0);
+    assertThat(runs(registry, "war", TableMetricsExporter.OUTCOME_FAILURE)).isEqualTo(0.0);
   }
 
   @Test
-  void exportOnce_repositoryFailureLeavesGaugesNaNAndIncrementsCounter() {
+  void exportOnce_repositoryFailureLeavesGaugesNaNAndIncrementsFailureRun() {
     TableMetricsRepository brokenRepo = mock(TableMetricsRepository.class);
     when(brokenRepo.summarizeAgeBuckets(
             any(),
@@ -237,20 +232,8 @@ class TableMetricsExporterTest {
 
     exporter.exportOnce();
 
-    assertThat(
-            registry
-                .get(TableMetricsExporter.METRIC_EXPORT_FAILURES)
-                .tag("cluster", "holdem")
-                .counter()
-                .count())
-        .isEqualTo((double) defaultSpecs.size());
-    assertThat(
-            registry
-                .get(TableMetricsExporter.METRIC_LAST_RUN_EPOCH)
-                .tag("cluster", "holdem")
-                .gauge()
-                .value())
-        .isEqualTo(0.0);
+    assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_FAILURE)).isEqualTo(1.0);
+    assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_SUCCESS)).isEqualTo(0.0);
     assertThat(
             gauge(
                 registry,
@@ -263,7 +246,7 @@ class TableMetricsExporterTest {
   }
 
   @Test
-  void exportOnce_partialFailureAfterSuccessUpdatesHealthySeriesAndKeepsPriorHeartbeat() {
+  void exportOnce_partialFailureAfterSuccessUpdatesHealthySeriesAndCountsFailureRun() {
     TableMetricsRepository repo = mock(TableMetricsRepository.class);
     TableMetricsRepository.SumSummary sumTick1 = mock(TableMetricsRepository.SumSummary.class);
     when(sumTick1.getTotalCount()).thenReturn(2L);
@@ -314,13 +297,8 @@ class TableMetricsExporterTest {
         new TableMetricsExporter(repo, specs, registry, "holdem", clock);
 
     exporter.exportOnce();
-    assertThat(
-            registry
-                .get(TableMetricsExporter.METRIC_LAST_RUN_EPOCH)
-                .tag("cluster", "holdem")
-                .gauge()
-                .value())
-        .isEqualTo((double) tick1.getEpochSecond());
+    assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_SUCCESS)).isEqualTo(1.0);
+    assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_FAILURE)).isEqualTo(0.0);
 
     exporter.exportOnce();
     assertThat(
@@ -331,20 +309,17 @@ class TableMetricsExporterTest {
                 OperationType.ORPHAN_FILES_DELETION,
                 TableMetrics.DUE_BYTES))
         .isEqualTo(250.0);
-    assertThat(
-            registry
-                .get(TableMetricsExporter.METRIC_EXPORT_FAILURES)
-                .tag("cluster", "holdem")
-                .counter()
-                .count())
-        .isEqualTo(1.0);
-    assertThat(
-            registry
-                .get(TableMetricsExporter.METRIC_LAST_RUN_EPOCH)
-                .tag("cluster", "holdem")
-                .gauge()
-                .value())
-        .isEqualTo((double) tick1.getEpochSecond());
+    assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_SUCCESS)).isEqualTo(1.0);
+    assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_FAILURE)).isEqualTo(1.0);
+  }
+
+  private static double runs(SimpleMeterRegistry registry, String cluster, String outcome) {
+    return registry
+        .get(TableMetricsExporter.METRIC_EXPORTER_RUNS)
+        .tag("cluster", cluster)
+        .tag("outcome", outcome)
+        .counter()
+        .count();
   }
 
   private static double gauge(

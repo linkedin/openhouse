@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -44,8 +43,9 @@ public class TableMetricsExporter {
   static final String METRIC_TOTAL_TABLES = "optimizer.metrics.total.tables";
   static final String METRIC_BROKEN_TABLES = "optimizer.metrics.broken.tables";
   static final String METRIC_VALUE_SUM = "optimizer.metrics.value.sum";
-  static final String METRIC_LAST_RUN_EPOCH = "optimizer.metrics.exporter.last_run_seconds";
-  static final String METRIC_EXPORT_FAILURES = "optimizer.metrics.exporter.failures";
+  static final String METRIC_EXPORTER_RUNS = "optimizer.metrics.exporter.runs";
+  static final String OUTCOME_SUCCESS = "success";
+  static final String OUTCOME_FAILURE = "failure";
 
   static final List<String> AGE_BUCKET_LABELS =
       List.of("1h", "6h", "12h", "24h", "48h", "72h", "7d", "14d");
@@ -53,8 +53,8 @@ public class TableMetricsExporter {
   private final TableMetricsRepository metricsRepository;
   private final Clock clock;
   private final List<BoundSpec> boundSpecs;
-  private final AtomicLong lastRunEpochSeconds = new AtomicLong(0L);
-  private final Counter failureCounter;
+  private final Counter successRuns;
+  private final Counter failureRuns;
 
   public TableMetricsExporter(
       TableMetricsRepository metricsRepository,
@@ -80,11 +80,16 @@ public class TableMetricsExporter {
             : specs.stream()
                 .map(spec -> registerSpec(spec, cluster, meterRegistry))
                 .collect(Collectors.toUnmodifiableList());
-    Gauge.builder(METRIC_LAST_RUN_EPOCH, lastRunEpochSeconds, AtomicLong::get)
-        .tag("cluster", cluster)
-        .register(meterRegistry);
-    this.failureCounter =
-        Counter.builder(METRIC_EXPORT_FAILURES).tag("cluster", cluster).register(meterRegistry);
+    this.successRuns =
+        Counter.builder(METRIC_EXPORTER_RUNS)
+            .tag("cluster", cluster)
+            .tag("outcome", OUTCOME_SUCCESS)
+            .register(meterRegistry);
+    this.failureRuns =
+        Counter.builder(METRIC_EXPORTER_RUNS)
+            .tag("cluster", cluster)
+            .tag("outcome", OUTCOME_FAILURE)
+            .register(meterRegistry);
   }
 
   private static BoundSpec registerSpec(
@@ -194,7 +199,6 @@ public class TableMetricsExporter {
         }
       } catch (RuntimeException e) {
         anyFailure = true;
-        failureCounter.increment();
         log.warn(
             "Failed to export metrics for source={} metric={}",
             spec.getSource(),
@@ -202,8 +206,10 @@ public class TableMetricsExporter {
             e);
       }
     }
-    if (!anyFailure) {
-      lastRunEpochSeconds.set(now.getEpochSecond());
+    if (anyFailure) {
+      failureRuns.increment();
+    } else {
+      successRuns.increment();
     }
   }
 
