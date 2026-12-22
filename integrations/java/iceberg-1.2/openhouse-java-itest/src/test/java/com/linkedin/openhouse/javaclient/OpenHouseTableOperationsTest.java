@@ -286,6 +286,48 @@ public class OpenHouseTableOperationsTest {
   }
 
   @Test
+  public void testPoliciesExistWithEmptyPolicyUpdate() {
+    Map<String, String> props = new HashMap<>();
+    props.put("policies", "{\"retention\": {\"count\": \"1\", \"granularity\": \"DAY\"}}");
+    props.put("updated.openhouse.policy", "");
+    TableMetadata metadata = mock(TableMetadata.class);
+    when(metadata.properties()).thenReturn(props);
+    OpenHouseTableOperations openHouseTableOperations = mock(OpenHouseTableOperations.class);
+    when(openHouseTableOperations.buildUpdatedPolicies(metadata)).thenCallRealMethod();
+    Policies updatedPolicies = openHouseTableOperations.buildUpdatedPolicies(metadata);
+    Assertions.assertNotNull(updatedPolicies);
+    Assertions.assertEquals(1, updatedPolicies.getRetention().getCount());
+    Assertions.assertEquals(
+        Retention.GranularityEnum.DAY, updatedPolicies.getRetention().getGranularity());
+  }
+
+  @Test
+  public void testNoPoliciesWithEmptyPolicyUpdate() {
+    Map<String, String> props = new HashMap<>();
+    props.put("updated.openhouse.policy", "");
+    TableMetadata metadata = mock(TableMetadata.class);
+    when(metadata.properties()).thenReturn(props);
+    OpenHouseTableOperations openHouseTableOperations = mock(OpenHouseTableOperations.class);
+    when(openHouseTableOperations.buildUpdatedPolicies(metadata)).thenCallRealMethod();
+    Policies updatedPolicies = openHouseTableOperations.buildUpdatedPolicies(metadata);
+    Assertions.assertNull(updatedPolicies);
+  }
+
+  @Test
+  public void testEmptyPoliciesWithPolicyUpdate() {
+    Map<String, String> props = new HashMap<>();
+    props.put("policies", "");
+    props.put("updated.openhouse.policy", "{\"sharingEnabled\": true}");
+    TableMetadata metadata = mock(TableMetadata.class);
+    when(metadata.properties()).thenReturn(props);
+    OpenHouseTableOperations openHouseTableOperations = mock(OpenHouseTableOperations.class);
+    when(openHouseTableOperations.buildUpdatedPolicies(metadata)).thenCallRealMethod();
+    Policies updatedPolicies = openHouseTableOperations.buildUpdatedPolicies(metadata);
+    Assertions.assertNotNull(updatedPolicies);
+    Assertions.assertTrue(updatedPolicies.getSharingEnabled());
+  }
+
+  @Test
   public void testPoliciesSharingAndRetentionUpdate() {
     Map<String, String> props = new HashMap<>();
     props.put(
