@@ -21,7 +21,9 @@ import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryReposit
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -32,8 +34,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -51,6 +56,7 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
 
   private final TableOperationsRepository operationsRepository;
   private final TableOperationsHistoryRepository historyRepository;
+  private final JdbcTemplate jdbc;
   private final TableStatsRepository statsRepository;
   private final TableStatsHistoryRepository statsHistoryRepository;
   private final TableMetricsRepository metricsRepository;
@@ -62,6 +68,7 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   public OptimizerDataServiceImpl(
       TableOperationsRepository operationsRepository,
       TableOperationsHistoryRepository historyRepository,
+      JdbcTemplate jdbc,
       TableStatsRepository statsRepository,
       TableStatsHistoryRepository statsHistoryRepository,
       TableMetricsRepository metricsRepository,
@@ -70,6 +77,7 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
       @Value("${cluster.name:unknown}") String clusterName) {
     this.operationsRepository = operationsRepository;
     this.historyRepository = historyRepository;
+    this.jdbc = jdbc;
     this.statsRepository = statsRepository;
     this.statsHistoryRepository = statsHistoryRepository;
     this.metricsRepository = metricsRepository;
@@ -104,45 +112,42 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   }
 
   @Override
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public Optional<TableOperationsHistoryDto> updateOperation(
       String operationId, HistoryStatusDto status, String failureReason) {
     return updateOperation(operationId, status, failureReason, Collections.emptyList());
   }
 
   @Override
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public Optional<TableOperationsHistoryDto> updateOperation(
       String operationId,
       HistoryStatusDto status,
       String failureReason,
       @NonNull List<MetricDto> metrics) {
-    // Persist history, retry timing, and current-state table_metrics atomically in one
-    // database transaction so DB state never diverges from job completion. External sinks (e.g.
-    // Kafka) are dispatched strictly after commit via AfterCommitMetricsListener so a rolled-back
-    // transaction (including an outer @Transactional caller) never emits phantom events and broker
-    // latency never holds a DB connection.
+    // READ_COMMITTED lets a concurrent replay see the winning insert even if it read the
+    // operation before the winner committed. Only the winner changes retry timing or metrics.
     return operationsRepository
         .findById(operationId)
         .map(
             row -> {
               boolean succeeded = status == HistoryStatusDto.SUCCESS;
-              Instant completedAt = Instant.now();
+              Instant completedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
               OperationTypeDto operationType = OperationTypeDto.fromDb(row.getOperationType());
               TableOperationsHistoryDto history =
-                  TableOperationsHistoryDto.fromRow(
-                      historyRepository.save(
-                          TableOperationsHistoryDto.builder()
-                              .id(row.getId())
-                              .tableUuid(row.getTableUuid())
-                              .databaseName(row.getDatabaseName())
-                              .tableName(row.getTableName())
-                              .operationType(operationType)
-                              .completedAt(completedAt)
-                              .status(status)
-                              .failureReason(succeeded ? null : boundFailureReason(failureReason))
-                              .build()
-                              .toRow()));
+                  TableOperationsHistoryDto.builder()
+                      .id(row.getId())
+                      .tableUuid(row.getTableUuid())
+                      .databaseName(row.getDatabaseName())
+                      .tableName(row.getTableName())
+                      .operationType(operationType)
+                      .completedAt(completedAt)
+                      .status(status)
+                      .failureReason(succeeded ? null : boundFailureReason(failureReason))
+                      .build();
+              if (!insertCompletion(history)) {
+                return recordedResult(operationId);
+              }
               // Write the next retry time on the operation row from this outcome, so a
               // reported failure retries after its backoff instead of waiting out the
               // stale-timeout.
@@ -317,15 +322,38 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   // --- TableOperationsHistoryDto ---
 
   @Override
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public TableOperationsHistoryDto appendHistory(TableOperationsHistoryDto history) {
-    TableOperationsHistoryDto toWrite =
-        history
-            .toBuilder()
-            .completedAt(
-                history.getCompletedAt() != null ? history.getCompletedAt() : Instant.now())
-            .build();
-    return TableOperationsHistoryDto.fromRow(historyRepository.save(toWrite.toRow()));
+    Instant completedAt =
+        history.getCompletedAt() != null ? history.getCompletedAt() : Instant.now();
+    TableOperationsHistoryDto result =
+        history.toBuilder().completedAt(completedAt.truncatedTo(ChronoUnit.MICROS)).build();
+    return insertCompletion(result) ? result : recordedResult(result.getId());
+  }
+
+  private boolean insertCompletion(TableOperationsHistoryDto result) {
+    // save() can overwrite an existing result. A JDBC insert joins the JPA transaction
+    // without marking it rollback-only when another callback wins the primary key.
+    try {
+      jdbc.update(
+          "INSERT INTO table_operations_history (id, table_uuid, database_name, table_name, "
+              + "operation_type, completed_at, status, failure_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          result.getId(),
+          result.getTableUuid(),
+          result.getDatabaseName(),
+          result.getTableName(),
+          result.getOperationType().name(),
+          Timestamp.from(result.getCompletedAt()),
+          result.getStatus().name(),
+          result.getFailureReason());
+      return true;
+    } catch (DuplicateKeyException replay) {
+      return false;
+    }
+  }
+
+  private TableOperationsHistoryDto recordedResult(String operationId) {
+    return TableOperationsHistoryDto.fromRow(historyRepository.findById(operationId).orElseThrow());
   }
 
   @Override

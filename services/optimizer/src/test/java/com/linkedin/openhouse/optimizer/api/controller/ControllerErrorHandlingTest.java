@@ -9,7 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.linkedin.openhouse.optimizer.db.OperationType;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository;
+import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
+import com.linkedin.openhouse.optimizer.service.OptimizerDataService;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -38,6 +41,8 @@ class ControllerErrorHandlingTest {
   @Autowired MockMvc mockMvc;
   @Autowired TableOperationsRepository operationsRepository;
   @Autowired TableMetricsRepository metricsRepository;
+  @Autowired TableOperationsHistoryRepository historyRepository;
+  @Autowired OptimizerDataService service;
 
   @Test
   void updateOperation_notFound_returns404() throws Exception {
@@ -126,6 +131,7 @@ class ControllerErrorHandlingTest {
   }
 
   @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   void updateOperation_withValidObservations_returns201() throws Exception {
     String id = UUID.randomUUID().toString();
     String tableUuid = UUID.randomUUID().toString();
@@ -146,21 +152,26 @@ class ControllerErrorHandlingTest {
             "{\"operationId\":\"%s\",\"status\":\"SUCCESS\","
                 + "\"metrics\":[{\"metric\":\"due_at\",\"value\":null,\"unit\":\"epoch_ms\"}]}",
             id);
-    mockMvc
-        .perform(
-            post("/v1/optimizer/operations/" + id + "/update")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(body))
-        .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.status").value("SUCCESS"));
-    assertThat(metricsRepository.findByTableUuid(tableUuid))
-        .singleElement()
-        .satisfies(
-            row -> {
-              assertThat(row.getMetric()).isEqualTo("due_at");
-              assertThat(row.getUnit()).isEqualTo("epoch_ms");
-              assertThat(row.getValue()).isNull();
-            });
+    try {
+      mockMvc
+          .perform(
+              post("/v1/optimizer/operations/" + id + "/update")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body))
+          .andExpect(status().isCreated())
+          .andExpect(jsonPath("$.status").value("SUCCESS"));
+      assertThat(metricsRepository.findByTableUuid(tableUuid))
+          .singleElement()
+          .satisfies(
+              row -> {
+                assertThat(row.getMetric()).isEqualTo("due_at");
+                assertThat(row.getUnit()).isEqualTo("epoch_ms");
+                assertThat(row.getValue()).isNull();
+              });
+    } finally {
+      historyRepository.findById(id).ifPresent(historyRepository::delete);
+      service.deleteTableData(tableUuid);
+    }
   }
 
   @Test

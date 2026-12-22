@@ -49,8 +49,8 @@ public interface OptimizerDataService {
   }
 
   /**
-   * Update an operation by writing a history entry and publishing any worker-reported observations
-   * through the sink-agnostic observation publisher.
+   * Record the first result and its metrics atomically. A replay returns the recorded result
+   * without changing retry timing, updating metrics or publishing another event.
    */
   Optional<TableOperationsHistoryDto> updateOperation(
       String operationId,
@@ -106,7 +106,7 @@ public interface OptimizerDataService {
 
   // --- TableOperationsHistoryDto ---
 
-  /** Append a completed-job result record. */
+  /** Append the result or return the one already recorded for this operation. */
   TableOperationsHistoryDto appendHistory(TableOperationsHistoryDto history);
 
   /**
