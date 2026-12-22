@@ -44,7 +44,7 @@ public class TableMetricsExporter {
   static final String METRIC_TOTAL_TABLES = "optimizer.metrics.total.tables";
   static final String METRIC_BROKEN_TABLES = "optimizer.metrics.broken.tables";
   static final String METRIC_VALUE_SUM = "optimizer.metrics.value.sum";
-  static final String METRIC_LAST_RUN_EPOCH = "optimizer.metrics.exporter.last.run.epoch.seconds";
+  static final String METRIC_LAST_RUN_EPOCH = "optimizer.metrics.exporter.last_run_seconds";
   static final String METRIC_EXPORT_FAILURES = "optimizer.metrics.exporter.failures";
 
   static final List<String> AGE_BUCKET_LABELS =
