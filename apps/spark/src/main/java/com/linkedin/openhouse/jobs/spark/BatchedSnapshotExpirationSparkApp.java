@@ -18,7 +18,6 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -28,11 +27,8 @@ import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Option;
-import org.apache.iceberg.DataOperations;
 import org.apache.iceberg.HasTableOperations;
-import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.SnapshotRef;
-import org.apache.iceberg.SnapshotSummary;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableProperties;
@@ -42,12 +38,13 @@ import org.apache.iceberg.TableProperties;
  * optimizer scheduler packed into a batch, each on a worker thread, and reports each table's
  * outcome independently.
  *
- * <p>For each table the job first reassesses the current snapshot list. A table with nothing
- * removable is reported as a success without expiring anything, so an outdated queue entry does no
- * work. Otherwise the job expires with the table's own history policy, exactly as the single-table
- * {@link SnapshotsExpirationSparkApp} does, and sets OpenHouse's 7-day branch and tag age first on
- * a table that lacks it, so stale branches and tags go in the same run. After expiring it reports
- * the table's fresh assessment, so the optimizer learns what remains even when nothing changed.
+ * <p>For each table the job first reassesses the current snapshot list. A table with no removable
+ * snapshot, branch or tag that still reaches deleted data is reported as a success without expiring
+ * anything, so an outdated queue entry does no work. Otherwise the job expires with the table's own
+ * history policy, exactly as the single-table {@link SnapshotsExpirationSparkApp} does, and sets
+ * OpenHouse's 7-day branch and tag age first on a table that lacks it, so stale branches and tags
+ * go in the same run. After expiring it reports the table's fresh assessment, so the optimizer
+ * learns what remains even when nothing changed.
  *
  * <p>Example invocation:
  *
@@ -195,7 +192,12 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
                             .snapshotId(snapshot.snapshotId())
                             .parentSnapshotId(snapshot.parentId())
                             .createdAt(Instant.ofEpochMilli(snapshot.timestampMillis()))
-                            .removedData(removedData(snapshot))
+                            .removedData(
+                                TableSnapshots.removesData(
+                                    snapshot.operation(),
+                                    snapshot.summary() == null
+                                        ? Collections.emptyMap()
+                                        : snapshot.summary()))
                             .build())
                 .collect(Collectors.toList()))
         .references(
@@ -214,23 +216,6 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
         .maxRefAgeMillis(reference.maxRefAgeMs())
         .minSnapshotsToKeep(reference.minSnapshotsToKeep())
         .build();
-  }
-
-  /** A delete, or any commit that removed data files or rows. */
-  private static boolean removedData(Snapshot snapshot) {
-    Map<String, String> summary =
-        snapshot.summary() == null ? Collections.emptyMap() : snapshot.summary();
-    return DataOperations.DELETE.equals(snapshot.operation())
-        || positive(summary.get(SnapshotSummary.DELETED_FILES_PROP))
-        || positive(summary.get(SnapshotSummary.DELETED_RECORDS_PROP));
-  }
-
-  private static boolean positive(String count) {
-    try {
-      return count != null && Long.parseLong(count.trim()) > 0;
-    } catch (NumberFormatException malformed) {
-      return false;
-    }
   }
 
   /** Records the fresh assessment; a failed report is logged, and the next commit reports again. */

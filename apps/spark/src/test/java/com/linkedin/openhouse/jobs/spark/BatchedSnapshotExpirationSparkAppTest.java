@@ -21,17 +21,26 @@ public class BatchedSnapshotExpirationSparkAppTest extends OpenHouseSparkITest {
       new AppsOtelEmitter(Arrays.asList(DefaultOtelConfig.getOpenTelemetry()));
 
   @Test
-  public void dueTableIsExpiredAndTableWithoutWorkIsLeftUnchanged() throws Exception {
+  public void tableWithDeletedDataIsExpiredAndAppendOnlyTableIsLeftUnchanged() throws Exception {
     final String due = "db.batched_se_due";
     final String dormant = "db.batched_se_dormant";
 
     try (Operations ops = Operations.withCatalog(getSparkSession(), otelEmitter)) {
       createWithRows(ops, due, 2);
       Table dueTable = ops.getTable(due);
-      long firstSnapshotId = dueTable.history().get(0).snapshotId();
-      dueTable.manageSnapshots().createTag("stale", firstSnapshotId).commit();
+      long beforeDeleteSnapshotId = dueTable.currentSnapshot().snapshotId();
+      ops.spark().sql(String.format("DELETE FROM %s WHERE data = 'v0'", due)).show();
+      dueTable.refresh();
+      dueTable.manageSnapshots().createTag("stale", beforeDeleteSnapshotId).commit();
       dueTable.manageSnapshots().setMaxRefAgeMs("stale", 1).commit();
-      createWithRows(ops, dormant, 1);
+      // An append-only table with an equally stale tag has no deleted data to expose.
+      createWithRows(ops, dormant, 2);
+      Table appendOnly = ops.getTable(dormant);
+      appendOnly
+          .manageSnapshots()
+          .createTag("stale", appendOnly.history().get(0).snapshotId())
+          .commit();
+      appendOnly.manageSnapshots().setMaxRefAgeMs("stale", 1).commit();
       Table dormantTable = ops.getTable(dormant);
       String dormantMetadataBefore = metadataLocation(dormantTable);
       Thread.sleep(5);
