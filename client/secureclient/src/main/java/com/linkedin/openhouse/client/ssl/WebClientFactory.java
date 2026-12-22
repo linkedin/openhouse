@@ -40,12 +40,10 @@ public abstract class WebClientFactory {
   private static final int MAX_CONNECTION_POOL_SIZE = 500;
   // Max time to keep requests in pending queue before acquiring a connection
   private static final int MAX_PENDING_TIME_SECONDS = 60;
-  // Max wait time for idle state before closing channel
-  private static final int MAX_IDLE_TIME_SECONDS = 240;
-
-  // Every 5 mins the connection pool is regularly checked for connections that are applicable for
-  // removal
-  private static final int EVICT_IN_BACKGROUND_TIME_SECONDS = 300;
+  // Don't reuse a socket past the proxy's 30s graceful-shutdown keep-alive window.
+  // Reactor checks on acquire; the sweep also retires idle sockets in quiet pools.
+  private static final int MAX_IDLE_TIME_SECONDS = 20;
+  private static final int EVICT_IN_BACKGROUND_TIME_SECONDS = 5;
 
   // Set the default HttpConnectionStrategy as POOLED connection
   private HttpConnectionStrategy strategy = HttpConnectionStrategy.POOLED;
