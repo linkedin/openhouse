@@ -2,7 +2,7 @@ package com.linkedin.openhouse.optimizer.metrics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -204,27 +204,7 @@ class TableMetricsExporterTest {
   @Test
   void exportOnce_repositoryFailureLeavesGaugesNaNAndIncrementsFailureRun() {
     TableMetricsRepository brokenRepo = mock(TableMetricsRepository.class);
-    when(brokenRepo.summarizeAgeBuckets(
-            any(),
-            anyString(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble()))
+    when(brokenRepo.summarizeAgeBuckets(any(), anyString(), any(), anyList()))
         .thenThrow(new RuntimeException("db unavailable"));
     when(brokenRepo.summarizeSum(any(), anyString()))
         .thenThrow(new RuntimeException("db unavailable"));
@@ -260,30 +240,9 @@ class TableMetricsExporterTest {
     when(sumTick2.getValueSum()).thenReturn(250.0);
 
     TableMetricsRepository.AgeBucketSummary ageOk =
-        mock(TableMetricsRepository.AgeBucketSummary.class);
-    when(ageOk.getTotalCount()).thenReturn(5L);
+        new TableMetricsRepository.AgeBucketSummary(5L, 0L, new long[9], new long[9]);
 
-    when(repo.summarizeAgeBuckets(
-            any(),
-            anyString(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble(),
-            anyDouble()))
+    when(repo.summarizeAgeBuckets(any(), anyString(), any(), anyList()))
         .thenReturn(ageOk)
         .thenThrow(new RuntimeException("transient db error"));
     when(repo.summarizeSum(any(), anyString())).thenReturn(sumTick1).thenReturn(sumTick2);
