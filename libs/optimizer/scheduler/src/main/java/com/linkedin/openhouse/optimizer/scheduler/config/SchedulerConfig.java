@@ -11,6 +11,7 @@ import com.linkedin.openhouse.optimizer.scheduler.SnapshotExpirationReconciliati
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.account.DummyAccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.client.JobsServiceClient;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
@@ -47,7 +48,8 @@ public class SchedulerConfig {
 
   /**
    * The daily snapshot expiration reconciliation over {@code reconciled-databases}: the databases
-   * the optimizer owns for snapshot expiration plus those in shadow.
+   * the optimizer owns for snapshot expiration plus those in shadow. It audits against the
+   * analyzer's {@code snapshot-expiration.deadline-hours} and {@code warning-hours}.
    */
   @Bean
   public SnapshotExpirationReconciliationLauncher snapshotExpirationReconciliationLauncher(
@@ -55,7 +57,9 @@ public class SchedulerConfig {
       @Value("${optimizer.scheduler.snapshot-expiration.reconciled-databases:}")
           String reconciledDatabases,
       @Value("${optimizer.scheduler.snapshot-expiration.launch-account:}") String launchAccount,
-      @Value("${optimizer.scheduler.results-endpoint}") String resultsEndpoint) {
+      @Value("${optimizer.scheduler.results-endpoint}") String resultsEndpoint,
+      @Value("${snapshot-expiration.deadline-hours:72}") long deadlineHours,
+      @Value("${snapshot-expiration.warning-hours:48}") long warningHours) {
     return new SnapshotExpirationReconciliationLauncher(
         jobsClient,
         Arrays.stream(reconciledDatabases.split(","))
@@ -63,7 +67,9 @@ public class SchedulerConfig {
             .filter(database -> !database.isEmpty())
             .collect(Collectors.toList()),
         launchAccount,
-        resultsEndpoint);
+        resultsEndpoint,
+        Duration.ofHours(deadlineHours),
+        Duration.ofHours(warningHours));
   }
 
   @Bean

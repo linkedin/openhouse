@@ -61,20 +61,31 @@ public class JobsServiceClient {
   }
 
   /**
-   * Launch a job over whole databases, such as snapshot expiration reconciliation. Returns the job
-   * id, or empty if the Jobs Service did not accept the job.
+   * Launch a snapshot expiration reconciliation job over whole databases, auditing against the
+   * analyzer's deadline and warning. Returns the job id, or empty if the Jobs Service did not
+   * accept the job.
    */
   public Optional<String> launchForDatabases(
       String jobName,
       String jobType,
       String proxyUser,
       List<String> databases,
-      String resultsEndpoint) {
+      String resultsEndpoint,
+      Duration deadline,
+      Duration warning) {
     return submit(
         jobName,
         jobType,
         proxyUser,
-        List.of("--databases", String.join(",", databases), "--resultsEndpoint", resultsEndpoint));
+        List.of(
+            "--databases",
+            String.join(",", databases),
+            "--resultsEndpoint",
+            resultsEndpoint,
+            "--deadlineHours",
+            String.valueOf(deadline.toHours()),
+            "--warningHours",
+            String.valueOf(warning.toHours())));
   }
 
   private Optional<String> submit(

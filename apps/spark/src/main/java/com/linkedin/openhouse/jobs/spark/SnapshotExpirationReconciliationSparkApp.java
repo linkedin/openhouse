@@ -1,5 +1,7 @@
 package com.linkedin.openhouse.jobs.spark;
 
+import static com.linkedin.openhouse.internal.catalog.mapper.HouseTableSerdeUtils.getCanonicalFieldName;
+
 import com.linkedin.openhouse.common.metrics.DefaultOtelConfig;
 import com.linkedin.openhouse.common.metrics.OtelEmitter;
 import com.linkedin.openhouse.jobs.spark.optimizer.OptimizerServiceClient;
@@ -21,7 +23,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
@@ -40,7 +41,8 @@ import org.apache.spark.sql.Row;
  * optimizer as a commit would. This covers tables that never commit, lost commit notifications and
  * changes to the default policy; any table found due is then scheduled like any other.
  *
- * <p>The same pass is the audit. Each table falls in one category, logged by name and counted:
+ * <p>The same pass is the audit. Each table falls in one category and is counted. Tables in every
+ * category except {@code due} and {@code clear} are also logged by name:
  *
  * <ul>
  *   <li>{@code past_deadline}: removable for longer than the deadline.
@@ -48,11 +50,17 @@ import org.apache.spark.sql.Row;
  *   <li>{@code due}: removable for less than the warning.
  *   <li>{@code unexpirable_deletes}: holds data a delete removed, and no expiration rule will
  *       remove it without a new commit (a branch, tag or minimum snapshot count keeps it).
- *   <li>{@code unreadable}: could not be read or reported.
+ *   <li>{@code unreadable}: could not be read.
  *   <li>{@code clear}: nothing removable now.
  * </ul>
  *
- * <p>{@code --databases '*'} reconciles every database in the catalog.
+ * <p>A table the optimizer did not store is counted as {@code report_failed} and logged by name, in
+ * addition to its category. The job fails when every table is unreadable, or when the optimizer
+ * stored none of the tables read.
+ *
+ * <p>{@code --databases '*'} reconciles every database in the catalog. {@code --deadlineHours} and
+ * {@code --warningHours} are the analyzer's {@code snapshot-expiration.deadline-hours} and {@code
+ * warning-hours}, which the scheduler passes on.
  */
 @Slf4j
 public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
@@ -69,18 +77,33 @@ public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
     CLEAR
   }
 
-  /** How many tables fell in each category. */
+  /** One table's category, and whether the optimizer failed to store its report. */
+  @Value
+  private static class TableOutcome {
+    Category category;
+    boolean reportFailed;
+  }
+
+  /** How many tables fell in each category, and how many reports the optimizer did not store. */
   @Value
   static class Summary {
     Map<Category, Long> tablesByCategory;
+    long reportsFailed;
 
     long count(Category category) {
       return tablesByCategory.getOrDefault(category, 0L);
     }
   }
 
+  /** The reconciliation read or reported no table. */
+  static class ReconciliationFailedException extends Exception {
+    ReconciliationFailedException(String message) {
+      super(message);
+    }
+  }
+
   private final List<String> databases;
-  private final String resultsEndpoint;
+  private final Optional<String> resultsEndpoint;
   private final int driverParallelism;
   private final Duration deadline;
   private final Duration warning;
@@ -90,7 +113,7 @@ public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
       StateManager stateManager,
       OtelEmitter otelEmitter,
       List<String> databases,
-      String resultsEndpoint,
+      Optional<String> resultsEndpoint,
       int driverParallelism,
       Duration deadline,
       Duration warning) {
@@ -103,32 +126,37 @@ public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
   }
 
   @Override
-  protected void runInner(Operations ops) {
+  protected void runInner(Operations ops) throws ReconciliationFailedException {
     Summary summary = reconcile(ops);
     long total = summary.getTablesByCategory().values().stream().mapToLong(Long::longValue).sum();
-    if (total > 0 && summary.count(Category.UNREADABLE) == total) {
-      throw new RuntimeException(String.format("All %d tables were unreadable", total));
+    long read = total - summary.count(Category.UNREADABLE);
+    if (total > 0 && read == 0) {
+      throw new ReconciliationFailedException(
+          String.format("All %d tables were unreadable", total));
+    }
+    if (read > 0 && summary.getReportsFailed() == read) {
+      throw new ReconciliationFailedException(
+          String.format("The optimizer stored none of the %d tables read", read));
     }
   }
 
   /** Reassesses, reports and audits every table; returns the counts per category. */
   Summary reconcile(Operations ops) {
-    Optional<OptimizerServiceClient> client =
-        Optional.ofNullable(resultsEndpoint).map(OptimizerServiceClient::new);
+    Optional<OptimizerServiceClient> client = resultsEndpoint.map(OptimizerServiceClient::new);
     List<String> tables =
         resolveDatabases(ops).stream()
             .flatMap(database -> listTables(ops, database).stream())
             .collect(Collectors.toList());
     log.info("Snapshot expiration reconciliation: {} table(s) in {}", tables.size(), databases);
     ExecutorService pool = Executors.newFixedThreadPool(driverParallelism);
-    List<Category> categories;
+    List<TableOutcome> outcomes;
     try {
-      List<Future<Category>> outcomes =
+      List<Future<TableOutcome>> pending =
           tables.stream()
               .map(fqtn -> pool.submit(() -> reconcileTable(ops, fqtn, client)))
               .collect(Collectors.toList());
-      categories =
-          outcomes.stream()
+      outcomes =
+          pending.stream()
               .map(SnapshotExpirationReconciliationSparkApp::await)
               .collect(Collectors.toList());
     } finally {
@@ -136,8 +164,11 @@ public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
     }
     Summary summary =
         new Summary(
-            categories.stream()
-                .collect(Collectors.groupingBy(Function.identity(), Collectors.counting())));
+            outcomes.stream()
+                .collect(Collectors.groupingBy(TableOutcome::getCategory, Collectors.counting())),
+            outcomes.stream().filter(TableOutcome::isReportFailed).count());
+    Attributes attributes =
+        Attributes.of(AttributeKey.stringKey("databases"), String.join(",", databases));
     summary
         .getTablesByCategory()
         .forEach(
@@ -146,21 +177,25 @@ public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
                     METRICS_SCOPE,
                     "snapshot_expiration_" + category.name().toLowerCase(),
                     count,
-                    Attributes.of(
-                        AttributeKey.stringKey("databases"), String.join(",", databases))));
-    log.info("Snapshot expiration reconciliation finished: {}", summary.getTablesByCategory());
+                    attributes));
+    otelEmitter.count(
+        METRICS_SCOPE, "snapshot_expiration_report_failed", summary.getReportsFailed(), attributes);
+    log.info(
+        "Snapshot expiration reconciliation finished: {}, reports failed: {}",
+        summary.getTablesByCategory(),
+        summary.getReportsFailed());
     return summary;
   }
 
-  private static Category await(Future<Category> outcome) {
+  private static TableOutcome await(Future<TableOutcome> outcome) {
     try {
       return outcome.get();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      return Category.UNREADABLE;
+      return new TableOutcome(Category.UNREADABLE, false);
     } catch (ExecutionException e) {
       log.error("Reconciliation worker failed outside its own handling", e.getCause());
-      return Category.UNREADABLE;
+      return new TableOutcome(Category.UNREADABLE, false);
     }
   }
 
@@ -179,27 +214,32 @@ public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
         .collect(Collectors.toList());
   }
 
-  /** Reassesses one table, reports it, and returns its category; never throws. */
-  private Category reconcileTable(
+  /** Reassesses one table, reports it, and returns its category and whether the report failed. */
+  private TableOutcome reconcileTable(
       Operations ops, String fqtn, Optional<OptimizerServiceClient> client) {
+    Table table;
+    SnapshotExpirationAssessment assessment;
     try {
-      Table table = ops.getTable(fqtn);
-      SnapshotExpirationAssessment assessment = BatchedSnapshotExpirationSparkApp.assess(table);
-      report(fqtn, table, assessment, client);
-      Category category = categorize(assessment);
-      if (category != Category.CLEAR && category != Category.DUE) {
-        log.warn(
-            "Snapshot expiration audit: {} is {} (removable since {}, next due {})",
-            fqtn,
-            category,
-            assessment.getExpirableSince().orElse(null),
-            assessment.getNextDueAt().orElse(null));
-      }
-      return category;
-    } catch (Throwable t) {
-      log.warn("Snapshot expiration audit: {} is UNREADABLE", fqtn, t);
-      return Category.UNREADABLE;
+      table = ops.getTable(fqtn);
+      assessment = BatchedSnapshotExpirationSparkApp.assess(table);
+    } catch (RuntimeException unreadable) {
+      log.warn("Snapshot expiration audit: {} is UNREADABLE", fqtn, unreadable);
+      return new TableOutcome(Category.UNREADABLE, false);
     }
+    Category category = categorize(assessment);
+    if (category != Category.CLEAR && category != Category.DUE) {
+      log.warn(
+          "Snapshot expiration audit: {} is {} (removable since {}, next due {})",
+          fqtn,
+          category,
+          assessment.getExpirableSince().orElse(null),
+          assessment.getNextDueAt().orElse(null));
+    }
+    boolean reportFailed = client.isPresent() && !report(fqtn, table, assessment, client.get());
+    if (reportFailed) {
+      log.warn("Snapshot expiration audit: the optimizer did not store {}", fqtn);
+    }
+    return new TableOutcome(category, reportFailed);
   }
 
   Category categorize(SnapshotExpirationAssessment assessment) {
@@ -222,20 +262,12 @@ public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
     return Category.CLEAR;
   }
 
-  /** Writes the table's stats and assessment to the optimizer; a failure makes it unreadable. */
-  private void report(
+  /** Writes the table's stats and assessment to the optimizer; returns whether it stored them. */
+  private static boolean report(
       String fqtn,
       Table table,
       SnapshotExpirationAssessment assessment,
-      Optional<OptimizerServiceClient> client) {
-    if (!client.isPresent()) {
-      return;
-    }
-    String tableUuid =
-        table.properties().get(BatchedSnapshotExpirationSparkApp.TABLE_UUID_PROPERTY);
-    if (tableUuid == null) {
-      throw new IllegalStateException(fqtn + " has no table UUID");
-    }
+      OptimizerServiceClient client) {
     String[] databaseAndTable = fqtn.split("\\.", 2);
     UpsertTableStatsRequest request =
         new UpsertTableStatsRequest()
@@ -244,13 +276,17 @@ public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
             .stats(new TableStatsPayload().snapshot(currentSnapshotMetrics(table)))
             .tableProperties(table.properties())
             .snapshotExpiration(BatchedSnapshotExpirationSparkApp.toApi(assessment));
-    if (!client.get().upsertTableStats(tableUuid, request).isPresent()) {
-      throw new IllegalStateException("Failed to report " + fqtn + " to the optimizer");
-    }
+    return Optional.ofNullable(
+            table.properties().get(BatchedSnapshotExpirationSparkApp.TABLE_UUID_PROPERTY))
+        .flatMap(tableUuid -> client.upsertTableStats(tableUuid, request))
+        .isPresent();
   }
 
   private static SnapshotMetricsDto currentSnapshotMetrics(Table table) {
-    SnapshotMetricsDto metrics = new SnapshotMetricsDto().tableLocation(table.location());
+    SnapshotMetricsDto metrics =
+        new SnapshotMetricsDto()
+            .tableLocation(table.location())
+            .tableVersion(table.properties().get(getCanonicalFieldName("tableVersion")));
     Snapshot current = table.currentSnapshot();
     if (current == null || current.summary() == null) {
       return metrics;
@@ -296,7 +332,7 @@ public class SnapshotExpirationReconciliationSparkApp extends BaseSparkApp {
             .map(String::trim)
             .filter(database -> !database.isEmpty())
             .collect(Collectors.toList()),
-        cmdLine.getOptionValue("resultsEndpoint"),
+        Optional.ofNullable(cmdLine.getOptionValue("resultsEndpoint")),
         Integer.parseInt(cmdLine.getOptionValue("driverParallelism", "8")),
         Duration.ofHours(Long.parseLong(cmdLine.getOptionValue("deadlineHours", "72"))),
         Duration.ofHours(Long.parseLong(cmdLine.getOptionValue("warningHours", "48"))));

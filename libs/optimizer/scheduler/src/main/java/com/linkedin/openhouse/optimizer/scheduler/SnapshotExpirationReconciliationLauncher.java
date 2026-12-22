@@ -1,11 +1,16 @@
 package com.linkedin.openhouse.optimizer.scheduler;
 
 import com.linkedin.openhouse.optimizer.scheduler.client.JobsServiceClient;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.util.StringUtils;
 
 /**
  * Launches the daily snapshot expiration reconciliation, one job per reconciled database ({@code *}
@@ -13,10 +18,10 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>Reconciled databases are those the optimizer owns for snapshot expiration plus those in
  * shadow: a shadow database is reconciled and audited, but the analyzer never queues its tables, so
- * the legacy scheduler keeps running it.
+ * the legacy scheduler keeps running it. Each job audits against the analyzer's deadline and
+ * warning.
  */
 @Slf4j
-@RequiredArgsConstructor
 public class SnapshotExpirationReconciliationLauncher {
   static final String JOB_TYPE = "SNAPSHOT_EXPIRATION_RECONCILIATION";
 
@@ -24,29 +29,55 @@ public class SnapshotExpirationReconciliationLauncher {
   private final List<String> reconciledDatabases;
   private final String launchAccount;
   private final String resultsEndpoint;
+  private final Duration deadline;
+  private final Duration warning;
+
+  /**
+   * @throws IllegalArgumentException if databases are reconciled and {@code launchAccount} is blank
+   */
+  public SnapshotExpirationReconciliationLauncher(
+      JobsServiceClient jobsClient,
+      List<String> reconciledDatabases,
+      String launchAccount,
+      String resultsEndpoint,
+      Duration deadline,
+      Duration warning) {
+    if (!reconciledDatabases.isEmpty() && !StringUtils.hasText(launchAccount)) {
+      throw new IllegalArgumentException(
+          "A launch account is required to reconcile " + reconciledDatabases);
+    }
+    this.jobsClient = jobsClient;
+    this.reconciledDatabases = reconciledDatabases;
+    this.launchAccount = launchAccount;
+    this.resultsEndpoint = resultsEndpoint;
+    this.deadline = deadline;
+    this.warning = warning;
+  }
 
   /** Launches one job per database. Returns the databases whose job was not accepted. */
   public List<String> launch(Instant now) {
-    List<String> notLaunched =
+    Map<String, Optional<String>> jobIdByDatabase =
         reconciledDatabases.stream()
-            .filter(
-                database ->
-                    !jobsClient
-                        .launchForDatabases(
+            .collect(
+                Collectors.toMap(
+                    Function.identity(),
+                    database ->
+                        jobsClient.launchForDatabases(
                             String.format(
                                 "snapshot-expiration-reconciliation-%s-%d",
                                 database.equals("*") ? "all" : database, now.toEpochMilli()),
                             JOB_TYPE,
                             launchAccount,
                             List.of(database),
-                            resultsEndpoint)
-                        .isPresent())
-            .collect(Collectors.toList());
-    log.info(
-        "Launched snapshot expiration reconciliation for {} of {} database(s); not launched: {}",
-        reconciledDatabases.size() - notLaunched.size(),
-        reconciledDatabases.size(),
-        notLaunched);
-    return notLaunched;
+                            resultsEndpoint,
+                            deadline,
+                            warning),
+                    (first, second) -> first,
+                    LinkedHashMap::new));
+    log.info("Snapshot expiration reconciliation jobs by database: {}", jobIdByDatabase);
+    return jobIdByDatabase.entrySet().stream()
+        .filter(launched -> !launched.getValue().isPresent())
+        .map(Map.Entry::getKey)
+        .collect(Collectors.toList());
   }
 }
