@@ -472,6 +472,29 @@ class OptimizerDataServiceImplTest {
   }
 
   @Test
+  void upsertTableStats_passesTheKeptSnapshotExpirationAssessmentToAnalysis() {
+    String tableUuid = UUID.randomUUID().toString();
+    Instant newerCommit = Instant.parse("2026-12-21T12:00:00Z");
+    Instant olderCommit = newerCommit.minus(1, ChronoUnit.HOURS);
+
+    service.upsertTableStats(statsWithAssessment(tableUuid, newerCommit, newerCommit));
+    service.upsertTableStats(statsWithAssessment(tableUuid, olderCommit, olderCommit));
+
+    // Both commits are analyzed with the newer commit's assessment: the first carries it, and the
+    // second is out of order, so the stored one is kept and passed on.
+    verify(analyzerRunner, timeout(5000).times(2))
+        .analyze(
+            argThat(
+                req ->
+                    req.getTable()
+                        .map(
+                            t ->
+                                newerCommit.equals(
+                                    t.getStats().getSnapshotExpiration().getMetadataUpdatedAt()))
+                        .orElse(false)));
+  }
+
+  @Test
   void deleteTableData_removesSnapshotExpirationAssessment() {
     String tableUuid = UUID.randomUUID().toString();
     Instant committedAt = Instant.parse("2026-12-21T12:00:00Z");
