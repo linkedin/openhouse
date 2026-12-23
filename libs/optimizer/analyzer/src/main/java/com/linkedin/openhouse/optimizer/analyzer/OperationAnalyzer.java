@@ -26,10 +26,10 @@ public interface OperationAnalyzer {
 
   /**
    * The analyzer's judgment on whether {@code table} needs this operation, with the reason and its
-   * evidence. A table that has not opted in to the operation is {@link AnalyzerVerdict#DISABLED}.
-   * {@link AnalyzerRunner} records every decision through the {@link AnalyzerDecisionAuditor} and
-   * applies the scheduling gates (active op, retry backoff, next eligible time) and the PENDING
-   * write only after a {@link AnalyzerVerdict#YES}.
+   * evidence. A table that has not opted in to the operation is {@link
+   * EligibilityReason#NOT_OPTED_IN}. {@link AnalyzerRunner} records every decision through the
+   * {@link AnalyzerDecisionAuditor} and applies the scheduling gates (active op, retry backoff,
+   * next eligible time) and the PENDING write only after a {@link AnalyzerVerdict#YES}.
    *
    * @param table the table entry
    * @param latestHistory the most recent completed run for this (table, type), or empty

@@ -251,11 +251,15 @@ the build. Review the SQL before you deploy.
 
 For every table and operation type it evaluates, the Analyzer records one decision with a verdict,
 a reason code such as `NEVER_RUN` or `WITHIN_SUCCESS_INTERVAL`, and operation-specific details such
-as the time of the last successful run. The verdicts are:
+as the time of the last successful run. The verdicts and the reasons that produce them are:
 
-1. `DISABLED`: the table has not opted in, or the operation runs only on primary tables.
-2. `YES`: the table needs the operation.
-3. `NO`: the table has opted in and does not need the operation now.
+1. `DISABLED`: `NOT_OPTED_IN` (the table has not opted in) or `REPLICA_TABLE` (the operation runs
+   only on primary tables).
+2. `YES`: `NEVER_RUN`, `LAST_RUN_FAILED` or `SUCCESS_INTERVAL_ELAPSED`.
+3. `NO`: `WITHIN_SUCCESS_INTERVAL`.
+
+Each reason belongs to one verdict. An analyzer with its own rules adds its reasons as an enum
+implementing `DecisionReason`.
 
 The record describes the Analyzer's judgment. Whether a `YES` produced a `PENDING` row on that pass
 is in `table_operations`.

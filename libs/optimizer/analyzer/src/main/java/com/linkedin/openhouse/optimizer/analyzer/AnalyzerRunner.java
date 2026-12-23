@@ -297,11 +297,11 @@ public class AnalyzerRunner {
   }
 
   /**
-   * The judgment for one (analyzer, table). A replica is {@link AnalyzerVerdict#DISABLED} for an
-   * operation that changes committed metadata or snapshots (e.g. snapshot expiration), on both the
-   * commit-driven and full-scan paths; operations safe on a replica (stats collection, OFD)
-   * override {@link OperationAnalyzer#runsOnReplica()}. Every other table gets the analyzer's own
-   * decision.
+   * The judgment for one (analyzer, table). A replica is {@link EligibilityReason#REPLICA_TABLE}
+   * for an operation that changes committed metadata or snapshots (e.g. snapshot expiration), on
+   * both the commit-driven and full-scan paths; operations safe on a replica (stats collection,
+   * OFD) override {@link OperationAnalyzer#runsOnReplica()}. Every other table gets the analyzer's
+   * own decision.
    */
   private static AnalyzerDecision decide(
       OperationAnalyzer analyzer,
@@ -309,8 +309,7 @@ public class AnalyzerRunner {
       Optional<TableOperationsHistoryDto> latestHistory) {
     if (!table.isPrimary() && !analyzer.runsOnReplica()) {
       return AnalyzerDecision.builder()
-          .verdict(AnalyzerVerdict.DISABLED)
-          .reason(AnalyzerDecision.REPLICA_TABLE)
+          .reason(EligibilityReason.REPLICA_TABLE)
           .detail("tableType", table.getTableProperties().get(TableDto.TABLE_TYPE_PROPERTY))
           .build();
     }

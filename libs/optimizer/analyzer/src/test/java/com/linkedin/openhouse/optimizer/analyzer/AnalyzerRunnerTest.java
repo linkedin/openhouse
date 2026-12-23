@@ -74,11 +74,7 @@ class AnalyzerRunnerTest {
     when(historyRepo.find(eq("uuid-1"), any())).thenReturn(Collections.emptyList());
     when(analyzer.triggersOnCommit(table)).thenReturn(true);
     when(analyzer.decide(table, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.shouldSchedule(table, Optional.empty(), Optional.empty(), 0)).thenReturn(true);
 
     runner.analyze(AnalyzeRequest.builder().table(table).build());
@@ -126,7 +122,8 @@ class AnalyzerRunnerTest {
         ArgumentCaptor.forClass(AnalyzerDecisionEvent.class);
     verify(auditor).record(captor.capture());
     assertThat(captor.getValue().getDecision().getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
-    assertThat(captor.getValue().getDecision().getReason()).isEqualTo("REPLICA_TABLE");
+    assertThat(captor.getValue().getDecision().getReason())
+        .isEqualTo(EligibilityReason.REPLICA_TABLE);
     assertThat(captor.getValue().getDecision().getDetails())
         .isEqualTo(java.util.Map.of("tableType", "REPLICA_TABLE"));
     verify(analyzer, never()).decide(any(), any());
@@ -159,11 +156,7 @@ class AnalyzerRunnerTest {
     when(analyzer.triggersOnCommit(replica)).thenReturn(true);
     when(analyzer.runsOnReplica()).thenReturn(true);
     when(analyzer.decide(replica, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.shouldSchedule(replica, Optional.empty(), Optional.empty(), 0)).thenReturn(true);
 
     runner.analyze(AnalyzeRequest.builder().table(replica).build());
@@ -220,11 +213,7 @@ class AnalyzerRunnerTest {
                 failedHistoryRow("op-2", Instant.now().minusSeconds(200)),
                 failedHistoryRow("op-3", Instant.now().minusSeconds(300))));
     when(analyzer.decide(expectedTable, Optional.of(TableOperationsHistoryDto.fromRow(latestRun))))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.LAST_RUN_FAILED)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.LAST_RUN_FAILED).build());
     when(analyzer.shouldSchedule(eq(expectedTable), any(), any(), eq(3))).thenReturn(false);
 
     runner.analyze(AnalyzeRequest.builder().operationTypes(java.util.Set.of(OFD_TYPE)).build());
@@ -257,11 +246,7 @@ class AnalyzerRunnerTest {
             any()))
         .thenReturn(List.of(staleOp));
     when(analyzer.decide(expectedTable, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.isActiveOpTimedOut(any())).thenReturn(true);
     when(analyzer.nextEligibleAt(any(Instant.class), eq(false), anyInt())).thenReturn(backoffUntil);
 
@@ -310,11 +295,7 @@ class AnalyzerRunnerTest {
         .thenReturn(Collections.emptyList());
     when(analyzer.isActiveOpTimedOut(any())).thenReturn(true);
     when(analyzer.decide(expectedTable, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.shouldSchedule(eq(expectedTable), any(), any(), eq(1))).thenReturn(false);
 
     runner.analyze(AnalyzeRequest.builder().operationTypes(java.util.Set.of(OFD_TYPE)).build());
@@ -372,11 +353,7 @@ class AnalyzerRunnerTest {
         .thenReturn(Collections.emptyList());
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
     when(analyzer.decide(expectedTable, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.shouldSchedule(expectedTable, Optional.empty(), Optional.empty(), 0))
         .thenReturn(true);
 
@@ -419,11 +396,7 @@ class AnalyzerRunnerTest {
     stubOpsFind(List.of(priorOp));
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
     when(analyzer.decide(expectedTable, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.shouldSchedule(eq(expectedTable), any(), any(), anyInt())).thenReturn(true);
 
     runner.analyze(AnalyzeRequest.builder().operationTypes(java.util.Set.of(OFD_TYPE)).build());
@@ -469,10 +442,7 @@ class AnalyzerRunnerTest {
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(List.of(latestRun));
     when(analyzer.decide(expectedTable, Optional.of(TableOperationsHistoryDto.fromRow(latestRun))))
         .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.SUCCESS_INTERVAL_ELAPSED)
-                .build());
+            AnalyzerDecision.builder().reason(CadenceReason.SUCCESS_INTERVAL_ELAPSED).build());
     when(analyzer.shouldSchedule(eq(expectedTable), any(), any(), anyInt())).thenReturn(true);
 
     runner.analyze(AnalyzeRequest.builder().operationTypes(java.util.Set.of(OFD_TYPE)).build());
@@ -513,11 +483,7 @@ class AnalyzerRunnerTest {
         .thenReturn(List.of(existingEntity));
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
     when(analyzer.decide(expectedTable, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
 
     TableOperationDto existingOp = TableOperationDto.fromRow(existingEntity);
     when(analyzer.shouldSchedule(expectedTable, Optional.of(existingOp), Optional.empty(), 0))
@@ -551,8 +517,7 @@ class AnalyzerRunnerTest {
     when(analyzer.decide(expectedTable, Optional.empty()))
         .thenReturn(
             AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.DISABLED)
-                .reason(AnalyzerDecision.NOT_OPTED_IN)
+                .reason(EligibilityReason.NOT_OPTED_IN)
                 .detail("optInProperty", "maintenance.optimizer.ofd.enabled")
                 .build());
 
@@ -562,7 +527,8 @@ class AnalyzerRunnerTest {
         ArgumentCaptor.forClass(AnalyzerDecisionEvent.class);
     verify(auditor).record(captor.capture());
     assertThat(captor.getValue().getDecision().getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
-    assertThat(captor.getValue().getDecision().getReason()).isEqualTo("NOT_OPTED_IN");
+    assertThat(captor.getValue().getDecision().getReason())
+        .isEqualTo(EligibilityReason.NOT_OPTED_IN);
     verify(analyzer, never()).shouldSchedule(any(), any(), any(), anyInt());
     verify(operationsRepo, never()).save(any());
   }
@@ -597,11 +563,7 @@ class AnalyzerRunnerTest {
         .thenReturn(List.of(scheduled));
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
     when(analyzer.decide(expectedTable, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
 
     TableOperationDto scheduledOp = TableOperationDto.fromRow(scheduled);
     when(analyzer.shouldSchedule(expectedTable, Optional.of(scheduledOp), Optional.empty(), 0))
@@ -665,11 +627,7 @@ class AnalyzerRunnerTest {
     when(historyRepo.find(eq("uuid-1"), any())).thenReturn(Collections.emptyList());
     when(analyzer.triggersOnCommit(table)).thenReturn(true);
     when(analyzer.decide(table, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.shouldSchedule(table, Optional.empty(), Optional.empty(), 0)).thenReturn(true);
 
     runner.analyze(AnalyzeRequest.builder().table(table).build());
@@ -700,11 +658,7 @@ class AnalyzerRunnerTest {
         .thenReturn(Collections.emptyList());
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
     when(analyzer.decide(expectedTable, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.shouldSchedule(expectedTable, Optional.empty(), Optional.empty(), 0))
         .thenReturn(true);
 
@@ -732,11 +686,7 @@ class AnalyzerRunnerTest {
     when(historyRepo.find(eq("uuid-1"), any())).thenReturn(Collections.emptyList());
     when(analyzer.triggersOnCommit(table)).thenReturn(true);
     when(analyzer.decide(table, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.shouldSchedule(table, Optional.empty(), Optional.empty(), 0)).thenReturn(true);
 
     runner.analyze(AnalyzeRequest.builder().table(table).build());
@@ -751,7 +701,7 @@ class AnalyzerRunnerTest {
     assertThat(event.getTableName()).isEqualTo("tbl1");
     assertThat(event.getDecidedAt()).isNotNull();
     assertThat(event.getDecision().getVerdict()).isEqualTo(AnalyzerVerdict.YES);
-    assertThat(event.getDecision().getReason()).isEqualTo("NEVER_RUN");
+    assertThat(event.getDecision().getReason()).isEqualTo(CadenceReason.NEVER_RUN);
     verify(operationsRepo).save(any(TableOperationsRow.class));
   }
 
@@ -778,8 +728,7 @@ class AnalyzerRunnerTest {
     when(analyzer.decide(expectedTable, Optional.of(TableOperationsHistoryDto.fromRow(latestRun))))
         .thenReturn(
             AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.NO)
-                .reason(CadencePolicy.WITHIN_SUCCESS_INTERVAL)
+                .reason(CadenceReason.WITHIN_SUCCESS_INTERVAL)
                 .detail("lastRunCompletedAt", "2026-12-22T10:00:00Z")
                 .build());
 
@@ -789,7 +738,8 @@ class AnalyzerRunnerTest {
         ArgumentCaptor.forClass(AnalyzerDecisionEvent.class);
     verify(auditor).record(captor.capture());
     assertThat(captor.getValue().getDecision().getVerdict()).isEqualTo(AnalyzerVerdict.NO);
-    assertThat(captor.getValue().getDecision().getReason()).isEqualTo("WITHIN_SUCCESS_INTERVAL");
+    assertThat(captor.getValue().getDecision().getReason())
+        .isEqualTo(CadenceReason.WITHIN_SUCCESS_INTERVAL);
     assertThat(captor.getValue().getDecision().getDetails())
         .isEqualTo(java.util.Map.of("lastRunCompletedAt", "2026-12-22T10:00:00Z"));
     verify(analyzer, never()).shouldSchedule(any(), any(), any(), anyInt());
@@ -807,11 +757,7 @@ class AnalyzerRunnerTest {
     stubOpsFind(Collections.emptyList());
     when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
     when(analyzer.decide(expectedTable, Optional.empty()))
-        .thenReturn(
-            AnalyzerDecision.builder()
-                .verdict(AnalyzerVerdict.YES)
-                .reason(CadencePolicy.NEVER_RUN)
-                .build());
+        .thenReturn(AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
     when(analyzer.shouldSchedule(expectedTable, Optional.empty(), Optional.empty(), 0))
         .thenReturn(true);
     org.mockito.Mockito.doThrow(
