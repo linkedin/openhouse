@@ -11,6 +11,7 @@ import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsTableCallerException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsTableConcurrentUpdateException;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -21,7 +22,8 @@ public class MockJobsApiHandler implements JobsApiHandler {
   @Override
   public ApiResponse<JobResponseBody> get(String jobId)
       throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException,
+          JobsTableConcurrentUpdateException {
     JobResponseBody responseBody =
         RequestConstants.TEST_GET_JOB_RESPONSE_BODY_BUILDER.jobId(jobId).build();
     switch (jobId) {
@@ -39,6 +41,9 @@ public class MockJobsApiHandler implements JobsApiHandler {
         throw new JobsTableCallerException(
             "[Client side failure]Error status code for HTS:400 BAD_REQUEST",
             new RuntimeException("bad request"));
+      case "my_job_500_concurrent_update":
+        throw new JobsTableConcurrentUpdateException(
+            "409 Conflict", new RuntimeException("conflict"));
       case "my_job_2xx":
         return ApiResponse.<JobResponseBody>builder()
             .httpStatus(HttpStatus.OK)
@@ -52,7 +57,8 @@ public class MockJobsApiHandler implements JobsApiHandler {
   @Override
   public ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody)
       throws JobEngineException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException,
+          JobsTableConcurrentUpdateException {
     if (createJobRequestBody.getJobConf() == null) {
       return ApiResponse.<JobResponseBody>builder().httpStatus(HttpStatus.BAD_REQUEST).build();
     }
@@ -73,7 +79,7 @@ public class MockJobsApiHandler implements JobsApiHandler {
   public ApiResponse<Void> cancel(String jobId)
       throws JobStateConflictException, NoSuchJobException, JobEngineException,
           JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     switch (jobId) {
       case "my_job_404":
         throw new NoSuchJobException(jobId);

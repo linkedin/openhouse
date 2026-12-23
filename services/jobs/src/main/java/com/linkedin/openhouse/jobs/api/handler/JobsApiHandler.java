@@ -9,6 +9,7 @@ import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsTableCallerException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsTableConcurrentUpdateException;
 
 /**
  * Interface layer between REST and Jobs backend. The implementation is injected into the Service
@@ -23,7 +24,8 @@ public interface JobsApiHandler {
    */
   ApiResponse<JobResponseBody> get(String jobId)
       throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException, JobsTableCallerException;
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException,
+          JobsTableConcurrentUpdateException;
 
   /**
    * Function to create a job resource.
@@ -33,7 +35,8 @@ public interface JobsApiHandler {
    */
   ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody)
       throws JobEngineException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException, JobsTableCallerException;
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException,
+          JobsTableConcurrentUpdateException;
 
   /**
    * Function to cancel job with given jobId
@@ -44,5 +47,5 @@ public interface JobsApiHandler {
   ApiResponse<Void> cancel(String jobId)
       throws JobStateConflictException, NoSuchJobException, JobEngineException,
           JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException;
+          JobsTableCallerException, JobsTableConcurrentUpdateException;
 }

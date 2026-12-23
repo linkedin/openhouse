@@ -13,6 +13,7 @@ import com.linkedin.openhouse.jobs.model.JobDto;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsTableCallerException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsTableConcurrentUpdateException;
 import com.linkedin.openhouse.jobs.services.JobsService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -27,7 +28,8 @@ public class OpenHouseJobsApiHandler implements JobsApiHandler {
   @Override
   public ApiResponse<JobResponseBody> get(String jobId)
       throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException,
+          JobsTableConcurrentUpdateException {
     return ApiResponse.<JobResponseBody>builder()
         .httpStatus(HttpStatus.OK)
         .responseBody(mapper.toGetJobResponseBody(service.get(jobId)))
@@ -37,7 +39,8 @@ public class OpenHouseJobsApiHandler implements JobsApiHandler {
   @Override
   public ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody)
       throws JobEngineException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException,
+          JobsTableConcurrentUpdateException {
     apiValidator.validateCreateJob(createJobRequestBody);
     JobDto jobDto = service.create(createJobRequestBody);
     return ApiResponse.<JobResponseBody>builder()
@@ -50,7 +53,7 @@ public class OpenHouseJobsApiHandler implements JobsApiHandler {
   public ApiResponse<Void> cancel(String jobId)
       throws JobStateConflictException, NoSuchJobException, JobEngineException,
           JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     service.cancel(jobId);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
   }
