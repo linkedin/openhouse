@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.controller;
 
+import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseSoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.SoftDeletedUserTableHtsApiHandler;
@@ -549,7 +550,8 @@ public class UserHouseTablesController {
   public ResponseEntity<Void> purgeSoftDeletedUserTableVersion(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
-      @RequestParam(value = "deletedAtMs") long deletedAtMs) {
+      @RequestParam(value = "deletedAtMs") long deletedAtMs)
+      throws UnprocessableEntityException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         softDeletedTablesHtsApiHandler.deleteEntity(
             SoftDeletedUserTableKey.builder()
