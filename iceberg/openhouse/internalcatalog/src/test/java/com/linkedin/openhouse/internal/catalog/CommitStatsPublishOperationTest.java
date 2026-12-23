@@ -195,7 +195,7 @@ public class CommitStatsPublishOperationTest {
   }
 
   @Test
-  void testRenameOutOfListedDatabaseNeedsTheTableProperty() throws Exception {
+  void testRenameOutOfListedDatabaseIsPublishedUnderTheNewDatabase() throws Exception {
     List<CommitStats> publishedForListedDatabase = new ArrayList<>();
     new CommitStatsPublishOperation(
             publishedForListedDatabase::add, Collections.singleton("listed_db"))
@@ -209,7 +209,8 @@ public class CommitStatsPublishOperationTest {
                 CommitType.CATALOG_UPDATE,
                 "uuid-123"));
 
-    Assertions.assertTrue(publishedForListedDatabase.isEmpty());
+    Assertions.assertEquals(1, publishedForListedDatabase.size());
+    Assertions.assertEquals("unlisted_db", publishedForListedDatabase.get(0).getDatabaseName());
   }
 
   @Test
