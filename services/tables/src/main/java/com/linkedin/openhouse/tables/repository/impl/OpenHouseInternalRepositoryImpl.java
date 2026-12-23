@@ -135,7 +135,7 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
   @Override
   public TableDto save(TableDto tableDto)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     long startTime = System.currentTimeMillis();
     TableIdentifier tableIdentifier =
         TableIdentifier.of(tableDto.getDatabaseId(), tableDto.getTableId());
@@ -359,7 +359,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    * for {@link com.linkedin.openhouse.common.exception.handler.OpenHouseExceptionHandler} to deal
    * with.
    */
-  protected void creationEligibilityCheck(TableDto tableDto) {
+  protected void creationEligibilityCheck(TableDto tableDto)
+      throws TableCountLimitExceededException {
     versionCheck(null, tableDto);
     checkTableCountLimit(tableDto.getDatabaseId(), tableDto.getTableId());
   }
@@ -375,7 +376,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
   }
 
   /** Best-effort admission control: concurrent creates may exceed the ceiling. */
-  private void checkTableCountLimit(String databaseId, String tableId) {
+  private void checkTableCountLimit(String databaseId, String tableId)
+      throws TableCountLimitExceededException {
     long limit = clusterProperties.getMaxTablesPerDatabase();
     if (limit <= 0) {
       return;
@@ -1166,7 +1168,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
 
   @Timed(metricKey = MetricsConstant.REPO_RESTORE_TABLE_TIME)
   @Override
-  public void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey) {
+  public void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey)
+      throws TableCountLimitExceededException {
     checkTableCountLimit(
         softDeletedTablePrimaryKey.getDatabaseId(), softDeletedTablePrimaryKey.getTableId());
     if (catalog instanceof OpenHouseInternalCatalog) {

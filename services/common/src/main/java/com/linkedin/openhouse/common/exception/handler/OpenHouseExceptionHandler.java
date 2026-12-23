@@ -26,6 +26,7 @@ import com.linkedin.openhouse.common.exception.ResourceGatedByToggledOnFeatureEx
 import com.linkedin.openhouse.common.exception.StorageDependencyUnavailableException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableConfigUnavailableException;
+import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -137,6 +138,21 @@ public class OpenHouseExceptionHandler extends ResponseEntityExceptionHandler {
             .message(clientCapabilityMissingException.getMessage())
             .stacktrace(getAbbreviatedStackTrace(clientCapabilityMissingException))
             .cause(getExceptionCause(clientCapabilityMissingException))
+            .build();
+    return buildResponseEntity(errorResponseBody);
+  }
+
+  @Hidden
+  @ExceptionHandler(TableCountLimitExceededException.class)
+  protected ResponseEntity<ErrorResponseBody> handleTableCountLimitExceeded(
+      TableCountLimitExceededException tableCountLimitExceededException) {
+    ErrorResponseBody errorResponseBody =
+        ErrorResponseBody.builder()
+            .status(HttpStatus.UNPROCESSABLE_ENTITY)
+            .error(HttpStatus.UNPROCESSABLE_ENTITY.getReasonPhrase())
+            .message(tableCountLimitExceededException.getMessage())
+            .stacktrace(getAbbreviatedStackTrace(tableCountLimitExceededException))
+            .cause(getExceptionCause(tableCountLimitExceededException))
             .build();
     return buildResponseEntity(errorResponseBody);
   }
