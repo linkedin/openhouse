@@ -1064,9 +1064,8 @@ public class OpenHouseInternalTableOperationsTest {
   }
 
   /**
-   * Tests that attempting to delete a snapshot that is still referenced by a branch throws an
-   * exception. Verifies that InvalidIcebergSnapshotException is thrown when snapshot refs conflict
-   * with deletions.
+   * Tests that attempting to delete a snapshot that is still referenced by a branch throws
+   * BadRequestException when snapshot refs conflict with deletions.
    */
   @Test
   void testDoCommitSnapshotsValidationThrowsException() throws IOException {
