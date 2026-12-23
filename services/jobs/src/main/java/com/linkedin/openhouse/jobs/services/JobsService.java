@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.jobs.services;
 
+import com.linkedin.openhouse.common.exception.JobStateConflictException;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.model.JobDto;
 
@@ -27,5 +28,5 @@ public interface JobsService {
    *
    * @param jobId unique job identifier
    */
-  void cancel(String jobId);
+  void cancel(String jobId) throws JobStateConflictException;
 }

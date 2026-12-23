@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.jobs.api.handler.impl;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.JobStateConflictException;
 import com.linkedin.openhouse.jobs.api.handler.JobsApiHandler;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
@@ -37,7 +38,7 @@ public class OpenHouseJobsApiHandler implements JobsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> cancel(String jobId) {
+  public ApiResponse<Void> cancel(String jobId) throws JobStateConflictException {
     service.cancel(jobId);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
   }

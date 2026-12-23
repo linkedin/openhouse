@@ -66,7 +66,7 @@ public class JobsServiceImpl implements JobsService {
   }
 
   @Override
-  public void cancel(String jobId) {
+  public void cancel(String jobId) throws JobStateConflictException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.CANCEL);
     JobDto job =
@@ -82,7 +82,7 @@ public class JobsServiceImpl implements JobsService {
     }
   }
 
-  private void checkCancellable(JobDto job) {
+  private void checkCancellable(JobDto job) throws JobStateConflictException {
     if (job.getState().isTerminal() && JobState.CANCELLED != job.getState()) {
       throw new JobStateConflictException(job.getState().name(), JobState.CANCELLED.name());
     }

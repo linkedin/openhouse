@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.jobs.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.JobStateConflictException;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
 
@@ -31,5 +32,5 @@ public interface JobsApiHandler {
    * @param jobId
    * @return empty body on successful cancellation
    */
-  ApiResponse<Void> cancel(String jobId);
+  ApiResponse<Void> cancel(String jobId) throws JobStateConflictException;
 }

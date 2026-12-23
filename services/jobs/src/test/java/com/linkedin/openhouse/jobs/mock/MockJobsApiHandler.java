@@ -50,7 +50,7 @@ public class MockJobsApiHandler implements JobsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> cancel(String jobId) {
+  public ApiResponse<Void> cancel(String jobId) throws JobStateConflictException {
     switch (jobId) {
       case "my_job_404":
         throw new NoSuchJobException(jobId);
