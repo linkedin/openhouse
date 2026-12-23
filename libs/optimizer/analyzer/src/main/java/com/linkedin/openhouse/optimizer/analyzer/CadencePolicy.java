@@ -123,12 +123,12 @@ public class CadencePolicy {
    * Judges whether an opted-in table needs the operation from its most recent completed run:
    *
    * <ol>
-   *   <li>no completed run: {@link CadenceReason#NEVER_RUN}
-   *   <li>the last run failed: {@link CadenceReason#LAST_RUN_FAILED}
-   *   <li>the last run succeeded more than {@code successRetryInterval} ago: {@link
-   *       CadenceReason#SUCCESS_INTERVAL_ELAPSED}
-   *   <li>the last run succeeded within {@code successRetryInterval}: {@link
-   *       CadenceReason#WITHIN_SUCCESS_INTERVAL}
+   *   <li>no completed run: RUN, {@code NEVER_RUN}
+   *   <li>the last run failed: RUN, {@code LAST_RUN_FAILED}
+   *   <li>the last run succeeded more than {@code successRetryInterval} ago: RUN, {@code
+   *       SUCCESS_INTERVAL_ELAPSED}
+   *   <li>the last run succeeded within {@code successRetryInterval}: SKIP, {@code
+   *       WITHIN_SUCCESS_INTERVAL}
    * </ol>
    *
    * <p>The failure retry interval and backoff decide when a failed table is retried; {@link
@@ -137,29 +137,31 @@ public class CadencePolicy {
   public AnalyzerDecision decide(Optional<TableOperationsHistoryDto> latestHistory) {
     return latestHistory
         .map(this::decide)
-        .orElseGet(() -> AnalyzerDecision.builder().reason(CadenceReason.NEVER_RUN).build());
+        .orElseGet(() -> AnalyzerDecision.of(AnalyzerVerdict.RUN, DecisionReason.of("NEVER_RUN")));
   }
 
   private AnalyzerDecision decide(TableOperationsHistoryDto lastRun) {
     if (lastRun.getStatus() != HistoryStatusDto.SUCCESS) {
-      return AnalyzerDecision.builder()
-          .reason(CadenceReason.LAST_RUN_FAILED)
-          .detail("lastRunId", lastRun.getId())
-          .detail("lastRunCompletedAt", lastRun.getCompletedAt().toString())
-          .build();
+      return AnalyzerDecision.of(
+          AnalyzerVerdict.RUN,
+          DecisionReason.builder()
+              .code("LAST_RUN_FAILED")
+              .detail("lastRunId", lastRun.getId())
+              .detail("lastRunCompletedAt", lastRun.getCompletedAt().toString())
+              .build());
     }
-    boolean elapsed =
-        Duration.between(lastRun.getCompletedAt(), Instant.now()).compareTo(successRetryInterval)
-            > 0;
-    return AnalyzerDecision.builder()
-        .reason(
-            elapsed
-                ? CadenceReason.SUCCESS_INTERVAL_ELAPSED
-                : CadenceReason.WITHIN_SUCCESS_INTERVAL)
-        .detail("lastRunId", lastRun.getId())
-        .detail("lastRunCompletedAt", lastRun.getCompletedAt().toString())
-        .detail("successInterval", successRetryInterval.toString())
-        .build();
+    DecisionReason.DecisionReasonBuilder reason =
+        DecisionReason.builder()
+            .detail("lastRunId", lastRun.getId())
+            .detail("lastRunCompletedAt", lastRun.getCompletedAt().toString())
+            .detail("successInterval", successRetryInterval.toString());
+    if (Duration.between(lastRun.getCompletedAt(), Instant.now()).compareTo(successRetryInterval)
+        > 0) {
+      return AnalyzerDecision.of(
+          AnalyzerVerdict.RUN, reason.code("SUCCESS_INTERVAL_ELAPSED").build());
+    }
+    return AnalyzerDecision.of(
+        AnalyzerVerdict.SKIP, reason.code("WITHIN_SUCCESS_INTERVAL").build());
   }
 
   /** Whether a table's consecutive-failure streak has tripped the per-table retry backoff. */

@@ -44,8 +44,8 @@ class CadenceBasedStatsCollectionAnalyzerTest {
     AnalyzerDecision decision = analyzer.decide(tableWithProperty(false), Optional.empty());
 
     assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
-    assertThat(decision.getReason()).isEqualTo(EligibilityReason.NOT_OPTED_IN);
-    assertThat(decision.getDetails())
+    assertThat(decision.getReason().getCode()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getReason().getDetails())
         .isEqualTo(
             Map.of("optInProperty", "maintenance.optimizer.stats.enabled", "optInValue", "false"));
   }
@@ -56,8 +56,8 @@ class CadenceBasedStatsCollectionAnalyzerTest {
         analyzer.decide(TableDto.builder().tableUuid("uuid").build(), Optional.empty());
 
     assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
-    assertThat(decision.getReason()).isEqualTo(EligibilityReason.NOT_OPTED_IN);
-    assertThat(decision.getDetails())
+    assertThat(decision.getReason().getCode()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getReason().getDetails())
         .isEqualTo(Map.of("optInProperty", "maintenance.optimizer.stats.enabled"));
   }
 
@@ -66,8 +66,8 @@ class CadenceBasedStatsCollectionAnalyzerTest {
     AnalyzerDecision decision = analyzer.decide(tableWithProperty(true), Optional.empty());
 
     assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
-    assertThat(decision.getReason()).isEqualTo(CadenceReason.NEVER_RUN);
-    assertThat(decision.getDetails()).isEmpty();
+    assertThat(decision.getReason().getCode()).isEqualTo("NEVER_RUN");
+    assertThat(decision.getReason().getDetails()).isEmpty();
   }
 
   @Test
@@ -80,8 +80,8 @@ class CadenceBasedStatsCollectionAnalyzerTest {
             Optional.of(historyWithStatus(HistoryStatusDto.FAILED, completedAt)));
 
     assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
-    assertThat(decision.getReason()).isEqualTo(CadenceReason.LAST_RUN_FAILED);
-    assertThat(decision.getDetails())
+    assertThat(decision.getReason().getCode()).isEqualTo("LAST_RUN_FAILED");
+    assertThat(decision.getReason().getDetails())
         .isEqualTo(Map.of("lastRunId", "hist-id", "lastRunCompletedAt", completedAt.toString()));
   }
 
@@ -95,8 +95,8 @@ class CadenceBasedStatsCollectionAnalyzerTest {
             Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, completedAt)));
 
     assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
-    assertThat(decision.getReason()).isEqualTo(CadenceReason.SUCCESS_INTERVAL_ELAPSED);
-    assertThat(decision.getDetails())
+    assertThat(decision.getReason().getCode()).isEqualTo("SUCCESS_INTERVAL_ELAPSED");
+    assertThat(decision.getReason().getDetails())
         .isEqualTo(
             Map.of(
                 "lastRunId",
@@ -117,8 +117,8 @@ class CadenceBasedStatsCollectionAnalyzerTest {
             Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, completedAt)));
 
     assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.SKIP);
-    assertThat(decision.getReason()).isEqualTo(CadenceReason.WITHIN_SUCCESS_INTERVAL);
-    assertThat(decision.getDetails())
+    assertThat(decision.getReason().getCode()).isEqualTo("WITHIN_SUCCESS_INTERVAL");
+    assertThat(decision.getReason().getDetails())
         .isEqualTo(
             Map.of(
                 "lastRunId",

@@ -36,7 +36,7 @@ class CadenceBasedOrphanFilesDeletionAnalyzerTest {
     AnalyzerDecision decision = analyzer.decide(tableWithProperty(true), Optional.empty());
 
     assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
-    assertThat(decision.getReason()).isEqualTo(CadenceReason.NEVER_RUN);
+    assertThat(decision.getReason().getCode()).isEqualTo("NEVER_RUN");
   }
 
   @Test
@@ -45,8 +45,8 @@ class CadenceBasedOrphanFilesDeletionAnalyzerTest {
         analyzer.decide(TableDto.builder().tableUuid("uuid").build(), Optional.empty());
 
     assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
-    assertThat(decision.getReason()).isEqualTo(EligibilityReason.NOT_OPTED_IN);
-    assertThat(decision.getDetails())
+    assertThat(decision.getReason().getCode()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getReason().getDetails())
         .isEqualTo(Map.of("optInProperty", "maintenance.optimizer.ofd.enabled"));
   }
 
@@ -55,8 +55,8 @@ class CadenceBasedOrphanFilesDeletionAnalyzerTest {
     AnalyzerDecision decision = analyzer.decide(tableWithProperty(false), Optional.empty());
 
     assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
-    assertThat(decision.getReason()).isEqualTo(EligibilityReason.NOT_OPTED_IN);
-    assertThat(decision.getDetails())
+    assertThat(decision.getReason().getCode()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getReason().getDetails())
         .isEqualTo(
             Map.of("optInProperty", "maintenance.optimizer.ofd.enabled", "optInValue", "false"));
   }

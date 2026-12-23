@@ -15,7 +15,7 @@ public class LoggingAnalyzerDecisionAuditor implements AnalyzerDecisionAuditor {
         event.getTableName(),
         event.getTableUuid(),
         event.getDecision().getVerdict(),
-        event.getDecision().getReason().name(),
-        event.getDecision().getDetails());
+        event.getDecision().getReason().getCode(),
+        event.getDecision().getReason().getDetails());
   }
 }
