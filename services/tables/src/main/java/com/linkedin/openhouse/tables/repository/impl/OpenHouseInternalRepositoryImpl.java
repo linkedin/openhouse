@@ -135,8 +135,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
   @Override
   public TableDto save(TableDto tableDto)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     long startTime = System.currentTimeMillis();
     TableIdentifier tableIdentifier =
         TableIdentifier.of(tableDto.getDatabaseId(), tableDto.getTableId());
@@ -361,7 +361,7 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    * with.
    */
   protected void creationEligibilityCheck(TableDto tableDto)
-      throws TableCountLimitExceededException {
+      throws RequestValidationFailureException, TableCountLimitExceededException {
     versionCheck(null, tableDto);
     checkTableCountLimit(tableDto.getDatabaseId(), tableDto.getTableId());
   }
@@ -524,7 +524,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    * @param tableDto table state to be persisted, with policies already merged and the new schema
    *     and time-partitioning applied
    */
-  private void validateRetentionPolicyForReplace(TableDto tableDto) {
+  private void validateRetentionPolicyForReplace(TableDto tableDto)
+      throws RequestValidationFailureException {
     Policies policies = tableDto.getPolicies();
     if (policies == null || policies.getRetention() == null) {
       return;
@@ -535,18 +536,20 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
             .databaseId(tableDto.getDatabaseId())
             .clusterId(tableDto.getClusterId())
             .build();
-    retentionPolicySpecValidator
-        .findViolation(
-            policies.getRetention(), tableDto.getTimePartitioning(), tableDto.getSchema(), tableUri)
-        .ifPresent(
-            violation -> {
-              throw new RequestValidationFailureException(
-                  String.format(
-                      "Replacing table %s is not allowed because its retention policy is incompatible with the new schema: %s. "
-                          + "Update the retention policy with 'ALTER TABLE ... SET POLICY (RETENTION=...)' before replacing the table, "
-                          + "or keep the columns the retention policy depends on in the new schema.",
-                      tableUri, violation.getMessage()));
-            });
+    Optional<RetentionPolicySpecValidator.Violation> violation =
+        retentionPolicySpecValidator.findViolation(
+            policies.getRetention(),
+            tableDto.getTimePartitioning(),
+            tableDto.getSchema(),
+            tableUri);
+    if (violation.isPresent()) {
+      throw new RequestValidationFailureException(
+          String.format(
+              "Replacing table %s is not allowed because its retention policy is incompatible with the new schema: %s. "
+                  + "Update the retention policy with 'ALTER TABLE ... SET POLICY (RETENTION=...)' before replacing the table, "
+                  + "or keep the columns the retention policy depends on in the new schema.",
+              tableUri, violation.get().getMessage()));
+    }
   }
 
   /**
@@ -596,7 +599,7 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    */
   @WithSpan("InternalRepository.updateEligibilityCheck")
   protected void updateEligibilityCheck(Table existingTable, TableDto tableDto)
-      throws UnsupportedClientOperationException {
+      throws RequestValidationFailureException, UnsupportedClientOperationException {
     if (!skipEligibilityCheck(existingTable.properties(), tableDto.getTableProperties())) {
       // eligibility check is relaxed for request from replication flow since preserved properties
       // & tableType will differ in tableDto and existing table.
@@ -612,7 +615,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    * Ensure existing table's tableLocation (path to metadata.json) matches user provided baseVersion
    * (path to metadata.json of the table where the updates are based upon)
    */
-  void versionCheck(Table existingTable, TableDto mergedTableDto) {
+  void versionCheck(Table existingTable, TableDto mergedTableDto)
+      throws RequestValidationFailureException {
     String baseTableVersion = mergedTableDto.getTableVersion();
 
     if (existingTable != null) {

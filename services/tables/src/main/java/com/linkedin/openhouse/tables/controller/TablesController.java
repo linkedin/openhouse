@@ -10,6 +10,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
@@ -75,7 +76,7 @@ public class TablesController {
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId)
       throws ClientCapabilityMissingException, NoSuchUserTableException,
-          SystemOnlyLockAccessDeniedException {
+          RequestValidationFailureException, SystemOnlyLockAccessDeniedException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.getTable(databaseId, tableId, extractAuthenticatedUserPrincipal());
@@ -104,7 +105,8 @@ public class TablesController {
       produces = {"application/json"})
   public ResponseEntity<Void> tableExists(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
-      @Parameter(description = "Table ID", required = true) @PathVariable String tableId) {
+      @Parameter(description = "Table ID", required = true) @PathVariable String tableId)
+      throws RequestValidationFailureException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.tableExists(databaseId, tableId);
@@ -134,7 +136,7 @@ public class TablesController {
       produces = {"application/json"})
   public ResponseEntity<GetAllTablesResponseBody> searchTables(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllTablesResponseBody> apiResponse =
         tablesApiHandler.searchTables(databaseId);
@@ -171,7 +173,8 @@ public class TablesController {
                       + "database when set. Supported values: \"tableLocation\". Accepts "
                       + "comma-separated (?fields=a,b) or repeated (?fields=a&fields=b) values.")
           @RequestParam(name = "fields", required = false)
-          List<String> fields) {
+          List<String> fields)
+      throws RequestValidationFailureException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllTablesResponseBody> apiResponse =
         tablesApiHandler.searchTables(
@@ -210,8 +213,8 @@ public class TablesController {
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          OpenHouseCommitStateUnknownException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.createTable(
@@ -256,8 +259,8 @@ public class TablesController {
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          OpenHouseCommitStateUnknownException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.updateTable(
@@ -287,7 +290,7 @@ public class TablesController {
   public ResponseEntity<Void> deleteTable(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteTable(databaseId, tableId, extractAuthenticatedUserPrincipal());
@@ -315,7 +318,8 @@ public class TablesController {
       @Parameter(description = "Table ID", required = true) @PathVariable String fromTableId,
       @RequestParam(value = "toDatabaseId") String toDatabaseId,
       @RequestParam(value = "toTableId") String toTableId)
-      throws AlreadyExistsException, NoSuchUserTableException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException,
+          UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.renameTable(
@@ -351,7 +355,7 @@ public class TablesController {
   public ResponseEntity<GetAclPoliciesResponseBody> getAclPolicies(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<? extends GetAclPoliciesResponseBody>
         apiResponse =
             tablesApiHandler.getAclPolicies(
@@ -387,7 +391,8 @@ public class TablesController {
               schema = @Schema(implementation = UpdateAclPoliciesRequestBody.class))
           @RequestBody
           UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody)
-      throws NoSuchUserTableException, UnsupportedClientOperationException {
+      throws NoSuchUserTableException, RequestValidationFailureException,
+          UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.updateAclPolicies(
@@ -419,7 +424,7 @@ public class TablesController {
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId,
       @Parameter(description = "Principal", required = true) @PathVariable String principal)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAclPoliciesResponseBody> apiResponse =
         tablesApiHandler.getAclPoliciesForUserPrincipal(
             databaseId, tableId, extractAuthenticatedUserPrincipal(), principal);
@@ -458,7 +463,8 @@ public class TablesController {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.createLock(
@@ -488,7 +494,8 @@ public class TablesController {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(databaseId, tableId, extractAuthenticatedUserPrincipal());
     return new ResponseEntity<>(
@@ -519,7 +526,8 @@ public class TablesController {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(
             databaseId, tableId, reason, extractAuthenticatedUserPrincipal());
@@ -554,7 +562,7 @@ public class TablesController {
       @Parameter(description = "Sort by field (e.g., 'deletedAtMs', 'tableId', 'purgeAfterMs')")
           @RequestParam(required = false)
           String sortBy)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllSoftDeletedTablesResponseBody>
         apiResponse =
             tablesApiHandler.searchSoftDeletedTables(
@@ -586,7 +594,7 @@ public class TablesController {
       @Parameter(description = "Unix timestamp in milliseconds after which tables should be purged")
           @RequestParam(value = "purgeAfterMs")
           long purgeAfterMs)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.purgeSoftDeletedTable(
             databaseId, tableId, purgeAfterMs, extractAuthenticatedUserPrincipal());
@@ -622,7 +630,8 @@ public class TablesController {
       @Parameter(description = "Deleted at timestamp in milliseconds")
           @RequestParam(value = "deletedAtMs")
           long deletedAtMs)
-      throws AlreadyExistsException, NoSuchUserTableException, TableCountLimitExceededException {
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException,
+          TableCountLimitExceededException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.restoreTable(
             databaseId, tableId, deletedAtMs, extractAuthenticatedUserPrincipal());

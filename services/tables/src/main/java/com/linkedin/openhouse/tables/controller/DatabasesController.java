@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.controller;
 
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.handler.DatabasesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetAclPoliciesResponseBody;
@@ -56,7 +57,8 @@ public class DatabasesController {
   public ResponseEntity<GetAllDatabasesResponseBody> getAllDatabasesPaginated(
       @RequestParam(required = false, defaultValue = "0") int page,
       @RequestParam(required = false, defaultValue = "50") int size,
-      @RequestParam(required = false) String sortBy) {
+      @RequestParam(required = false) String sortBy)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllDatabasesResponseBody> apiResponse =
         databasesApiHandler.getAllDatabases(page, size, sortBy);
 
@@ -83,7 +85,8 @@ public class DatabasesController {
       },
       produces = {"application/json"})
   public ResponseEntity<GetAclPoliciesResponseBody> getDatabaseAclPolicies(
-      @Parameter(description = "Database ID", required = true) @PathVariable String databaseId) {
+      @Parameter(description = "Database ID", required = true) @PathVariable String databaseId)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAclPoliciesResponseBody> apiResponse =
         databasesApiHandler.getDatabaseAclPolicies(databaseId, extractAuthenticatedUserPrincipal());
     return new ResponseEntity<>(
@@ -112,7 +115,8 @@ public class DatabasesController {
               required = true,
               schema = @Schema(implementation = UpdateAclPoliciesRequestBody.class))
           @RequestBody
-          UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody) {
+          UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         databasesApiHandler.updateDatabaseAclPolicies(
             databaseId, updateAclPoliciesRequestBody, extractAuthenticatedUserPrincipal());

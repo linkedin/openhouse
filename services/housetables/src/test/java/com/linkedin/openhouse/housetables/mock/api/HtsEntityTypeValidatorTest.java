@@ -30,7 +30,8 @@ public class HtsEntityTypeValidatorTest {
   @ParameterizedTest
   @NullSource
   @ValueSource(strings = {"TABLE", "table", "TaBlE"})
-  public void testTableRouteStampsCanonicalTableForAgreeingOrSilentPayloads(String declared) {
+  public void testTableRouteStampsCanonicalTableForAgreeingOrSilentPayloads(String declared)
+      throws RequestValidationFailureException {
     Assertions.assertEquals(
         "TABLE", validator.normalize(entity(declared), EntityType.TABLE).getEntityType());
   }
@@ -38,14 +39,16 @@ public class HtsEntityTypeValidatorTest {
   @ParameterizedTest
   @NullSource
   @ValueSource(strings = {"VIEW", "view", "ViEw"})
-  public void testViewRouteStampsCanonicalViewForAgreeingOrSilentPayloads(String declared) {
+  public void testViewRouteStampsCanonicalViewForAgreeingOrSilentPayloads(String declared)
+      throws RequestValidationFailureException {
     Assertions.assertEquals(
         "VIEW", validator.normalize(entity(declared), EntityType.VIEW).getEntityType());
   }
 
   /** Every other field is carried through untouched; only the discriminator is decided here. */
   @Test
-  public void testNormalizationChangesNothingButTheDiscriminator() {
+  public void testNormalizationChangesNothingButTheDiscriminator()
+      throws RequestValidationFailureException {
     UserTable submitted = entity(null);
 
     UserTable normalized = validator.normalize(submitted, EntityType.VIEW);

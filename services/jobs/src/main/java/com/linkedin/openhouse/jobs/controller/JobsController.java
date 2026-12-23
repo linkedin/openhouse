@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.jobs.controller;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.jobs.api.handler.JobsApiHandler;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
@@ -70,7 +71,8 @@ public class JobsController {
               required = true,
               schema = @Schema(implementation = CreateJobRequestBody.class))
           @RequestBody
-          CreateJobRequestBody createJobRequestBody) {
+          CreateJobRequestBody createJobRequestBody)
+      throws RequestValidationFailureException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<JobResponseBody> apiResponse =
         jobsApiHandler.create(createJobRequestBody);

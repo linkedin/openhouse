@@ -80,8 +80,8 @@ public class IcebergSnapshotsServiceTest {
   public void testTableCreated()
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     final IcebergSnapshotsRequestBody requestBody =
         TEST_ICEBERG_SNAPSHOTS_INITIAL_VERSION_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
@@ -106,8 +106,8 @@ public class IcebergSnapshotsServiceTest {
   @Test
   public void testPutTableExceptionHandling()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     final IcebergSnapshotsRequestBody requestBody =
         TEST_ICEBERG_SNAPSHOTS_INITIAL_VERSION_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
@@ -138,8 +138,8 @@ public class IcebergSnapshotsServiceTest {
   @Test
   public void testPutTableSnapshotsValidationExceptionHandling()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     final IcebergSnapshotsRequestBody requestBody =
         TEST_ICEBERG_SNAPSHOTS_INITIAL_VERSION_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
@@ -162,8 +162,8 @@ public class IcebergSnapshotsServiceTest {
   public void testTableUpdated()
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     final IcebergSnapshotsRequestBody requestBody = TEST_ICEBERG_SNAPSHOTS_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
     final String tableId = requestBody.getCreateUpdateTableRequestBody().getTableId();
@@ -195,8 +195,8 @@ public class IcebergSnapshotsServiceTest {
   public void testReplaceCommitChecksUpdateTableMetadataPrivilege()
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     final IcebergSnapshotsRequestBody base = TEST_ICEBERG_SNAPSHOTS_REQUEST_BODY;
     final IcebergSnapshotsRequestBody requestBody =
         IcebergSnapshotsRequestBody.builder()
@@ -233,8 +233,8 @@ public class IcebergSnapshotsServiceTest {
   @Test
   public void testTableUpdatedForLockedTableThrowsException()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     final IcebergSnapshotsRequestBody requestBody = TEST_ICEBERG_SNAPSHOTS_REQUEST_BODY_FOR_LOCKED;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
     final String tableId = requestBody.getCreateUpdateTableRequestBody().getTableId();
@@ -265,8 +265,8 @@ public class IcebergSnapshotsServiceTest {
   @Test
   public void testReplaceCommitOnLockedTableThrowsException()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // A CREATE OR REPLACE (RTAS) against a locked table must be rejected just like a normal write.
     // Regression guard for the gap where the replace-commit path bypassed the table lock and could
     // silently overwrite a locked table.
@@ -310,8 +310,8 @@ public class IcebergSnapshotsServiceTest {
       String expectedTableCreator,
       CreateUpdateTableRequestBody expectedRequestBody)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Mockito.verify(mockRepository, Mockito.times(1)).findById(Mockito.eq(expectedKey));
     Mockito.verify(mockRepository, Mockito.times(1)).save(tableDtoArgumentCaptor.capture());
 

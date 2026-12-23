@@ -23,7 +23,8 @@ final class LockPolicyValidator {
   }
 
   /** Preserve an active SYSTEM_ONLY lock; only the lock lifecycle API may change it. */
-  static TableDto prepare(TableDto current, TableDto mapped) {
+  static TableDto prepare(TableDto current, TableDto mapped)
+      throws RequestValidationFailureException {
     Optional<LockState> existing =
         lockState(current).filter(LockPolicyValidator::isActiveSystemOnly);
     if (!existing.isPresent()) {

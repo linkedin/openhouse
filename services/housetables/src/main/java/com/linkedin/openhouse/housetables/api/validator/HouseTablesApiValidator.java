@@ -1,5 +1,7 @@
 package com.linkedin.openhouse.housetables.api.validator;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
+
 /** Interface defining validations for all /hts (housetables) REST endpoints. */
 public interface HouseTablesApiValidator<K, V> {
 
@@ -10,7 +12,7 @@ public interface HouseTablesApiValidator<K, V> {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if the
    *     request is invalid.
    */
-  void validateGetEntity(K key);
+  void validateGetEntity(K key) throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to delete a row in a House Table given the key of the row.
@@ -19,7 +21,7 @@ public interface HouseTablesApiValidator<K, V> {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if the
    *     request is invalid.
    */
-  void validateDeleteEntity(K key);
+  void validateDeleteEntity(K key) throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to get all rows that matches the given entity.
@@ -28,7 +30,7 @@ public interface HouseTablesApiValidator<K, V> {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if the
    *     request is invalid.
    */
-  void validateGetEntities(V entity);
+  void validateGetEntities(V entity) throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to get all rows that matches the given entity.
@@ -40,7 +42,8 @@ public interface HouseTablesApiValidator<K, V> {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if the
    *     request is invalid.
    */
-  void validateGetEntities(V entity, int page, int size, String sortBy);
+  void validateGetEntities(V entity, int page, int size, String sortBy)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request for upsert of a row in a House Table.
@@ -49,7 +52,7 @@ public interface HouseTablesApiValidator<K, V> {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if the
    *     request is invalid.
    */
-  void validatePutEntity(V entity);
+  void validatePutEntity(V entity) throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to rename an existing row in a House Table to another Key ID.
@@ -59,5 +62,5 @@ public interface HouseTablesApiValidator<K, V> {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if the
    *     request is invalid.
    */
-  void validateRenameEntity(K fromKey, K toKey);
+  void validateRenameEntity(K fromKey, K toKey) throws RequestValidationFailureException;
 }

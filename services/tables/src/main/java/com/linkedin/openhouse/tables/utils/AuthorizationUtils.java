@@ -79,7 +79,7 @@ public class AuthorizationUtils {
    * @param actingPrincipal
    */
   public void checkSystemOnlyLockAccess(TableDto tableDto, String actingPrincipal)
-      throws SystemOnlyLockAccessDeniedException {
+      throws RequestValidationFailureException, SystemOnlyLockAccessDeniedException {
     Optional<LockState> systemOnlyLock =
         Optional.ofNullable(tableDto.getPolicies())
             .map(Policies::getLockState)
@@ -107,7 +107,7 @@ public class AuthorizationUtils {
    * Returns ACTION_TYPE_SYSTEM for a SYSTEM declaration in any case, or null if there is no
    * declaration or request. Any other supplied value is rejected.
    */
-  private static String actionTypeDeclaration() {
+  private static String actionTypeDeclaration() throws RequestValidationFailureException {
     RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
     String declaration =
         attributes instanceof ServletRequestAttributes

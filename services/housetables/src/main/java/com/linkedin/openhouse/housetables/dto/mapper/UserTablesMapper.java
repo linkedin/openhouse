@@ -54,7 +54,7 @@ public interface UserTablesMapper {
   @Mapping(target = "creationTime", source = "userTable.creationTime")
   UserTableRow toUserTableRow(
       UserTable userTable, @Context Optional<UserTableRow> existingUserTableRow)
-      throws EntityConcurrentModificationException;
+      throws EntityConcurrentModificationException, RequestValidationFailureException;
 
   /**
    * From a source Table Metadata from House Table, prepare a User Table DTO object.
@@ -80,7 +80,7 @@ public interface UserTablesMapper {
    * @param userTable
    * @return
    */
-  UserTableDto fromUserTable(UserTable userTable);
+  UserTableDto fromUserTable(UserTable userTable) throws RequestValidationFailureException;
 
   /**
    * From a source {@link UserTable} object prepare a {@link UserTableRowPrimaryKey} from
@@ -118,7 +118,7 @@ public interface UserTablesMapper {
    * spelling before any mapping runs; this keeps a caller that bypasses it on the client-error path
    * instead of letting {@link Enum#valueOf} escape as a server error.
    */
-  default EntityType toEntityType(String entityType) {
+  default EntityType toEntityType(String entityType) throws RequestValidationFailureException {
     try {
       return EntityType.fromName(entityType);
     } catch (IllegalArgumentException e) {

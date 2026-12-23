@@ -4,6 +4,7 @@ import static com.linkedin.openhouse.common.security.AuthenticationUtils.extract
 
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
 import com.linkedin.openhouse.internal.catalog.model.NamespacePropertyUpdate;
@@ -81,7 +82,7 @@ public class IcebergNamespacesController {
   @Secured(Privileges.Privilege.SYSTEM_ADMIN)
   public NamespaceResponse createNamespace(
       @PathVariable String prefix, @Valid @RequestBody CreateNamespaceRequest request)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, RequestValidationFailureException {
     NamespaceMetadata result =
         namespacesService.createNamespace(
             request.getNamespace().get(0),
@@ -119,7 +120,7 @@ public class IcebergNamespacesController {
       @PathVariable @NamespaceName String namespace,
       @Valid @RequestBody UpdateNamespacePropertiesRequest request)
       throws EntityConcurrentModificationException, NotFoundException,
-          InvalidPropertyUpdateException {
+          InvalidPropertyUpdateException, RequestValidationFailureException {
     NamespacePropertyUpdate result =
         namespacesService.updateNamespaceProperties(
             namespace,

@@ -192,7 +192,7 @@ public class PartitionSpecMapperTest {
   }
 
   @Test
-  public void testToPartitionSpecClusteringOnly() {
+  public void testToPartitionSpecClusteringOnly() throws RequestValidationFailureException {
     TableDto tableDto =
         TableModelConstants.buildTableDto(
             GET_TABLE_RESPONSE_BODY
@@ -233,7 +233,8 @@ public class PartitionSpecMapperTest {
   }
 
   @Test
-  public void testToPartitionSpecTimePartitioningAndClustering() {
+  public void testToPartitionSpecTimePartitioningAndClustering()
+      throws RequestValidationFailureException {
     for (TimePartitionSpec.Granularity granularity : ImmutableList.of(DAY, MONTH, YEAR, HOUR)) {
       TableDto tableDto =
           TableModelConstants.buildTableDto(
@@ -296,7 +297,7 @@ public class PartitionSpecMapperTest {
   }
 
   @Test
-  public void testToPartitionSpecTransform() {
+  public void testToPartitionSpecTransform() throws RequestValidationFailureException {
     TableDto tableDto =
         TableModelConstants.buildTableDto(
             GET_TABLE_RESPONSE_BODY

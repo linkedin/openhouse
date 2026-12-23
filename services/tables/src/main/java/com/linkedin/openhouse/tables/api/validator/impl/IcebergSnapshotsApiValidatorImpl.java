@@ -24,7 +24,8 @@ public class IcebergSnapshotsApiValidatorImpl implements IcebergSnapshotsApiVali
       String clusterId,
       String databaseId,
       String tableId,
-      IcebergSnapshotsRequestBody icebergSnapshotsRequestBody) {
+      IcebergSnapshotsRequestBody icebergSnapshotsRequestBody)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     ApiValidatorUtil.collectViolations(validator, icebergSnapshotsRequestBody, validationFailures);
 
@@ -50,7 +51,8 @@ public class IcebergSnapshotsApiValidatorImpl implements IcebergSnapshotsApiVali
       String tableId,
       String baseTableVersion,
       CreateUpdateTableRequestBody requestBody,
-      List<String> validationFailures) {
+      List<String> validationFailures)
+      throws RequestValidationFailureException {
     if (requestBody == null) {
       validationFailures.add("Empty metadata body in Snapshot API is not allowed");
       return;

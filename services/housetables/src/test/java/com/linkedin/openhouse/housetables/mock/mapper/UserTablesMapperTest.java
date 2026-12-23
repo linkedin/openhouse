@@ -44,7 +44,8 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  void toUserTableRowNullStorageType() throws EntityConcurrentModificationException {
+  void toUserTableRowNullStorageType()
+      throws EntityConcurrentModificationException, RequestValidationFailureException {
     UserTableRow testUserTableRow =
         new TestHouseTableModelConstants.TestTuple(0).get_userTableRow();
     Assertions.assertEquals(
@@ -55,7 +56,8 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  void toUserTableRowCustomStorageType() throws EntityConcurrentModificationException {
+  void toUserTableRowCustomStorageType()
+      throws EntityConcurrentModificationException, RequestValidationFailureException {
     UserTableRow testUserTableRow =
         new TestHouseTableModelConstants.TestTuple(0).get_userTableRow();
     Assertions.assertEquals(
@@ -66,7 +68,7 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  void fromUserTable() {
+  void fromUserTable() throws RequestValidationFailureException {
     Assertions.assertEquals(
         TestHouseTableModelConstants.TEST_USER_TABLE_DTO,
         userTablesMapper.fromUserTable(TestHouseTableModelConstants.TEST_USER_TABLE));
@@ -79,7 +81,7 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
    */
   @Test
   void entityTypeRoundTripsAcrossUserTableRowDtoAndApi()
-      throws EntityConcurrentModificationException {
+      throws EntityConcurrentModificationException, RequestValidationFailureException {
     UserTable viewUserTable =
         TestHouseTableModelConstants.TEST_USER_TABLE.toBuilder().entityType("VIEW").build();
 
@@ -112,7 +114,7 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
    */
   @Test
   void entityTypeSpellingsNormalizeToTheCanonicalConstant()
-      throws EntityConcurrentModificationException {
+      throws EntityConcurrentModificationException, RequestValidationFailureException {
     Map<String, EntityType> spellings = new HashMap<>();
     spellings.put("VIEW", EntityType.VIEW);
     spellings.put("view", EntityType.VIEW);
@@ -165,7 +167,7 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
    */
   @Test
   void nullEntityTypeRemainsNullAcrossLegacyMappings()
-      throws EntityConcurrentModificationException {
+      throws EntityConcurrentModificationException, RequestValidationFailureException {
     UserTable legacyUserTable = TestHouseTableModelConstants.TEST_USER_TABLE;
     Assertions.assertNull(legacyUserTable.getEntityType());
 

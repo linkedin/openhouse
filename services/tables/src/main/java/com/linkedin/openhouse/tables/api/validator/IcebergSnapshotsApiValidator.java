@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.api.validator;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 
 public interface IcebergSnapshotsApiValidator {
@@ -15,5 +16,6 @@ public interface IcebergSnapshotsApiValidator {
       String clusterId,
       String databaseId,
       String tableId,
-      IcebergSnapshotsRequestBody icebergSnapshotsRequestBody);
+      IcebergSnapshotsRequestBody icebergSnapshotsRequestBody)
+      throws RequestValidationFailureException;
 }

@@ -542,7 +542,7 @@ public class TablesValidatorTest {
   }
 
   @Test
-  public void validateUpdateTableSuccess() {
+  public void validateUpdateTableSuccess() throws RequestValidationFailureException {
     tablesApiValidator.validateUpdateTable(
         "c",
         "d",
@@ -1234,7 +1234,7 @@ public class TablesValidatorTest {
   }
 
   @Test
-  public void validateDeleteTableSuccess() {
+  public void validateDeleteTableSuccess() throws RequestValidationFailureException {
     tablesApiValidator.validateDeleteTable("d", "t");
   }
 

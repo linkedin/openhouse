@@ -19,7 +19,7 @@ public class OpenHouseJobTablesHtsApiValidator implements HouseTablesApiValidato
   @Autowired private Validator validator;
 
   @Override
-  public void validateGetEntity(JobKey key) {
+  public void validateGetEntity(JobKey key) throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     if (!key.getJobId().matches(ALPHA_NUM_UNDERSCORE_REGEX_HYPHEN_ALLOW)) {
       validationFailures.add(
@@ -33,13 +33,13 @@ public class OpenHouseJobTablesHtsApiValidator implements HouseTablesApiValidato
   }
 
   @Override
-  public void validateDeleteEntity(JobKey key) {
+  public void validateDeleteEntity(JobKey key) throws RequestValidationFailureException {
     // Same as validateGetEntity
     validateGetEntity(key);
   }
 
   @Override
-  public void validateGetEntities(Job entity) {
+  public void validateGetEntities(Job entity) throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
 
     if (entity.getJobId() != null
@@ -62,7 +62,7 @@ public class OpenHouseJobTablesHtsApiValidator implements HouseTablesApiValidato
   }
 
   @Override
-  public void validatePutEntity(Job entity) {
+  public void validatePutEntity(Job entity) throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
 
     ApiValidatorUtil.collectViolations(validator, entity, validationFailures);

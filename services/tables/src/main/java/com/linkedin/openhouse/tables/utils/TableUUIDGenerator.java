@@ -45,7 +45,8 @@ public class TableUUIDGenerator {
    * @param createUpdateTableRequestBody
    * @return UUID
    */
-  public UUID generateUUID(CreateUpdateTableRequestBody createUpdateTableRequestBody) {
+  public UUID generateUUID(CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws RequestValidationFailureException {
     return extractUUIDFromTableProperties(
             createUpdateTableRequestBody.getTableProperties(),
             createUpdateTableRequestBody.getDatabaseId(),
@@ -63,10 +64,13 @@ public class TableUUIDGenerator {
    * @param icebergSnapshotsRequestBody
    * @return UUID
    */
-  public UUID generateUUID(IcebergSnapshotsRequestBody icebergSnapshotsRequestBody) {
-    return extractUUIDFromRequestBody(icebergSnapshotsRequestBody)
-        .orElseGet(
-            () -> generateUUID(icebergSnapshotsRequestBody.getCreateUpdateTableRequestBody()));
+  public UUID generateUUID(IcebergSnapshotsRequestBody icebergSnapshotsRequestBody)
+      throws RequestValidationFailureException {
+    Optional<UUID> fromRequestBody = extractUUIDFromRequestBody(icebergSnapshotsRequestBody);
+    if (fromRequestBody.isPresent()) {
+      return fromRequestBody.get();
+    }
+    return generateUUID(icebergSnapshotsRequestBody.getCreateUpdateTableRequestBody());
   }
 
   /** Simple helper method to obtain tableURI from requestBody. */
@@ -83,7 +87,8 @@ public class TableUUIDGenerator {
    * different casing-preservation contract.
    */
   private String extractFromTblPropsIfExists(
-      String tableURI, Map<String, String> tblProps, String rawKey) {
+      String tableURI, Map<String, String> tblProps, String rawKey)
+      throws RequestValidationFailureException {
     if (tblProps == null
         || !tblProps.containsKey(OPENHOUSE_NAMESPACE + rawKey)
         || tblProps.get(OPENHOUSE_NAMESPACE + rawKey) == null) {
@@ -109,7 +114,8 @@ public class TableUUIDGenerator {
    * @return Optional.of(UUID)
    */
   private Optional<UUID> extractUUIDFromTableProperties(
-      Map<String, String> tableProperties, String databaseId, String tableId, TableType tableType) {
+      Map<String, String> tableProperties, String databaseId, String tableId, TableType tableType)
+      throws RequestValidationFailureException {
     Optional<String> tableUUIDProperty =
         Optional.ofNullable(tableProperties).map(x -> x.get(CatalogConstants.OPENHOUSE_UUID_KEY));
 
@@ -134,7 +140,8 @@ public class TableUUIDGenerator {
       String databaseId,
       String tableId,
       String tableUUIDProperty,
-      TableType tableType) {
+      TableType tableType)
+      throws RequestValidationFailureException {
 
     String tableURI = String.format("%s.%s", databaseId, tableId);
     String dbIdFromProps = extractFromTblPropsIfExists(tableURI, tableProperties, DB_RAW_KEY);
@@ -174,7 +181,7 @@ public class TableUUIDGenerator {
    * @return Optional.of(UUID)
    */
   private Optional<UUID> extractUUIDFromRequestBody(
-      IcebergSnapshotsRequestBody snapshotsRequestBody) {
+      IcebergSnapshotsRequestBody snapshotsRequestBody) throws RequestValidationFailureException {
     List<String> jsonSnapshots = snapshotsRequestBody.getJsonSnapshots();
     String tableURI =
         snapshotsRequestBody.getCreateUpdateTableRequestBody().getDatabaseId()
@@ -240,7 +247,8 @@ public class TableUUIDGenerator {
    */
   @VisibleForTesting
   private UUID extractUUIDFromExistingManifestListPath(
-      java.nio.file.Path manifestListPath, java.nio.file.Path databaseDirPath, String tableId) {
+      java.nio.file.Path manifestListPath, java.nio.file.Path databaseDirPath, String tableId)
+      throws RequestValidationFailureException {
     boolean isProperPathPrefix =
         manifestListPath.startsWith(databaseDirPath)
             && databaseDirPath.getNameCount() < manifestListPath.getNameCount();

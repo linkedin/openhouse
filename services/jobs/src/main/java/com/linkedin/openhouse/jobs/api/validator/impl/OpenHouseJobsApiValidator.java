@@ -18,7 +18,8 @@ public class OpenHouseJobsApiValidator implements JobsApiValidator {
   @Autowired private Validator validator;
 
   @Override
-  public void validateCreateJob(CreateJobRequestBody createJobRequestBody) {
+  public void validateCreateJob(CreateJobRequestBody createJobRequestBody)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     ApiValidatorUtil.collectViolations(validator, createJobRequestBody, validationFailures);
     if (!createJobRequestBody.getJobName().matches(ALPHA_NUM_UNDERSCORE_REGEX_HYPHEN_ALLOW)) {

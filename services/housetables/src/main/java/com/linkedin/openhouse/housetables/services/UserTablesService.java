@@ -3,6 +3,7 @@ package com.linkedin.openhouse.housetables.services;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
@@ -87,7 +88,8 @@ public interface UserTablesService {
    *     and update of {@link UserTableDto}.
    */
   Pair<UserTableDto, Boolean> putUserTable(UserTable userTable)
-      throws AlreadyExistsException, EntityConcurrentModificationException;
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException;
 
   /**
    * Create or update a view row in House table. The method, not the payload, is the authority on
@@ -96,7 +98,8 @@ public interface UserTablesService {
    * @return the saved DTO, and true when an existing view was overwritten rather than created
    */
   Pair<UserTableDto, Boolean> putUserView(UserTable userView)
-      throws AlreadyExistsException, EntityConcurrentModificationException;
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException;
 
   /**
    * Rename a {@link UserTable} row in House table.

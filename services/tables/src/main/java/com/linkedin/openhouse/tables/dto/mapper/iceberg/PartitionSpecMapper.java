@@ -155,7 +155,7 @@ public class PartitionSpecMapper {
    * @return tableDto TableDto
    * @throws RequestValidationFailureException when partitioning column is invalid.
    */
-  public PartitionSpec toPartitionSpec(TableDto tableDto) {
+  public PartitionSpec toPartitionSpec(TableDto tableDto) throws RequestValidationFailureException {
     Schema schema = getSchemaFromSchemaJson(tableDto.getSchema().trim());
     TimePartitionSpec timePartitioning = tableDto.getTimePartitioning();
     List<ClusteringColumn> clustering = tableDto.getClustering();

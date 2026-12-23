@@ -23,12 +23,14 @@ public class IntervalToCronConverter {
    * @param interval
    * @return schedule
    */
-  public static String generateCronExpression(String interval) {
+  public static String generateCronExpression(String interval)
+      throws RequestValidationFailureException {
     return new IntervalToCronConverter().generateCronExpressionInstance(interval);
   }
 
   /** Instance variant for testability (uses {@link #randomInt(int)} ()}). */
-  public String generateCronExpressionInstance(String interval) {
+  public String generateCronExpressionInstance(String interval)
+      throws RequestValidationFailureException {
     if (interval == null || interval.isEmpty()) {
       String errorMessage = "Replication interval is null or empty";
       log.error(errorMessage);

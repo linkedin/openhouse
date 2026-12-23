@@ -2,6 +2,7 @@ package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.spec.model.SoftDeletedUserTableKey;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
@@ -19,7 +20,8 @@ public interface SoftDeletedUserTableHtsApiHandler
   ApiResponse<EntityResponseBody<UserTable>> getEntity(SoftDeletedUserTableKey key);
 
   @Override
-  ApiResponse<Void> deleteEntity(SoftDeletedUserTableKey key);
+  ApiResponse<Void> deleteEntity(SoftDeletedUserTableKey key)
+      throws RequestValidationFailureException;
 
   @Override
   ApiResponse<EntityResponseBody<UserTable>> putEntity(UserTable entity);
@@ -34,7 +36,8 @@ public interface SoftDeletedUserTableHtsApiHandler
    * @return
    */
   ApiResponse<EntityResponseBody<UserTable>> restoreEntity(
-      SoftDeletedUserTableKey softDeletedUserTable) throws AlreadyExistsException;
+      SoftDeletedUserTableKey softDeletedUserTable)
+      throws AlreadyExistsException, RequestValidationFailureException;
 
   /**
    * Lists soft deleted user tables of all databases that are expired, in pages. If more results
@@ -47,7 +50,7 @@ public interface SoftDeletedUserTableHtsApiHandler
    * @return the results, in {@link GetAllEntityResponseBody#results}
    */
   ApiResponse<GetAllEntityResponseBody<UserTable>> getExpiredEntities(
-      long expiredAsOfMs, int size, String pageToken);
+      long expiredAsOfMs, int size, String pageToken) throws RequestValidationFailureException;
 
   /**
    * Deletes all soft deleted user tables that match the given tableId and databaseId, and are older
@@ -58,5 +61,6 @@ public interface SoftDeletedUserTableHtsApiHandler
    * @param purgeAfterMs
    * @return
    */
-  ApiResponse<Void> deleteEntities(String databaseId, String tableId, Long purgeAfterMs);
+  ApiResponse<Void> deleteEntities(String databaseId, String tableId, Long purgeAfterMs)
+      throws RequestValidationFailureException;
 }

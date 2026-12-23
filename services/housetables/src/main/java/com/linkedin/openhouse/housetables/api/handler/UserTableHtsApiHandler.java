@@ -4,6 +4,7 @@ import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTableKey;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
@@ -22,23 +23,28 @@ public interface UserTableHtsApiHandler extends HouseTablesApiHandler<UserTableK
 
   /** The soft-delete flag is table-only; views cannot be soft-deleted by design. */
   ApiResponse<Void> deleteEntity(UserTableKey key, boolean isSoftDelete)
-      throws EntityConcurrentModificationException, NoSuchUserTableException;
+      throws EntityConcurrentModificationException, NoSuchUserTableException,
+          RequestValidationFailureException;
 
   /** Reads whatever occupies the key, of either type, for collision detection. */
-  ApiResponse<EntityResponseBody<UserTable>> getNeutralEntity(UserTableKey key);
+  ApiResponse<EntityResponseBody<UserTable>> getNeutralEntity(UserTableKey key)
+      throws RequestValidationFailureException;
 
-  ApiResponse<EntityResponseBody<UserTable>> getViewEntity(UserTableKey key);
+  ApiResponse<EntityResponseBody<UserTable>> getViewEntity(UserTableKey key)
+      throws RequestValidationFailureException;
 
   ApiResponse<GetAllEntityResponseBody<UserTable>> getViewEntities(
-      UserTable userView, int page, int size, String sortBy);
+      UserTable userView, int page, int size, String sortBy)
+      throws RequestValidationFailureException;
 
   ApiResponse<EntityResponseBody<UserTable>> putView(UserTable userView)
-      throws AlreadyExistsException, EntityConcurrentModificationException;
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException;
 
-  ApiResponse<Void> deleteView(UserTableKey key);
+  ApiResponse<Void> deleteView(UserTableKey key) throws RequestValidationFailureException;
 
   /** Views are not renameable, so there is deliberately no {@code renameView}. */
   @Override
   ApiResponse<Void> renameEntity(UserTable fromEntity, UserTable toEntity)
-      throws AlreadyExistsException, NoSuchUserTableException;
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException;
 }

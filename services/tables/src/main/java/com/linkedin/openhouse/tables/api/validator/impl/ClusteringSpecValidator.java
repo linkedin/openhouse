@@ -5,6 +5,7 @@ import com.linkedin.openhouse.common.exception.RequestValidationFailureException
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.ClusteringColumn;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.Transform;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
@@ -13,8 +14,8 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 public class ClusteringSpecValidator {
-  public void validate(
-      List<ClusteringColumn> clusteringColumns, String databaseId, String tableId) {
+  public void validate(List<ClusteringColumn> clusteringColumns, String databaseId, String tableId)
+      throws RequestValidationFailureException {
     if (clusteringColumns.size() > ValidatorConstants.MAX_ALLOWED_CLUSTERING_COLUMNS) {
       throw new RequestValidationFailureException(
           String.format(
@@ -24,15 +25,16 @@ public class ClusteringSpecValidator {
               clusteringColumns.size(),
               ValidatorConstants.MAX_ALLOWED_CLUSTERING_COLUMNS));
     }
-    IntStream.range(0, clusteringColumns.size())
-        .forEach(
-            idx -> {
-              if (clusteringColumns.get(idx) == null) {
-                throw new RequestValidationFailureException(
-                    String.format(
-                        "table %s.%s clustering[%d] : cannot be null", databaseId, tableId, idx));
-              }
-            });
+    OptionalInt nullIndex =
+        IntStream.range(0, clusteringColumns.size())
+            .filter(idx -> clusteringColumns.get(idx) == null)
+            .findFirst();
+    if (nullIndex.isPresent()) {
+      throw new RequestValidationFailureException(
+          String.format(
+              "table %s.%s clustering[%d] : cannot be null",
+              databaseId, tableId, nullIndex.getAsInt()));
+    }
 
     for (ClusteringColumn col : clusteringColumns) {
       Transform transform = col.getTransform();
@@ -46,16 +48,19 @@ public class ClusteringSpecValidator {
     }
   }
 
-  private void validateTruncateTransform(Transform transform) {
+  private void validateTruncateTransform(Transform transform)
+      throws RequestValidationFailureException {
     validatePositiveIntegerParameter(transform, Transform.TransformType.TRUNCATE, "width");
   }
 
-  private void validateBucketTransform(Transform transform) {
+  private void validateBucketTransform(Transform transform)
+      throws RequestValidationFailureException {
     validatePositiveIntegerParameter(transform, Transform.TransformType.BUCKET, "bucket count");
   }
 
   private void validatePositiveIntegerParameter(
-      Transform transform, Transform.TransformType transformType, String parameterName) {
+      Transform transform, Transform.TransformType transformType, String parameterName)
+      throws RequestValidationFailureException {
     List<String> transformParams = transform.getTransformParams();
     if (CollectionUtils.isEmpty(transformParams)) {
       throw new RequestValidationFailureException(

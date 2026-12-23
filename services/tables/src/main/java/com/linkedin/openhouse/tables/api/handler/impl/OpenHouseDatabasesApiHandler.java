@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.api.handler.impl;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.handler.DatabasesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetAclPoliciesResponseBody;
@@ -36,8 +37,8 @@ public class OpenHouseDatabasesApiHandler implements DatabasesApiHandler {
   }
 
   @Override
-  public ApiResponse<GetAllDatabasesResponseBody> getAllDatabases(
-      int page, int size, String sortBy) {
+  public ApiResponse<GetAllDatabasesResponseBody> getAllDatabases(int page, int size, String sortBy)
+      throws RequestValidationFailureException {
     databasesApiValidator.validateGetAllDatabases(page, size, sortBy);
     return ApiResponse.<GetAllDatabasesResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -53,7 +54,7 @@ public class OpenHouseDatabasesApiHandler implements DatabasesApiHandler {
 
   @Override
   public ApiResponse<GetAclPoliciesResponseBody> getDatabaseAclPolicies(
-      String databaseId, String actingPrincipal) {
+      String databaseId, String actingPrincipal) throws RequestValidationFailureException {
     databasesApiValidator.validateGetAclPolicies(databaseId);
     return ApiResponse.<GetAclPoliciesResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -70,7 +71,8 @@ public class OpenHouseDatabasesApiHandler implements DatabasesApiHandler {
   public ApiResponse<Void> updateDatabaseAclPolicies(
       String databaseId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
-      String actingPrincipal) {
+      String actingPrincipal)
+      throws RequestValidationFailureException {
     databasesApiValidator.validateUpdateAclPolicies(databaseId, updateAclPoliciesRequestBody);
     databasesService.updateDatabaseAclPolicies(
         databaseId, updateAclPoliciesRequestBody, actingPrincipal);

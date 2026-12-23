@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.utils;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -10,7 +11,8 @@ import org.mockito.Mockito;
 public class IntervalToCronConverterTest {
 
   @Test
-  void hourly_cron_uses_start_less_than_interval_and_exact_interval_value() {
+  void hourly_cron_uses_start_less_than_interval_and_exact_interval_value()
+      throws RequestValidationFailureException {
     List<Integer> intervals = Arrays.asList(1, 3, 6, 8, 12);
     for (int interval : intervals) {
       IntervalToCronConverter cronConverter = Mockito.mock(IntervalToCronConverter.class);

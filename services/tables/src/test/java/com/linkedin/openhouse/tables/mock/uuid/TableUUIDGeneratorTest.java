@@ -46,7 +46,8 @@ public class TableUUIDGeneratorTest {
   }
 
   @Test
-  public void testUUIDExtractedFromSnapshotSuccessfulPutSnapshot() {
+  public void testUUIDExtractedFromSnapshotSuccessfulPutSnapshot()
+      throws RequestValidationFailureException {
     UUID expectedUUID = UUID.randomUUID();
     UUID existingUUID =
         tableUUIDGenerator.generateUUID(
@@ -304,7 +305,7 @@ public class TableUUIDGeneratorTest {
   }
 
   @Test
-  public void testReplicaTableDoesNotCallIsPathValid() {
+  public void testReplicaTableDoesNotCallIsPathValid() throws RequestValidationFailureException {
     // Stub behavior for storage
     when(storageManager.getStorageFromPath(any())).thenReturn(storage);
     when(storage.getClient()).thenReturn(storageClient);
@@ -337,7 +338,7 @@ public class TableUUIDGeneratorTest {
   }
 
   @Test
-  public void testPrimaryTableCallsIsPathValid() {
+  public void testPrimaryTableCallsIsPathValid() throws RequestValidationFailureException {
     // Stub behavior for storage
     when(storageManager.getStorageFromPath(any())).thenReturn(storage);
     when(storage.getClient()).thenReturn(storageClient);

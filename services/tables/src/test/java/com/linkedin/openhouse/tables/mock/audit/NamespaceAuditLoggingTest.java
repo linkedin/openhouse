@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.audit.AuditHandler;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.internal.catalog.repository.HouseNamespaceRepository;
 import com.linkedin.openhouse.tables.audit.NamespaceAuditAspect;
 import com.linkedin.openhouse.tables.audit.model.NamespaceAuditEvent;
@@ -23,7 +24,7 @@ import org.springframework.core.ResolvableType;
 class NamespaceAuditLoggingTest {
   @Test
   void defaultHandlerLogsWhoCreatedTheNamespaceWithoutItsProperties()
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, RequestValidationFailureException {
     AspectJProxyFactory factory =
         new AspectJProxyFactory(
             new NamespacesServiceImpl(

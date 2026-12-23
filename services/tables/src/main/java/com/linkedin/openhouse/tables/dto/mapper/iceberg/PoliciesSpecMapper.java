@@ -3,6 +3,7 @@ package com.linkedin.openhouse.tables.dto.mapper.iceberg;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.Policies;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.Replication;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.ReplicationConfig;
@@ -11,8 +12,8 @@ import com.linkedin.openhouse.tables.common.DefaultColumnPattern;
 import com.linkedin.openhouse.tables.common.ReplicationInterval;
 import com.linkedin.openhouse.tables.model.TableDto;
 import com.linkedin.openhouse.tables.utils.IntervalToCronConverter;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.mapstruct.Mapper;
 import org.mapstruct.Named;
@@ -64,7 +65,7 @@ public class PoliciesSpecMapper {
    * @return mapped policies object
    */
   @Named("mapPolicies")
-  public Policies mapPolicies(Policies policies) {
+  public Policies mapPolicies(Policies policies) throws RequestValidationFailureException {
     String defaultPattern;
     Policies updatedPolicies = policies;
     if (policies != null
@@ -112,33 +113,34 @@ public class PoliciesSpecMapper {
    * @param replicationPolicy config for Openhouse table
    * @return mapped policies object
    */
-  private Replication mapReplicationPolicies(Replication replicationPolicy) {
+  private Replication mapReplicationPolicies(Replication replicationPolicy)
+      throws RequestValidationFailureException {
     if (replicationPolicy != null && replicationPolicy.getConfig() != null) {
       List<ReplicationConfig> replicationConfig =
-          replicationPolicy.getConfig().stream()
-              .map(
-                  replication -> {
-                    if (replication == null || StringUtils.isEmpty(replication.getDestination())) {
-                      return null;
-                    }
-                    String destination = replication.getDestination().toUpperCase();
-                    String interval = replication.getInterval();
-                    String cronSchedule = replication.getCronSchedule();
+          new ArrayList<>(replicationPolicy.getConfig().size());
+      for (ReplicationConfig replication : replicationPolicy.getConfig()) {
+        if (replication == null || StringUtils.isEmpty(replication.getDestination())) {
+          replicationConfig.add(null);
+          continue;
+        }
+        String destination = replication.getDestination().toUpperCase();
+        String interval = replication.getInterval();
+        String cronSchedule = replication.getCronSchedule();
 
-                    if (StringUtils.isEmpty(interval)) {
-                      interval = ReplicationInterval.DEFAULT.getInterval();
-                    }
-                    if (StringUtils.isEmpty(cronSchedule)) {
-                      cronSchedule = IntervalToCronConverter.generateCronExpression(interval);
-                    }
-                    return replication
-                        .toBuilder()
-                        .destination(destination)
-                        .interval(interval)
-                        .cronSchedule(cronSchedule)
-                        .build();
-                  })
-              .collect(Collectors.toList());
+        if (StringUtils.isEmpty(interval)) {
+          interval = ReplicationInterval.DEFAULT.getInterval();
+        }
+        if (StringUtils.isEmpty(cronSchedule)) {
+          cronSchedule = IntervalToCronConverter.generateCronExpression(interval);
+        }
+        replicationConfig.add(
+            replication
+                .toBuilder()
+                .destination(destination)
+                .interval(interval)
+                .cronSchedule(cronSchedule)
+                .build());
+      }
       return replicationPolicy.toBuilder().config(replicationConfig).build();
     }
     return replicationPolicy;
