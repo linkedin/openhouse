@@ -5,7 +5,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,115 +101,6 @@ public class CommitStatsPublishOperationTest {
     op.execute(new PostCommitContext(TABLE, null, CommitType.DROP, null));
 
     Assertions.assertTrue(published.isEmpty());
-  }
-
-  @Test
-  void testListedDatabasePublishesWithoutTheTableProperty() throws Exception {
-    List<CommitStats> publishedForListedDatabase = new ArrayList<>();
-    new CommitStatsPublishOperation(publishedForListedDatabase::add, Collections.singleton("db"))
-        .execute(
-            new PostCommitContext(
-                TABLE,
-                metadataWith(propsWith("uuid-123", null)),
-                CommitType.METADATA_UPDATE,
-                "uuid-123"));
-
-    Assertions.assertEquals(1, publishedForListedDatabase.size());
-  }
-
-  @Test
-  void testListedDatabaseMatchesTheNamespaceWithoutCase() throws Exception {
-    List<CommitStats> publishedForListedDatabase = new ArrayList<>();
-    new CommitStatsPublishOperation(publishedForListedDatabase::add, Collections.singleton("Db"))
-        .execute(
-            new PostCommitContext(
-                TableIdentifier.of("dB", "tbl"),
-                metadataWith(propsWith("uuid-123", null)),
-                CommitType.METADATA_UPDATE,
-                "uuid-123"));
-
-    Assertions.assertEquals(1, publishedForListedDatabase.size());
-  }
-
-  @Test
-  void testUnlistedDatabaseNeedsTheTableProperty() throws Exception {
-    List<CommitStats> publishedForOtherDatabase = new ArrayList<>();
-    new CommitStatsPublishOperation(
-            publishedForOtherDatabase::add, Collections.singleton("other_db"))
-        .execute(
-            new PostCommitContext(
-                TABLE,
-                metadataWith(propsWith("uuid-123", null)),
-                CommitType.METADATA_UPDATE,
-                "uuid-123"));
-
-    Assertions.assertTrue(publishedForOtherDatabase.isEmpty());
-  }
-
-  @Test
-  void testAllDatabasesEntryPublishesWithoutTheTableProperty() throws Exception {
-    List<CommitStats> publishedForAllDatabases = new ArrayList<>();
-    new CommitStatsPublishOperation(publishedForAllDatabases::add, Collections.singleton("*"))
-        .execute(
-            new PostCommitContext(
-                TABLE,
-                metadataWith(propsWith("uuid-123", null)),
-                CommitType.METADATA_UPDATE,
-                "uuid-123"));
-
-    Assertions.assertEquals(1, publishedForAllDatabases.size());
-  }
-
-  @Test
-  void testTablePropertySetToFalseInListedDatabaseIsNotPublished() throws Exception {
-    List<CommitStats> publishedForListedDatabase = new ArrayList<>();
-    new CommitStatsPublishOperation(publishedForListedDatabase::add, Collections.singleton("db"))
-        .execute(
-            new PostCommitContext(
-                TABLE,
-                metadataWith(propsWith("uuid-123", "false")),
-                CommitType.DATA_UPDATE,
-                "uuid-123"));
-
-    Assertions.assertTrue(publishedForListedDatabase.isEmpty());
-  }
-
-  @Test
-  void testRenameIntoListedDatabaseIsPublishedUnderTheNewDatabase() throws Exception {
-    List<CommitStats> publishedForListedDatabase = new ArrayList<>();
-    new CommitStatsPublishOperation(
-            publishedForListedDatabase::add, Collections.singleton("listed_db"))
-        .execute(
-            new PostCommitContext(
-                TableIdentifier.of("unlisted_db", "tbl"),
-                metadataWith(
-                    Map.of(
-                        getCanonicalFieldName("tableUUID"), "uuid-123",
-                        getCanonicalFieldName("databaseId"), "listed_db")),
-                CommitType.CATALOG_UPDATE,
-                "uuid-123"));
-
-    Assertions.assertEquals(1, publishedForListedDatabase.size());
-    Assertions.assertEquals("listed_db", publishedForListedDatabase.get(0).getDatabaseName());
-  }
-
-  @Test
-  void testRenameOutOfListedDatabaseIsPublishedUnderTheNewDatabase() throws Exception {
-    List<CommitStats> publishedForListedDatabase = new ArrayList<>();
-    new CommitStatsPublishOperation(
-            publishedForListedDatabase::add, Collections.singleton("listed_db"))
-        .execute(
-            new PostCommitContext(
-                TableIdentifier.of("listed_db", "tbl"),
-                metadataWith(
-                    Map.of(
-                        getCanonicalFieldName("tableUUID"), "uuid-123",
-                        getCanonicalFieldName("databaseId"), "unlisted_db")),
-                CommitType.CATALOG_UPDATE,
-                "uuid-123"));
-
-    Assertions.assertEquals(1, publishedForListedDatabase.size());
-    Assertions.assertEquals("unlisted_db", publishedForListedDatabase.get(0).getDatabaseName());
   }
 
   @Test
