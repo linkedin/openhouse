@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetTableResponseBody;
@@ -16,5 +17,5 @@ public interface IcebergSnapshotsApiHandler {
       String tableId,
       IcebergSnapshotsRequestBody icebergSnapshotRequestBody,
       String tableCreator)
-      throws SystemOnlyLockAccessDeniedException;
+      throws HistoricPartitionColumnRemovedException, SystemOnlyLockAccessDeniedException;
 }

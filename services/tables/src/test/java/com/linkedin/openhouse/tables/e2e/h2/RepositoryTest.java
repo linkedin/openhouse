@@ -126,7 +126,8 @@ public class RepositoryTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  void onlyConditionalLockRejectsARebasedPolicyUpdate(boolean conditional) {
+  void onlyConditionalLockRejectsARebasedPolicyUpdate(boolean conditional)
+      throws HistoricPartitionColumnRemovedException {
     TableDto created =
         openHouseInternalRepository.save(
             TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build());
@@ -169,7 +170,8 @@ public class RepositoryTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"true", "false"})
-  void testColumnDefaultPropertyCanBeAssignedOnceOnExistingTable(String value) {
+  void testColumnDefaultPropertyCanBeAssignedOnceOnExistingTable(String value)
+      throws HistoricPartitionColumnRemovedException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     TableDto created =
         openHouseInternalRepository.save(
@@ -245,7 +247,8 @@ public class RepositoryTest {
 
   @ParameterizedTest
   @MethodSource("changesToCommittedTrue")
-  void testCommittedTrueColumnDefaultPropertyCannotBeChanged(Write write, String proposed) {
+  void testCommittedTrueColumnDefaultPropertyCannotBeChanged(Write write, String proposed)
+      throws HistoricPartitionColumnRemovedException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     Map<String, String> properties = new HashMap<>();
     properties.put(property, "true");
@@ -319,7 +322,8 @@ public class RepositoryTest {
 
   @ParameterizedTest
   @MethodSource("changesToCommittedFalse")
-  void testCommittedFalseColumnDefaultPropertyCanBeChanged(Write write, String proposed) {
+  void testCommittedFalseColumnDefaultPropertyCanBeChanged(Write write, String proposed)
+      throws HistoricPartitionColumnRemovedException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     Map<String, String> properties = new HashMap<>();
     properties.put(property, "false");
@@ -374,7 +378,8 @@ public class RepositoryTest {
 
   @ParameterizedTest
   @MethodSource("writesWithAndWithoutTheOverride")
-  void testOverrideHeaderBypassesColumnDefaultImmutability(Write write, boolean override) {
+  void testOverrideHeaderBypassesColumnDefaultImmutability(Write write, boolean override)
+      throws HistoricPartitionColumnRemovedException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     TableDto created =
         openHouseInternalRepository.save(
@@ -433,7 +438,8 @@ public class RepositoryTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"true", "false"})
-  void testReplacePreservesCommittedColumnDefaultProperty(String value) {
+  void testReplacePreservesCommittedColumnDefaultProperty(String value)
+      throws HistoricPartitionColumnRemovedException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     TableDto created =
         openHouseInternalRepository.save(
@@ -525,7 +531,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testUpdateTableWithModifiedPoliciesInTablePropsBlocked() {
+  public void testUpdateTableWithModifiedPoliciesInTablePropsBlocked()
+      throws HistoricPartitionColumnRemovedException {
     // Create a table with policies
     TableDto createDto =
         TABLE_DTO
@@ -564,7 +571,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplaceMergesExistingPolicies() {
+  public void testReplaceMergesExistingPolicies() throws HistoricPartitionColumnRemovedException {
     // Create a table with a retention policy and RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -612,7 +619,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplaceAppliesRequestedPolicies() {
+  public void testReplaceAppliesRequestedPolicies() throws HistoricPartitionColumnRemovedException {
     // Create a table with a retention policy (count=3) and RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -667,7 +674,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplaceWithPartialPoliciesPreservesSharing() {
+  public void testReplaceWithPartialPoliciesPreservesSharing()
+      throws HistoricPartitionColumnRemovedException {
     // Create a table with sharing enabled AND a retention policy, RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -728,7 +736,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplaceWithPartialPoliciesPreservesOmittedPlanes() {
+  public void testReplaceWithPartialPoliciesPreservesOmittedPlanes()
+      throws HistoricPartitionColumnRemovedException {
     // Create a table with BOTH a retention and a history policy, RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -795,7 +804,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplaceOverwritesColumnTags() {
+  public void testReplaceOverwritesColumnTags() throws HistoricPartitionColumnRemovedException {
     // Create a table whose only policy is a column tag on col1, RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -857,7 +866,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplaceWithPartialPoliciesPreservesColumnTags() {
+  public void testReplaceWithPartialPoliciesPreservesColumnTags()
+      throws HistoricPartitionColumnRemovedException {
     // Create a table whose only policy is a column tag on col1, RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -919,7 +929,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplaceFailsWhenRetentionColumnDroppedFromSchema() {
+  public void testReplaceFailsWhenRetentionColumnDroppedFromSchema()
+      throws HistoricPartitionColumnRemovedException {
     // A table whose retention policy points at a column, with RTAS enabled.
     Schema oldSchema =
         new Schema(
@@ -984,7 +995,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplaceFailsWhenTimePartitioningDropped() {
+  public void testReplaceFailsWhenTimePartitioningDropped()
+      throws HistoricPartitionColumnRemovedException {
     // A time-partitioned table with a plain retention policy, with RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -1030,7 +1042,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplaceSucceedsWhenRetentionColumnRetained() {
+  public void testReplaceSucceedsWhenRetentionColumnRetained()
+      throws HistoricPartitionColumnRemovedException {
     // Same setup as testReplaceFailsWhenRetentionColumnDroppedFromSchema, except the new schema
     // keeps the retention column. The replace must be allowed.
     Schema schema =
@@ -1094,7 +1107,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplacePartitionColumnDropEnabledAllowsReplacement() {
+  public void testReplacePartitionColumnDropEnabledAllowsReplacement()
+      throws HistoricPartitionColumnRemovedException {
     TableDtoPrimaryKey primaryKey =
         getPrimaryKey(TABLE_DTO.toBuilder().tableId("tblPartitionColumnDropEnabled").build());
     try {
@@ -1125,7 +1139,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testReplacePartitionColumnDropDisabledIsRejected() {
+  public void testReplacePartitionColumnDropDisabledIsRejected()
+      throws HistoricPartitionColumnRemovedException {
     TableDtoPrimaryKey primaryKey =
         getPrimaryKey(TABLE_DTO.toBuilder().tableId("tblPartitionColumnDropDisabled").build());
     try {
@@ -1160,7 +1175,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testOpenHouseRepository() {
+  public void testOpenHouseRepository() throws HistoricPartitionColumnRemovedException {
     TableDto creationDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
 
     openHouseInternalRepository.save(creationDTO);
@@ -1184,7 +1199,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testConcurrentRepoOps() {
+  public void testConcurrentRepoOps() throws HistoricPartitionColumnRemovedException {
     TableDto creationDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     TableDtoPrimaryKey key = getPrimaryKey(creationDTO);
     openHouseInternalRepository.save(creationDTO);
@@ -1211,7 +1226,7 @@ public class RepositoryTest {
    * TablesControllerTest#testUpdateProperties()}
    */
   @Test
-  public void testTblPropsCornerCases() {
+  public void testTblPropsCornerCases() throws HistoricPartitionColumnRemovedException {
     Map<String, String> userProps = new HashMap<>();
     userProps.put("tableId", "foo"); /* make sure such key shouldn't confuse table service*/
     userProps.put(
@@ -1243,7 +1258,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testOpenHouseInvalidClusteringEvolution() {
+  public void testOpenHouseInvalidClusteringEvolution()
+      throws HistoricPartitionColumnRemovedException {
 
     TableDto tableDto =
         openHouseInternalRepository.save(
@@ -1300,7 +1316,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testOpenHouseInvalidTimePartitioningEvolution() {
+  public void testOpenHouseInvalidTimePartitioningEvolution()
+      throws HistoricPartitionColumnRemovedException {
     TableDto createTableDto = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     TableDto tableDto = openHouseInternalRepository.save(createTableDto);
 
@@ -1359,7 +1376,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testFindAllIds() {
+  public void testFindAllIds() throws HistoricPartitionColumnRemovedException {
     openHouseInternalRepository.save(
         TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build());
     openHouseInternalRepository.save(
@@ -1373,7 +1390,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testCreateTableWithReservedProps() {
+  public void testCreateTableWithReservedProps() throws HistoricPartitionColumnRemovedException {
     /* The behavior is provided openhouse. properties are ignored */
     final String tblName = "offensiveMap";
 
@@ -1435,7 +1452,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testOpenHouseRepositoryForStagedTable() {
+  public void testOpenHouseRepositoryForStagedTable()
+      throws HistoricPartitionColumnRemovedException {
     TableDto returnedTableDto =
         openHouseInternalRepository.save(TableModelConstants.STAGED_TABLE_DTO);
     Assertions.assertEquals(
@@ -1453,7 +1471,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testMetadataUpdateForDeleted() {
+  public void testMetadataUpdateForDeleted() throws HistoricPartitionColumnRemovedException {
     /* create the base table */
     TableDto creationDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     TableDto returnDTO = openHouseInternalRepository.save(creationDTO);
@@ -1479,7 +1497,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testMetadataConcurrentUpdate() {
+  public void testMetadataConcurrentUpdate() throws HistoricPartitionColumnRemovedException {
     /* create the base table */
     TableDto creationDTO =
         TABLE_DTO
@@ -1522,7 +1540,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testCreateTableWithTableTypeProperty() {
+  public void testCreateTableWithTableTypeProperty()
+      throws HistoricPartitionColumnRemovedException {
     for (TableType tableType : TableType.values()) {
       final String tblName = String.format("%s_%s", "tableWithType", tableType);
       TableDto tableTypeDTO =
@@ -1548,7 +1567,7 @@ public class RepositoryTest {
   }
 
   @Test
-  void testSchemaEvolutionBasic() {
+  void testSchemaEvolutionBasic() throws HistoricPartitionColumnRemovedException {
     Schema oldSchema =
         new Schema(
             required(1, "name", Types.StringType.get()),
@@ -1578,7 +1597,8 @@ public class RepositoryTest {
   }
 
   @Test
-  void testColumnRenameIsRejectedNotSilentlyDropped() {
+  void testColumnRenameIsRejectedNotSilentlyDropped()
+      throws HistoricPartitionColumnRemovedException {
     // Regression guard: renaming a column (same field id, genuinely different name) must be
     // rejected loudly through save(), not silently reverted to the old name and dropped as a no-op.
     // The casing normalizer previously rewrote the new name back to the old one, so the schemas
@@ -1642,7 +1662,7 @@ public class RepositoryTest {
   }
 
   @Test
-  void testSchemaEvolutionStruct() {
+  void testSchemaEvolutionStruct() throws HistoricPartitionColumnRemovedException {
     Types.StructType leafStructType1 =
         Types.StructType.of(
             optional(1, "leafLongCol", Types.LongType.get()),
@@ -1679,7 +1699,7 @@ public class RepositoryTest {
   }
 
   @Test
-  void testSchemaEvolutionList() {
+  void testSchemaEvolutionList() throws HistoricPartitionColumnRemovedException {
     Types.StructType leafStructType1 =
         Types.StructType.of(
             optional(1, "leafLongCol", Types.LongType.get()),
@@ -1715,7 +1735,7 @@ public class RepositoryTest {
   }
 
   @Test
-  void testSchemaEvolutionMap() {
+  void testSchemaEvolutionMap() throws HistoricPartitionColumnRemovedException {
     Types.StructType leafStructType1 =
         Types.StructType.of(
             optional(1, "leafLongCol", Types.LongType.get()),
@@ -1765,7 +1785,7 @@ public class RepositoryTest {
   }
 
   @Test
-  void testReplicationFlowForPutSnapshots() {
+  void testReplicationFlowForPutSnapshots() throws HistoricPartitionColumnRemovedException {
     /* The openhouse. properties are ignored and are not validate if request is coming from replication flow */
     final String tblName = "replicaTable";
     final String replicaClusterId = "srcCluster";
@@ -1829,7 +1849,8 @@ public class RepositoryTest {
         CatalogConstants.REPLICA_SCHEMAS_KEY,
         CatalogConstants.REPLICA_CURRENT_SCHEMA_ID_KEY
       })
-  void testUserCannotSetReplicaSchemaProperties(String property) {
+  void testUserCannotSetReplicaSchemaProperties(String property)
+      throws HistoricPartitionColumnRemovedException {
     TableDto created =
         openHouseInternalRepository.save(
             TABLE_DTO
@@ -1857,7 +1878,7 @@ public class RepositoryTest {
   }
 
   @Test
-  void testReplicaSyncKeepsSourceSchemaIds() {
+  void testReplicaSyncKeepsSourceSchemaIds() throws HistoricPartitionColumnRemovedException {
     final String tblName = "replicaSchemaHistory";
     Schema s0 = new Schema(0, Arrays.asList(required(1, "id", Types.StringType.get())));
     Schema s1 =
@@ -1951,7 +1972,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testRenameTableMetadataUpdate() {
+  public void testRenameTableMetadataUpdate() throws HistoricPartitionColumnRemovedException {
     /* create the base table */
     TableDto createdDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     openHouseInternalRepository.save(createdDTO);
@@ -1982,7 +2003,7 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testRenameTablePreserveExistingCase() {
+  public void testRenameTablePreserveExistingCase() throws HistoricPartitionColumnRemovedException {
     /* create the base table */
     TableDto createdDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     openHouseInternalRepository.save(createdDTO);
@@ -2020,7 +2041,8 @@ public class RepositoryTest {
   }
 
   @Test
-  public void testDefaultFileFormatWithFeatureToggle() {
+  public void testDefaultFileFormatWithFeatureToggle()
+      throws HistoricPartitionColumnRemovedException {
     final String ENABLE_DEFAULT_FILE_FORMAT = "enableDefaultFileFormat";
     final String CLUSTER_DEFAULT_FORMAT = "orc"; // This should match the cluster default
     final String USER_PROVIDED_FORMAT = "parquet";
@@ -2127,7 +2149,8 @@ public class RepositoryTest {
   // ===== Case-insensitive write normalization =====
 
   @Test
-  void testCaseInsensitiveWrite_succeeds_andPreservesTableCasing() {
+  void testCaseInsensitiveWrite_succeeds_andPreservesTableCasing()
+      throws HistoricPartitionColumnRemovedException {
     // Table is created with uppercase column name "ID".
     // A subsequent save with lowercase "id" (same field id) should succeed and leave
     // the stored schema using the original "ID" casing.
@@ -2183,7 +2206,8 @@ public class RepositoryTest {
   }
 
   @Test
-  void testCaseInsensitiveWrite_blockedForCaseDuplicateTable() {
+  void testCaseInsensitiveWrite_blockedForCaseDuplicateTable()
+      throws HistoricPartitionColumnRemovedException {
     // A table with case-duplicate columns (both "id" and "ID") must NOT apply normalization.
     // A write with mismatched casing on such a table should still throw.
     Schema tableSchema =
@@ -2229,7 +2253,8 @@ public class RepositoryTest {
   }
 
   @Test
-  void testCaseInsensitiveWrite_succeedsWithColumnAddition_andPreservesTableCasing() {
+  void testCaseInsensitiveWrite_succeedsWithColumnAddition_andPreservesTableCasing()
+      throws HistoricPartitionColumnRemovedException {
     // Path B: writer has wrong casing on an existing column AND adds a new column.
     // Normalization must fix the existing column casing first; then validateWriteSchema
     // sees a valid evolution (existing IDs intact, new column appended) and must accept it.
@@ -2286,7 +2311,8 @@ public class RepositoryTest {
   }
 
   @Test
-  void testCaseInsensitiveWrite_caseDuplicateTable_succeedsWithExactCasing() {
+  void testCaseInsensitiveWrite_caseDuplicateTable_succeedsWithExactCasing()
+      throws HistoricPartitionColumnRemovedException {
     // Path D: table has case-duplicate columns — normalization guard skips normalization.
     // A write with exactly matching casing must still succeed (sameSchema = true).
     // This verifies the guard does not break legitimate writes to legacy case-duplicate tables.
@@ -2332,7 +2358,8 @@ public class RepositoryTest {
   }
 
   private TableDto createTableWithFormerPartitionColumn(
-      TableDtoPrimaryKey primaryKey, boolean partitionColumnDropEnabled) {
+      TableDtoPrimaryKey primaryKey, boolean partitionColumnDropEnabled)
+      throws HistoricPartitionColumnRemovedException {
     Schema schema =
         new Schema(
             required(1, "id", Types.LongType.get()), optional(2, "data", Types.StringType.get()));
@@ -2688,7 +2715,8 @@ public class RepositoryTest {
   }
 
   @Test
-  void tableCreateOverALegacyRowIsStillTreatedAsAnExistingTable() {
+  void tableCreateOverALegacyRowIsStillTreatedAsAnExistingTable()
+      throws HistoricPartitionColumnRemovedException {
     String tableId = "occupied_by_a_legacy_row";
     TableDto created = openHouseInternalRepository.save(createDtoFor(tableId));
     try {
@@ -2707,7 +2735,8 @@ public class RepositoryTest {
   }
 
   @Test
-  void tableCreateOverAnExistingTableStillRoutesToTheUpdatePath() {
+  void tableCreateOverAnExistingTableStillRoutesToTheUpdatePath()
+      throws HistoricPartitionColumnRemovedException {
     String tableId = "occupied_by_a_table";
     TableDto created = openHouseInternalRepository.save(createDtoFor(tableId));
     try {
@@ -2726,7 +2755,8 @@ public class RepositoryTest {
   }
 
   @Test
-  void tableCreateOnAFreeNameStillAllocatesAndCreates() {
+  void tableCreateOnAFreeNameStillAllocatesAndCreates()
+      throws HistoricPartitionColumnRemovedException {
     String tableId = "free_name_for_a_table";
     Mockito.clearInvocations(storageSelector, catalog);
     try {

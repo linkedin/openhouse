@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.repository;
 
+import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
 import com.linkedin.openhouse.tables.model.TableDto;
@@ -8,7 +9,6 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.repository.PagingAndSortingRepository;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -16,8 +16,17 @@ import org.springframework.stereotype.Repository;
  * {@link TableDto} object.
  */
 @Repository
-public interface OpenHouseInternalRepository
-    extends PagingAndSortingRepository<TableDto, TableDtoPrimaryKey> {
+public interface OpenHouseInternalRepository {
+
+  TableDto save(TableDto tableDto) throws HistoricPartitionColumnRemovedException;
+
+  Optional<TableDto> findById(TableDtoPrimaryKey tableDtoPrimaryKey);
+
+  boolean existsById(TableDtoPrimaryKey tableDtoPrimaryKey);
+
+  void deleteById(TableDtoPrimaryKey tableDtoPrimaryKey);
+
+  void delete(TableDto entity);
 
   /**
    * Returns a lightweight {@link TableDto} that acts as a catalog-level reference to the table —

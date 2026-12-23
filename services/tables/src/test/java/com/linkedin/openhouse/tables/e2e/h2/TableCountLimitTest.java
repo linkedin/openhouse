@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
@@ -97,7 +98,7 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void rejectsCreateAtLimitWithoutPersisting() {
+  void rejectsCreateAtLimitWithoutPersisting() throws HistoricPartitionColumnRemovedException {
     String db = newDatabase("at_limit");
     createTables(db, LIMIT);
 
@@ -121,7 +122,8 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void restoreIsRefusedAtLimitAndSucceedsAfterDrop() {
+  void restoreIsRefusedAtLimitAndSucceedsAfterDrop()
+      throws HistoricPartitionColumnRemovedException {
     String db = newDatabase("restore");
     createTables(db, LIMIT);
     String restored = "t_seed_0";
@@ -148,7 +150,7 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void rejectsStagedCreateAtLimit() {
+  void rejectsStagedCreateAtLimit() throws HistoricPartitionColumnRemovedException {
     String db = newDatabase("staged");
     createTables(db, LIMIT);
     TableDto staged = STAGED_TABLE_DTO.toBuilder().databaseId(db).tableId("t_staged").build();
@@ -159,7 +161,8 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void allowsCreateOverLimitWithActiveBypassToggle() {
+  void allowsCreateOverLimitWithActiveBypassToggle()
+      throws HistoricPartitionColumnRemovedException {
     String db = newDatabase("bypass");
     createTables(db, LIMIT);
 
@@ -170,7 +173,7 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void requestPropertyCannotSelfExempt() {
+  void requestPropertyCannotSelfExempt() throws HistoricPartitionColumnRemovedException {
     String db = newDatabase("prop_bypass");
     createTables(db, LIMIT);
     TableDto bypass =
@@ -185,7 +188,7 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void countsAreIsolatedPerDatabase() {
+  void countsAreIsolatedPerDatabase() throws HistoricPartitionColumnRemovedException {
     String full = newDatabase("full");
     String other = newDatabase("other");
     createTables(full, LIMIT);
@@ -198,7 +201,7 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void viewsAndSoftDeletedTablesDoNotCount() {
+  void viewsAndSoftDeletedTablesDoNotCount() throws HistoricPartitionColumnRemovedException {
     String db = newDatabase("not_counted");
     createTables(db, 1);
     HouseTablePrimaryKey viewKey =
@@ -228,7 +231,8 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void dropFreesCapacityAndUpdateStillWorksAtLimit() {
+  void dropFreesCapacityAndUpdateStillWorksAtLimit()
+      throws HistoricPartitionColumnRemovedException {
     String db = newDatabase("drop_update");
     List<TableDto> created = createTables(db, LIMIT);
     TableDto first = created.get(0);
@@ -317,7 +321,8 @@ public class TableCountLimitTest {
   }
 
   /** Creates {@code count} tables below the limit, so setup itself never needs a bypass. */
-  private List<TableDto> createTables(String db, int count) {
+  private List<TableDto> createTables(String db, int count)
+      throws HistoricPartitionColumnRemovedException {
     List<TableDto> created = new ArrayList<>();
     for (int i = 0; i < count; i++) {
       created.add(openHouseInternalRepository.save(dto(db, "t_seed_" + i, false)));

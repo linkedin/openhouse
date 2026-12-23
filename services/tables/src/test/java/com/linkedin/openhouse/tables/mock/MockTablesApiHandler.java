@@ -108,7 +108,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
-      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     // Mock responses for different databaseIds to emulate different responses.
     switch (databaseId) {
       case "d200":
@@ -136,7 +137,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetTableResponseBody>builder()

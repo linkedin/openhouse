@@ -82,7 +82,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 /**
@@ -134,7 +133,7 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
   @WithSpan("InternalRepository.save")
   @Timed(metricKey = MetricsConstant.REPO_TABLE_SAVE_TIME)
   @Override
-  public TableDto save(TableDto tableDto) {
+  public TableDto save(TableDto tableDto) throws HistoricPartitionColumnRemovedException {
     long startTime = System.currentTimeMillis();
     TableIdentifier tableIdentifier =
         TableIdentifier.of(tableDto.getDatabaseId(), tableDto.getTableId());
@@ -423,7 +422,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    * @param tableIdentifier identifier for the table
    * @param writeSchema replacement schema
    */
-  protected void validateReplaceTable(TableIdentifier tableIdentifier, Schema writeSchema) {
+  protected void validateReplaceTable(TableIdentifier tableIdentifier, Schema writeSchema)
+      throws HistoricPartitionColumnRemovedException {
     // A replace is only permitted when RTAS is enabled on the table.
     Table table = catalog.loadTable(tableIdentifier);
     Map<String, String> existingProperties = table.properties();
@@ -471,7 +471,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
     }
   }
 
-  private void validatePartitionColumnsForReplace(Table table, Schema writeSchema) {
+  private void validatePartitionColumnsForReplace(Table table, Schema writeSchema)
+      throws HistoricPartitionColumnRemovedException {
     // Historical specs still reference their source columns after partitioning is removed.
     Set<Integer> partitionSourceIds =
         table.specs().values().stream()
@@ -480,16 +481,16 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
             .collect(Collectors.toSet());
 
     // RTAS request field IDs may be reassigned, so compare existing column paths by name.
-    table.schema().idToName().entrySet().stream()
-        .filter(column -> partitionSourceIds.contains(column.getKey()))
-        .map(Map.Entry::getValue)
-        .filter(columnName -> writeSchema.findField(columnName) == null)
-        .sorted()
-        .findFirst()
-        .ifPresent(
-            columnName -> {
-              throw new HistoricPartitionColumnRemovedException(columnName);
-            });
+    Optional<String> removedColumn =
+        table.schema().idToName().entrySet().stream()
+            .filter(column -> partitionSourceIds.contains(column.getKey()))
+            .map(Map.Entry::getValue)
+            .filter(columnName -> writeSchema.findField(columnName) == null)
+            .sorted()
+            .findFirst();
+    if (removedColumn.isPresent()) {
+      throw new HistoricPartitionColumnRemovedException(removedColumn.get());
+    }
   }
 
   /**
@@ -1116,67 +1117,11 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
         .map(key -> mapper.toTableDtoPrimaryKey(key));
   }
 
-  /* IMPLEMENT AS NEEDED */
-  @Timed(metricKey = MetricsConstant.REPO_TABLES_FIND_ALL_TIME)
-  @Override
-  public Iterable<TableDto> findAll() {
-    List<Table> tables =
-        catalog.listTables(Namespace.empty()).stream()
-            .map(tableIdentifier -> catalog.loadTable(tableIdentifier))
-            .collect(Collectors.toList());
-    return tables.stream()
-        .map(
-            table ->
-                convertToTableDto(
-                    table, fileIOManager, partitionSpecMapper, policiesMapper, tableTypeMapper))
-        .collect(Collectors.toList());
-  }
-
-  @Override
-  public Iterable<TableDto> findAllById(Iterable<TableDtoPrimaryKey> tablePrimaryKeys) {
-    throw getUnsupportedException();
-  }
-
-  @Override
-  public <S extends TableDto> Iterable<S> saveAll(Iterable<S> entities) {
-    throw getUnsupportedException();
-  }
-
-  @Override
-  public long count() {
-    throw getUnsupportedException();
-  }
-
   @Timed(metricKey = MetricsConstant.REPO_TABLE_DELETE_TIME)
   @Override
   public void delete(TableDto entity) {
     /** Temporarily implemented for testing purposes. Need further work before productionization. */
     catalog.dropTable(TableIdentifier.of(entity.getDatabaseId(), entity.getTableId()));
-  }
-
-  @Override
-  public void deleteAllById(Iterable<? extends TableDtoPrimaryKey> tablePrimaryKeys) {
-    throw getUnsupportedException();
-  }
-
-  @Override
-  public void deleteAll(Iterable<? extends TableDto> entities) {
-    throw getUnsupportedException();
-  }
-
-  @Override
-  public void deleteAll() {
-    throw getUnsupportedException();
-  }
-
-  @Override
-  public Iterable<TableDto> findAll(Sort sort) {
-    throw getUnsupportedException();
-  }
-
-  @Override
-  public Page<TableDto> findAll(Pageable pageable) {
-    throw getUnsupportedException();
   }
 
   @Timed(metricKey = MetricsConstant.REPO_TABLE_RENAME_TIME)
@@ -1230,11 +1175,6 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
       throw new UnsupportedOperationException(
           "restoreTable is not supported for this catalog type: " + catalog.getClass().getName());
     }
-  }
-
-  private UnsupportedOperationException getUnsupportedException() {
-    return new UnsupportedOperationException(
-        "Only save, findById, existsById supported for OpenHouseCatalog");
   }
 
   private Boolean arePartitionColumnNamesSame(PartitionSpec before, PartitionSpec newSpec) {

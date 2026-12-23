@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
@@ -121,7 +122,8 @@ class SystemOnlyLockPolicyServiceTest {
     "stagedReplace,reason",
     "stagedReplace,locked"
   })
-  void systemActionCannotChangeSystemOnlyLockFlagOrReason(String operation, String field) {
+  void systemActionCannotChangeSystemOnlyLockFlagOrReason(String operation, String field)
+      throws HistoricPartitionColumnRemovedException {
     enableSystemAction();
     LockState changed =
         "reason".equals(field)
@@ -146,7 +148,8 @@ class SystemOnlyLockPolicyServiceTest {
     "stagedReplace,message"
   })
   void systemActionWritesPreserveTheExistingLock(String operation, String omitted)
-      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     enableSystemAction();
     Policies policies;
     switch (omitted) {
@@ -169,7 +172,8 @@ class SystemOnlyLockPolicyServiceTest {
   @ParameterizedTest
   @ValueSource(strings = {"update", "snapshot"})
   void inactiveSystemOnlyDoesNotAddPolicyPreservationRules(String operation)
-      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     systemOnly = LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build();
     current =
         current
@@ -198,7 +202,8 @@ class SystemOnlyLockPolicyServiceTest {
   }
 
   private void write(String operation, CreateUpdateTableRequestBody request)
-      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     switch (operation) {
       case "update":
         tables.putTable(request, "owner", false);
@@ -219,7 +224,7 @@ class SystemOnlyLockPolicyServiceTest {
     }
   }
 
-  private TableDto saved() {
+  private TableDto saved() throws HistoricPartitionColumnRemovedException {
     ArgumentCaptor<TableDto> captor = ArgumentCaptor.forClass(TableDto.class);
     verify(repository).save(captor.capture());
     return captor.getValue();
