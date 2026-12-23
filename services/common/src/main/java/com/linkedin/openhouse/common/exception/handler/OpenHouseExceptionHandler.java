@@ -3,6 +3,7 @@ package com.linkedin.openhouse.common.exception.handler;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.linkedin.openhouse.common.api.spec.ErrorResponseBody;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.CodedApiException;
 import com.linkedin.openhouse.common.exception.CommitRejectedException;
 import com.linkedin.openhouse.common.exception.CorruptEntityTypeException;
@@ -121,6 +122,21 @@ public class OpenHouseExceptionHandler extends ResponseEntityExceptionHandler {
             .message(lockConflictException.getMessage())
             .stacktrace(getAbbreviatedStackTrace(lockConflictException))
             .cause(getExceptionCause(lockConflictException))
+            .build();
+    return buildResponseEntity(errorResponseBody);
+  }
+
+  @Hidden
+  @ExceptionHandler(ClientCapabilityMissingException.class)
+  protected ResponseEntity<ErrorResponseBody> handleClientCapabilityMissing(
+      ClientCapabilityMissingException clientCapabilityMissingException) {
+    ErrorResponseBody errorResponseBody =
+        ErrorResponseBody.builder()
+            .status(HttpStatus.UNPROCESSABLE_ENTITY)
+            .error(HttpStatus.UNPROCESSABLE_ENTITY.getReasonPhrase())
+            .message(clientCapabilityMissingException.getMessage())
+            .stacktrace(getAbbreviatedStackTrace(clientCapabilityMissingException))
+            .cause(getExceptionCause(clientCapabilityMissingException))
             .build();
     return buildResponseEntity(errorResponseBody);
   }

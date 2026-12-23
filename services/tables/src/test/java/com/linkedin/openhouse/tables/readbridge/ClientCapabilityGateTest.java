@@ -3,6 +3,7 @@ package com.linkedin.openhouse.tables.readbridge;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.tables.config.CatalogRequestContext;
 import com.linkedin.openhouse.tables.model.TableDto;
 import java.util.Collections;
@@ -19,7 +20,7 @@ public class ClientCapabilityGateTest {
 
   /** The client must declare column-defaults; other names it declares do not matter. */
   @Test
-  void clientMustDeclareColumnDefaults() {
+  void clientMustDeclareColumnDefaults() throws ClientCapabilityMissingException {
     TableDto table = table(ImmutableMap.of(COLUMN_DEFAULTS, "TRUE ", V3, "true"));
     gate(ImmutableSet.of("column-defaults")).checkLoad(table);
     ClientCapabilityMissingException rejected =
@@ -39,7 +40,7 @@ public class ClientCapabilityGateTest {
    * names, misspellings and other cases are ordinary properties.
    */
   @Test
-  void onlyTheKnownPropertyRequiresACapability() {
+  void onlyTheKnownPropertyRequiresACapability() throws ClientCapabilityMissingException {
     ClientCapabilityGate undeclared = gate(Collections.emptySet());
     for (Map<String, String> properties :
         ImmutableList.<Map<String, String>>of(
@@ -94,7 +95,7 @@ public class ClientCapabilityGateTest {
 
   /** The column-default policy bypass skips the column-defaults check but declares nothing. */
   @Test
-  void bypassSkipsTheColumnDefaultsCheck() {
+  void bypassSkipsTheColumnDefaultsCheck() throws ClientCapabilityMissingException {
     ClientCapabilityGate bypass = gate(Collections.emptySet(), true);
     bypass.checkLoad(table(ImmutableMap.of(COLUMN_DEFAULTS, "true")));
     Assertions.assertFalse(bypass.declares(ClientCapabilityGate.COLUMN_DEFAULTS));

@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
@@ -33,7 +34,7 @@ public interface TablesApiHandler {
    */
   ApiResponse<GetTableResponseBody> getTable(
       String databaseId, String tableId, String actingPrincipal)
-      throws SystemOnlyLockAccessDeniedException;
+      throws ClientCapabilityMissingException, SystemOnlyLockAccessDeniedException;
 
   /**
    * Function to check whether a table exists for the given databaseId and tableId.
@@ -86,8 +87,9 @@ public interface TablesApiHandler {
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException;
+      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException;
 
   /**
    * Function to Create/Update Table Resource in a given databaseId
@@ -102,8 +104,9 @@ public interface TablesApiHandler {
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException;
+      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException;
 
   /**
    * Function to Delete a Table Resource identified by tableId in a given databaseId
