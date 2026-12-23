@@ -30,12 +30,6 @@ public final class ViewFailureTranslator {
         || e instanceof AuthorizationServiceException) {
       return e;
     }
-    if (e instanceof ViewSystemPropertiesMismatchException) {
-      return new ViewApiException(
-          ViewErrorCode.INVALID_VIEW_DEFINITION,
-          "System view properties cannot be added, changed or removed",
-          e);
-    }
     if (e instanceof AlreadyExistsException) {
       return new ViewApiException(ViewErrorCode.VIEW_ALREADY_EXISTS, "View already exists", e);
     }
@@ -59,6 +53,13 @@ public final class ViewFailureTranslator {
   public static ViewApiException translateWriteFailureTo(ViewSourceDialectMismatchException e) {
     return new ViewApiException(
         ViewErrorCode.INVALID_VIEW_DEFINITION, "sourceDialect must match the current view", e);
+  }
+
+  public static ViewApiException translateWriteFailureTo(ViewSystemPropertiesMismatchException e) {
+    return new ViewApiException(
+        ViewErrorCode.INVALID_VIEW_DEFINITION,
+        "System view properties cannot be added, changed or removed",
+        e);
   }
 
   /** Read-failure dispatch for failures that are not already a {@link ViewApiException}. */

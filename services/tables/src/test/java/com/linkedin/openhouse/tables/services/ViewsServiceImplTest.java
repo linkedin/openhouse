@@ -38,6 +38,7 @@ import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableRe
 import com.linkedin.openhouse.internal.catalog.view.ViewCommitEngine;
 import com.linkedin.openhouse.internal.catalog.view.ViewMetadataCodec;
 import com.linkedin.openhouse.internal.catalog.view.ViewSourceDialectMismatchException;
+import com.linkedin.openhouse.internal.catalog.view.ViewSystemPropertiesMismatchException;
 import com.linkedin.openhouse.internal.catalog.view.model.SqlViewRepresentationIntent;
 import com.linkedin.openhouse.internal.catalog.view.model.ViewCommitIntent;
 import com.linkedin.openhouse.internal.catalog.view.model.ViewCommitResult;
@@ -366,7 +367,7 @@ public class ViewsServiceImplTest {
 
   @Test
   public void createAuthorizesAtDatabaseLevelBeforeAllocationAndCommit()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -414,7 +415,7 @@ public class ViewsServiceImplTest {
 
   @Test
   public void createReturnsTheMappedDtoAfterOneNeutralCapture()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -439,7 +440,7 @@ public class ViewsServiceImplTest {
    */
   @Test
   public void createAllocatesFromTheSelectedStorageAndForwardsUuidRootAndTypeToTheEngine()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -489,7 +490,7 @@ public class ViewsServiceImplTest {
   @ParameterizedTest
   @EnumSource(WritePath.class)
   public void writesExtractSourceDialectAndForwardRemainingPropertiesWithoutMutation(WritePath path)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     Map<String, String> requested = new LinkedHashMap<>();
     requested.put("owner", "openhouse");
     requested.put("OpenHouse.View.SourceDialect", "trino");
@@ -556,7 +557,7 @@ public class ViewsServiceImplTest {
    */
   @Test
   public void createWithoutViewPropertiesForwardsNoSourceDialectAndNoUserProperties()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -599,7 +600,7 @@ public class ViewsServiceImplTest {
 
   @Test
   public void absentPutCreatesOnlyWithInitialVersionAndRejectsStaleTokensBeforeCommit()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forPut(false)).thenReturn(Privileges.CREATE_TABLE);
@@ -656,7 +657,8 @@ public class ViewsServiceImplTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   public void replacementIsAuthorizedOnTheCapturedViewObjectWithoutDatabaseUpdatePrivilege(
-      boolean metadataChanged) throws ViewSourceDialectMismatchException {
+      boolean metadataChanged)
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     HouseTable captured = allocatedViewRow();
     captureForWrite(Optional.of(captured));
@@ -713,7 +715,7 @@ public class ViewsServiceImplTest {
 
   @Test
   public void replaceCommitFailureMapsToConcurrentModificationWithoutCreateOrDeleteSwitch()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     captureForWrite(Optional.of(capturedViewRow()));
     when(privilegeMapper.forPut(true)).thenReturn(Privileges.UPDATE_TABLE_METADATA);
@@ -743,7 +745,7 @@ public class ViewsServiceImplTest {
    */
   @Test
   public void replaceCommitsTheExactCapturedRowOnceWithoutRefreshOrAllocation()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     HouseTable captured = capturedViewRow();
     when(houseTableRepository.findEntityById(viewKey()))
@@ -785,7 +787,7 @@ public class ViewsServiceImplTest {
    */
   @Test
   public void replaceTakesCreatorAndNewPointerFromTheEngineWithoutRefreshingTheManagedRow()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     AtomicReference<String> location = new AtomicReference<>(CAPTURED_POINTER);
     HouseTable managed = mock(HouseTable.class);
@@ -828,7 +830,7 @@ public class ViewsServiceImplTest {
    */
   @Test
   public void nonlocalDefaultNamespaceIsPassedThroughWithoutDatabaseProbes()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     List<String> nonlocal = Arrays.asList("Other_Catalog_Db", "nested_level");
     HouseTable captured = capturedViewRow();
@@ -868,7 +870,8 @@ public class ViewsServiceImplTest {
 
   /** The table probe answers nearly every database, so the view probe runs only on its miss. */
   @Test
-  public void databaseHoldingATableSkipsTheViewProbe() throws ViewSourceDialectMismatchException {
+  public void databaseHoldingATableSkipsTheViewProbe()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -884,7 +887,8 @@ public class ViewsServiceImplTest {
 
   /** A database holding only views exists: the view probe answers once the table probe misses. */
   @Test
-  public void databaseHoldingOnlyViewsAllowsTheWrite() throws ViewSourceDialectMismatchException {
+  public void databaseHoldingOnlyViewsAllowsTheWrite()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     when(featureGate.isEnabled(ViewModelConstants.DATABASE_ID)).thenReturn(true);
     databaseHoldingOnlyViews(ViewModelConstants.DATABASE_ID);
     captureForWrite(Optional.empty());
@@ -1293,7 +1297,8 @@ public class ViewsServiceImplTest {
   @ParameterizedTest
   @MethodSource("missingUuidAuthorizationCases")
   public void viewWithoutAPersistedUuidIsAuthorizedOnItsCapturedObjectAsIs(
-      String uuid, boolean authorized) throws ViewSourceDialectMismatchException {
+      String uuid, boolean authorized)
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     HouseTable captured = capturedViewRow().toBuilder().tableUUID(uuid).build();
     captureForWrite(Optional.of(captured));
@@ -1453,7 +1458,7 @@ public class ViewsServiceImplTest {
 
   @Test
   public void noOpReplacementReturnsSnapshotPointerWithoutRefreshingCapturedState()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     HouseTable captured = capturedViewRow();
     when(houseTableRepository.findEntityById(viewKey()))
@@ -1479,7 +1484,7 @@ public class ViewsServiceImplTest {
 
   @Test
   public void commitStateUnknownMapsTo503PreservesCauseAfterOneAttempt()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -1508,7 +1513,7 @@ public class ViewsServiceImplTest {
    */
   @Test
   public void ambiguousReplaceIsOneAttemptWithoutRefreshAndKeepsTheUnknownCause()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     HouseTable captured = capturedViewRow();
     when(houseTableRepository.findEntityById(viewKey()))
@@ -1542,7 +1547,7 @@ public class ViewsServiceImplTest {
   @MethodSource("writeFailureMappings")
   public void createFailureMappingsPreserveCauseStatusAndAvoidOperationSwitch(
       RuntimeException source, ViewErrorCode expected, HttpStatus expectedStatus)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -1571,7 +1576,7 @@ public class ViewsServiceImplTest {
   @MethodSource("replaceFailureMappings")
   public void replaceFailureMappingsPreserveCauseWithoutRetry(
       Exception source, ViewErrorCode expected, HttpStatus expectedStatus)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     HouseTable captured = capturedViewRow();
     CreateUpdateViewRequestBody request =
@@ -1621,7 +1626,7 @@ public class ViewsServiceImplTest {
 
   @Test
   public void fatalErrorsPropagateUnchangedFromReadAndWritePaths()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     existingEnabledDatabase();
     FatalTestError readFatal = new FatalTestError();
     when(houseTableRepository.findViewById(viewKey())).thenThrow(readFatal);
@@ -1831,7 +1836,7 @@ public class ViewsServiceImplTest {
    */
   @Test
   public void acknowledgedWriteResponsesUseRequestedIdsForACaseDifferentStoredRow()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     String requestedDatabaseId = "My_Database";
     String requestedViewId = "My_View";
     HouseTablePrimaryKey requestedKey = primaryKey(requestedDatabaseId, requestedViewId);
@@ -2137,6 +2142,10 @@ public class ViewsServiceImplTest {
         Stream.of(
             Arguments.of(
                 new ViewSourceDialectMismatchException("private_database", "private_view"),
+                ViewErrorCode.INVALID_VIEW_DEFINITION,
+                HttpStatus.BAD_REQUEST),
+            Arguments.of(
+                new ViewSystemPropertiesMismatchException(),
                 ViewErrorCode.INVALID_VIEW_DEFINITION,
                 HttpStatus.BAD_REQUEST)),
         writeFailureMappings());

@@ -149,7 +149,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void createOnAFreeNameProceedsAndPublishesExactlyOnce()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult result =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
 
@@ -191,7 +191,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void createUsesTheCallerSuppliedIdentityLocationAndStorage()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     ViewMetadata metadata = harness.readMetadata(created.getPointer().getMetadataLocation());
@@ -223,7 +223,7 @@ public class ViewCommitEngineCommitTest {
    */
   @Test
   void createResolvesFileIoFromTheSuppliedStorageTypeRatherThanTheDefault()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness
             .getViewCommitEngine()
@@ -250,7 +250,7 @@ public class ViewCommitEngineCommitTest {
    */
   @Test
   void replaceResolvesFileIoFromThePublishedRowStorageNotTheIncomingValue()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness
             .getViewCommitEngine()
@@ -283,7 +283,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void eachMetadataFileIsVersionPrefixedAndCarriesItsOwnRandomUuid()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     ViewCommitResult replaced =
@@ -325,7 +325,7 @@ public class ViewCommitEngineCommitTest {
   /** A replace takes physical identity from the published row, so it can never reallocate. */
   @Test
   void replaceIgnoresConflictingCreateOnlyPhysicalFieldsAndPreservesThePublishedOnes()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     ViewMetadata createdMetadata = harness.readMetadata(created.getPointer().getMetadataLocation());
@@ -387,7 +387,7 @@ public class ViewCommitEngineCommitTest {
   @ParameterizedTest
   @MethodSource("systemPropertyEdits")
   void replaceRejectsSystemPropertyEditsBeforeNoOpDetection(String key, String edit)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
     Map<String, String> properties =
@@ -459,7 +459,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void replaceComparesSystemNamesIgnoringCaseButValuesExactly()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
     Map<String, String> properties = new LinkedHashMap<>();
@@ -593,7 +593,7 @@ public class ViewCommitEngineCommitTest {
   /** Asserts only resulting metadata: no candidate id, no max+1. */
   @Test
   void versionIdsAndHistoryAreAssignedByIcebergAcrossMateriallyDifferentDefinitions()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     ViewMetadata afterCreate = harness.readMetadata(created.getPointer().getMetadataLocation());
@@ -637,7 +637,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void identicalDefinitionReplaceIsANoOpThatWritesNothing()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     ViewMetadata afterCreate = harness.readMetadata(created.getPointer().getMetadataLocation());
@@ -704,7 +704,7 @@ public class ViewCommitEngineCommitTest {
   /** Build and comparison must normalize alike, or every namespace-less replace looks changed. */
   @Test
   void aNullDefaultNamespaceRoundTripsAsEmptyAndReplayingItIsANoOp()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness
             .getViewCommitEngine()
@@ -752,7 +752,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void removingAllUserPropertiesPersistsAndReplayIsANoOp()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     Map<String, String> initial = new LinkedHashMap<>();
     initial.put("a", "1");
     initial.put("keep", "yes");
@@ -801,7 +801,8 @@ public class ViewCommitEngineCommitTest {
   }
 
   @Test
-  void movingFromAnEmptyNamespaceToANonEmptyOneCommits() throws ViewSourceDialectMismatchException {
+  void movingFromAnEmptyNamespaceToANonEmptyOneCommits()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     harness
         .getViewCommitEngine()
         .commit(
@@ -832,7 +833,8 @@ public class ViewCommitEngineCommitTest {
 
   /** Persisted state changes even when Iceberg reuses the version id. */
   @Test
-  void propertyOnlyReplaceStillWritesAndPublishes() throws ViewSourceDialectMismatchException {
+  void propertyOnlyReplaceStillWritesAndPublishes()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
@@ -862,7 +864,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void replaceUpdatesSuppliedUserPropertiesAndRemovesOmittedOnes()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     Map<String, String> initial = new LinkedHashMap<>();
     initial.put("a", "1");
     initial.put("keep", "yes");
@@ -898,7 +900,8 @@ public class ViewCommitEngineCommitTest {
     return ViewTestFixtures.changedReplaceIntent(root, base).build();
   }
 
-  private ViewCommitResult createWithBothDialects() throws ViewSourceDialectMismatchException {
+  private ViewCommitResult createWithBothDialects()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     return harness
         .getViewCommitEngine()
         .commit(
@@ -910,7 +913,7 @@ public class ViewCommitEngineCommitTest {
   /** Asserts the NEW value persisted: a file appearing would also pass a stale write. */
   private void assertStructuralChangeIsNotANoOp(
       UnaryOperator<ViewCommitIntent.ViewCommitIntentBuilder> mutation, String changedField)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created = createWithBothDialects();
     HouseTable base = captureNeutral();
     int savesAfterCreate = harness.getHouseTableRepository().getSaveViewCalls();
@@ -1016,13 +1019,15 @@ public class ViewCommitEngineCommitTest {
   }
 
   @Test
-  void aChangedSchemaIsNotANoOp() throws ViewSourceDialectMismatchException {
+  void aChangedSchemaIsNotANoOp()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertStructuralChangeIsNotANoOp(
         builder -> builder.schema(ViewTestFixtures.schemaV2()), "schema");
   }
 
   @Test
-  void changedSqlTextIsNotANoOp() throws ViewSourceDialectMismatchException {
+  void changedSqlTextIsNotANoOp()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertStructuralChangeIsNotANoOp(
         builder -> builder.representations(ViewTestFixtures.sparkAndTrino(ViewTestFixtures.SQL_V2)),
         "SQL text");
@@ -1030,7 +1035,8 @@ public class ViewCommitEngineCommitTest {
 
   /** Only one representation's SQL changes, so a whole-set comparison would miss it. */
   @Test
-  void changedSqlInASingleRepresentationIsNotANoOp() throws ViewSourceDialectMismatchException {
+  void changedSqlInASingleRepresentationIsNotANoOp()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertStructuralChangeIsNotANoOp(
         builder ->
             builder.representations(
@@ -1041,7 +1047,8 @@ public class ViewCommitEngineCommitTest {
   }
 
   @Test
-  void anAddedRepresentationDialectIsNotANoOp() throws ViewSourceDialectMismatchException {
+  void anAddedRepresentationDialectIsNotANoOp()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     List<SqlViewRepresentationIntent> withPresto = new ArrayList<>(BOTH_DIALECTS_V1);
     withPresto.add(ViewTestFixtures.sql(ViewTestFixtures.SQL_V1, "presto"));
     assertStructuralChangeIsNotANoOp(
@@ -1065,7 +1072,7 @@ public class ViewCommitEngineCommitTest {
   @MethodSource("sourceDialectChangingReplacements")
   void aReplaceThatChangesTheSourceDialectIsRejectedBeforeAnyWrite(
       String caseName, UnaryOperator<ViewCommitIntent.ViewCommitIntentBuilder> mutation)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     createWithBothDialects();
     HouseTable base = captureNeutral();
     ViewCommitIntent intent =
@@ -1127,7 +1134,8 @@ public class ViewCommitEngineCommitTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("matchingNonDefaultSourceDialects")
   void aReplaceKeepingTheExactStoredSourceDialectIsAcceptedAndPreservesIt(
-      String caseName, String source) throws ViewSourceDialectMismatchException {
+      String caseName, String source)
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness
             .getViewCommitEngine()
@@ -1326,20 +1334,23 @@ public class ViewCommitEngineCommitTest {
   }
 
   @Test
-  void aChangedDefaultCatalogIsNotANoOp() throws ViewSourceDialectMismatchException {
+  void aChangedDefaultCatalogIsNotANoOp()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertStructuralChangeIsNotANoOp(
         builder -> builder.defaultCatalog("other_catalog"), "default catalog");
   }
 
   @Test
-  void aChangedDefaultNamespaceIsNotANoOp() throws ViewSourceDialectMismatchException {
+  void aChangedDefaultNamespaceIsNotANoOp()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertStructuralChangeIsNotANoOp(
         builder -> builder.defaultNamespace(Namespace.of("other_db")), "default namespace");
   }
 
   /** Identifier fields are in the schema but not the struct, so a column-only check misses them. */
   @Test
-  void aChangedIdentifierFieldSetIsNotANoOp() throws ViewSourceDialectMismatchException {
+  void aChangedIdentifierFieldSetIsNotANoOp()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     Schema withoutIdentifier =
         new Schema(
             Arrays.asList(
@@ -1390,7 +1401,7 @@ public class ViewCommitEngineCommitTest {
   /** A map keyed by dialect keeps only the last entry, so a repeat could compare equal. */
   @Test
   void aDuplicateDialectSubmissionIsRejectedRatherThanTreatedAsANoOp()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
@@ -1439,7 +1450,7 @@ public class ViewCommitEngineCommitTest {
   /** With the clock pinned, only the engine's monotonic guard can make this true. */
   @Test
   void aChangedReplaceAdvancesLastModifiedEvenWhenTheClockDoesNot()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     long fixedNow = 1_700_000_000_000L;
     ViewCommitEngine pinnedClock =
         new ViewCommitEngineImpl(
@@ -1487,7 +1498,7 @@ public class ViewCommitEngineCommitTest {
   /** The server stamps {@code replace.drop-dialect.allowed=false}; Iceberg enforces it. */
   @Test
   void replaceDroppingAPreviouslyStoredDialectIsRejected()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created = createWithBothDialects();
     HouseTable base = captureNeutral();
 
@@ -1550,7 +1561,7 @@ public class ViewCommitEngineCommitTest {
    */
   @Test
   void createStampsInitialVersionAndReplaceStampsThePriorExactPath()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     ViewMetadata createdMetadata = harness.readMetadata(created.getPointer().getMetadataLocation());
@@ -1628,7 +1639,7 @@ public class ViewCommitEngineCommitTest {
   /** A re-read or re-derived token would turn a conditional write into a blind one. */
   @Test
   void publishedPointerRowCarriesTheNewPathAndTheCapturedBaseAsExpectedVersion()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
 
@@ -1713,7 +1724,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void createPublishesInitialVersionAfterWritingItsFile()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
 
@@ -1731,7 +1742,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void everySuppliedRepresentationAndUserPropertyIsPersisted()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     Map<String, String> userProperties = new LinkedHashMap<>();
     userProperties.put("owner", "team-a");
     userProperties.put("comment", "a view");
@@ -1761,7 +1772,7 @@ public class ViewCommitEngineCommitTest {
   /** The published file, parsed back, carries the whole submitted definition and identity. */
   @Test
   void aCommittedViewRoundTripsThroughTheParserWithTheSameDefinition()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created = createWithBothDialects();
     String publishedLocation =
         harness.getHouseTableRepository().peek(DB, VIEW).get().getTableLocation();
@@ -1808,7 +1819,7 @@ public class ViewCommitEngineCommitTest {
    */
   @Test
   void changedReplaceOnAStaleButReadableBaseFailsAtTheSwapAfterWritingItsCandidate()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable staleBase = captureNeutral();
@@ -2187,7 +2198,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void aCaseOnlyDifferentSnapshotKeyIsAcceptedOnAReplaceNoOp()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
     HouseTable caseShifted = base.toBuilder().databaseId("VIEWDB").tableId("V1").build();
@@ -2217,37 +2228,37 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void aCanonicalViewSnapshotWithANullPointerIsMalformedState()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertMalformedFieldIsRejected(builder -> builder.tableLocation(null), "tableLocation");
   }
 
   @Test
   void aCanonicalViewSnapshotWithAnEmptyPointerIsMalformedState()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertMalformedFieldIsRejected(builder -> builder.tableLocation(""), "tableLocation");
   }
 
   @Test
   void aCanonicalViewSnapshotWithAWhitespacePointerIsMalformedState()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertMalformedFieldIsRejected(builder -> builder.tableLocation("   "), "tableLocation");
   }
 
   @Test
   void aCanonicalViewSnapshotWithANullStorageIsMalformedState()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertMalformedFieldIsRejected(builder -> builder.storageType(null), "storageType");
   }
 
   @Test
   void aCanonicalViewSnapshotWithAnEmptyStorageIsMalformedState()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertMalformedFieldIsRejected(builder -> builder.storageType(""), "storageType");
   }
 
   @Test
   void aCanonicalViewSnapshotWithAWhitespaceStorageIsMalformedState()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     assertMalformedFieldIsRejected(builder -> builder.storageType("   "), "storageType");
   }
 
@@ -2258,7 +2269,7 @@ public class ViewCommitEngineCommitTest {
    */
   private void assertMalformedFieldIsRejected(
       UnaryOperator<HouseTable.HouseTableBuilder> mutation, String field)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
     HouseTable malformed = mutation.apply(base.toBuilder()).build();
@@ -2290,7 +2301,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void aCanonicalViewSnapshotWithUnknownStorageKeepsItsRealError()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
     HouseTable badStorage = base.toBuilder().storageType("no-such-storage").build();
@@ -2322,7 +2333,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void aChangedReplaceUsesTheCapturedTableLocationNotTheRowTableVersionAsTheSwapToken()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
@@ -2365,7 +2376,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void aReplaceWhoseCapturedFileIsMissingPropagatesTheReadFailureWithNoFallback()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     // A healthy view exists, so a fallback to the live pointer would be observable.
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable healthy = harness.getHouseTableRepository().peek(DB, VIEW).get();
@@ -2398,7 +2409,8 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void aReplaceWhoseCapturedFileIsCorruptPropagatesTheParseFailureWithNoFallback()
-      throws IOException, ViewSourceDialectMismatchException {
+      throws IOException, ViewSourceDialectMismatchException,
+          ViewSystemPropertiesMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable healthy = harness.getHouseTableRepository().peek(DB, VIEW).get();
     Path corruptPath = root.resolve("corrupt").resolve("00001-corrupt.metadata.json");
@@ -2459,7 +2471,7 @@ public class ViewCommitEngineCommitTest {
   /** A valid REPLACE with every CREATE-only input null keeps the captured identity and creator. */
   @Test
   void aReplaceIgnoresNullCreateOnlyInputsAndPreservesTheStoredCreator()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult created =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     ViewMetadata createdMetadata = harness.readMetadata(created.getPointer().getMetadataLocation());
@@ -2506,7 +2518,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void aNoOpAgainstAChangedSnapshotReturnsTheCapturedPointerAndLeavesTheStoreUntouched()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult a =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
@@ -2541,7 +2553,8 @@ public class ViewCommitEngineCommitTest {
   }
 
   @Test
-  void aNoOpAgainstADeletedSnapshotDoesNotResurrectIt() throws ViewSourceDialectMismatchException {
+  void aNoOpAgainstADeletedSnapshotDoesNotResurrectIt()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult a =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
@@ -2573,7 +2586,7 @@ public class ViewCommitEngineCommitTest {
 
   @Test
   void aNoOpAgainstARecreatedSnapshotDoesNotRepublishTheCapturedOne()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult a =
         harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureNeutral();
