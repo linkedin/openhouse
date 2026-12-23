@@ -3,6 +3,7 @@ package com.linkedin.openhouse.tables.mock.service;
 import static com.linkedin.openhouse.tables.mock.RequestConstants.*;
 
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
@@ -73,7 +74,8 @@ public class IcebergSnapshotsServiceTest {
   }
 
   @Test
-  public void testTableCreated() throws SystemOnlyLockAccessDeniedException {
+  public void testTableCreated()
+      throws HistoricPartitionColumnRemovedException, SystemOnlyLockAccessDeniedException {
     final IcebergSnapshotsRequestBody requestBody =
         TEST_ICEBERG_SNAPSHOTS_INITIAL_VERSION_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
@@ -96,7 +98,7 @@ public class IcebergSnapshotsServiceTest {
   }
 
   @Test
-  public void testPutTableExceptionHandling() {
+  public void testPutTableExceptionHandling() throws HistoricPartitionColumnRemovedException {
     final IcebergSnapshotsRequestBody requestBody =
         TEST_ICEBERG_SNAPSHOTS_INITIAL_VERSION_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
@@ -125,7 +127,8 @@ public class IcebergSnapshotsServiceTest {
   }
 
   @Test
-  public void testPutTableSnapshotsValidationExceptionHandling() {
+  public void testPutTableSnapshotsValidationExceptionHandling()
+      throws HistoricPartitionColumnRemovedException {
     final IcebergSnapshotsRequestBody requestBody =
         TEST_ICEBERG_SNAPSHOTS_INITIAL_VERSION_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
@@ -145,7 +148,8 @@ public class IcebergSnapshotsServiceTest {
   }
 
   @Test
-  public void testTableUpdated() throws SystemOnlyLockAccessDeniedException {
+  public void testTableUpdated()
+      throws HistoricPartitionColumnRemovedException, SystemOnlyLockAccessDeniedException {
     final IcebergSnapshotsRequestBody requestBody = TEST_ICEBERG_SNAPSHOTS_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
     final String tableId = requestBody.getCreateUpdateTableRequestBody().getTableId();
@@ -175,7 +179,7 @@ public class IcebergSnapshotsServiceTest {
 
   @Test
   public void testReplaceCommitChecksUpdateTableMetadataPrivilege()
-      throws SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, SystemOnlyLockAccessDeniedException {
     final IcebergSnapshotsRequestBody base = TEST_ICEBERG_SNAPSHOTS_REQUEST_BODY;
     final IcebergSnapshotsRequestBody requestBody =
         IcebergSnapshotsRequestBody.builder()
@@ -210,7 +214,8 @@ public class IcebergSnapshotsServiceTest {
   }
 
   @Test
-  public void testTableUpdatedForLockedTableThrowsException() {
+  public void testTableUpdatedForLockedTableThrowsException()
+      throws HistoricPartitionColumnRemovedException {
     final IcebergSnapshotsRequestBody requestBody = TEST_ICEBERG_SNAPSHOTS_REQUEST_BODY_FOR_LOCKED;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
     final String tableId = requestBody.getCreateUpdateTableRequestBody().getTableId();
@@ -239,7 +244,8 @@ public class IcebergSnapshotsServiceTest {
   }
 
   @Test
-  public void testReplaceCommitOnLockedTableThrowsException() {
+  public void testReplaceCommitOnLockedTableThrowsException()
+      throws HistoricPartitionColumnRemovedException {
     // A CREATE OR REPLACE (RTAS) against a locked table must be rejected just like a normal write.
     // Regression guard for the gap where the replace-commit path bypassed the table lock and could
     // silently overwrite a locked table.
@@ -281,7 +287,8 @@ public class IcebergSnapshotsServiceTest {
   private void verifyCalls(
       TableDtoPrimaryKey expectedKey,
       String expectedTableCreator,
-      CreateUpdateTableRequestBody expectedRequestBody) {
+      CreateUpdateTableRequestBody expectedRequestBody)
+      throws HistoricPartitionColumnRemovedException {
     Mockito.verify(mockRepository, Mockito.times(1)).findById(Mockito.eq(expectedKey));
     Mockito.verify(mockRepository, Mockito.times(1)).save(tableDtoArgumentCaptor.capture());
 

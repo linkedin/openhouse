@@ -5,6 +5,7 @@ import static com.linkedin.openhouse.tables.model.TableModelConstants.buildTable
 
 import com.linkedin.openhouse.cluster.storage.StorageManager;
 import com.linkedin.openhouse.cluster.storage.StorageType;
+import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.HouseTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.repository.HouseTableRepository;
@@ -37,7 +38,7 @@ public class DualStorageTest {
   @Autowired TablesMapper tablesMapper;
 
   @Test
-  public void testCreateDropTableDualStorage() {
+  public void testCreateDropTableDualStorage() throws HistoricPartitionColumnRemovedException {
 
     // Test create table
     // db.table should be created on hdfs storage

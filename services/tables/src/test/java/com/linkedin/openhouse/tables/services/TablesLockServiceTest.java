@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
@@ -33,7 +34,7 @@ class TablesLockServiceTest {
   private TableDto table;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws HistoricPartitionColumnRemovedException {
     service = new TablesServiceImpl();
     service.openHouseInternalRepository = mock(OpenHouseInternalRepository.class);
     service.authorizationUtils = mock(AuthorizationUtils.class);
@@ -56,7 +57,7 @@ class TablesLockServiceTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void unlockRequiresLockAdminBeforeMutation(boolean reasonTargeted)
-      throws OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException {
     withLock(
         reasonTargeted
             ? systemOnlyLock()
@@ -80,7 +81,8 @@ class TablesLockServiceTest {
 
   @Test
   void systemOnlyUsesExistingLockAuthorizationAndMetadataVersion()
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException {
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     TableDto saved = savedTable();
     assertEquals(LockReason.SYSTEM_ONLY, saved.getPolicies().getLockState().getReason());
@@ -93,7 +95,8 @@ class TablesLockServiceTest {
   @ParameterizedTest
   @CsvSource({"original-uuid,", ",123", "original-uuid,123"})
   void conditionalLockUsesTheCheckedMetadataVersion(String uuid, Long created)
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException {
     service.createLock("db", "table", conditionalRequest(uuid, created), OWNER);
     TableDto saved = savedTable();
     assertEquals("metadata-v1", saved.getTableVersion());
@@ -102,7 +105,8 @@ class TablesLockServiceTest {
 
   @ParameterizedTest
   @CsvSource({"replacement-uuid,123", "original-uuid,124", "replacement-uuid,", ",124"})
-  void conditionalLockRejectsChangedIdentityBeforeIdempotentSuccess(String uuid, Long created) {
+  void conditionalLockRejectsChangedIdentityBeforeIdempotentSuccess(String uuid, Long created)
+      throws HistoricPartitionColumnRemovedException {
     withLock(systemOnlyLock());
     assertThrows(
         EntityConcurrentModificationException.class,
@@ -112,7 +116,8 @@ class TablesLockServiceTest {
 
   @ParameterizedTest
   @CsvSource({"replacement,124", "' ',0"})
-  void conditionalLockChecksAuthorizationBeforeIdentity(String uuid, Long created) {
+  void conditionalLockChecksAuthorizationBeforeIdentity(String uuid, Long created)
+      throws HistoricPartitionColumnRemovedException {
     withLock(systemOnlyLock());
     doThrow(new AccessDeniedException("denied"))
         .when(service.authorizationUtils)
@@ -125,7 +130,8 @@ class TablesLockServiceTest {
 
   @ParameterizedTest
   @CsvSource({"' ',", ",0", "original-uuid,-1"})
-  void invalidLockPreconditionsCannotBecomeAnUnconditionalLock(String uuid, Long created) {
+  void invalidLockPreconditionsCannotBecomeAnUnconditionalLock(String uuid, Long created)
+      throws HistoricPartitionColumnRemovedException {
     assertThrows(
         RequestValidationFailureException.class,
         () -> service.createLock("db", "table", conditionalRequest(uuid, created), OWNER));
@@ -134,7 +140,8 @@ class TablesLockServiceTest {
 
   @Test
   void matchingSystemOnlyCreationIsIdempotent()
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException {
     withLock(systemOnlyLock());
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     verify(service.authorizationUtils).checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
@@ -143,7 +150,8 @@ class TablesLockServiceTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  void activeLockReasonsCannotReplaceEachOther(boolean existingSystemOnly) {
+  void activeLockReasonsCannotReplaceEachOther(boolean existingSystemOnly)
+      throws HistoricPartitionColumnRemovedException {
     withLock(
         existingSystemOnly
             ? systemOnlyLock()
@@ -163,7 +171,8 @@ class TablesLockServiceTest {
 
   @Test
   void legacyStillUpdatesLegacy()
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.createLock("db", "table", legacyRequest(), OWNER);
     LockState lock = savedTable().getPolicies().getLockState();
@@ -172,7 +181,7 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void legacyDeleteRefusesSystemOnly() {
+  void legacyDeleteRefusesSystemOnly() throws HistoricPartitionColumnRemovedException {
     withLock(LockState.builder().locked(true).reason(LockReason.SYSTEM_ONLY).build());
     LockConflictException exception =
         assertThrows(LockConflictException.class, () -> service.deleteLock("db", "table", OWNER));
@@ -184,14 +193,15 @@ class TablesLockServiceTest {
 
   @Test
   void legacyDeleteStillRemovesNullReasonLock()
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.deleteLock("db", "table", OWNER);
     assertNull(savedTable().getPolicies().getLockState());
   }
 
   @Test
-  void lockAdministrationStillRequiresLockAdmin() {
+  void lockAdministrationStillRequiresLockAdmin() throws HistoricPartitionColumnRemovedException {
     doThrow(new AccessDeniedException("denied"))
         .when(service.authorizationUtils)
         .checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
@@ -210,7 +220,8 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void reasonTargetedUnlockRejectsMismatchedReason() {
+  void reasonTargetedUnlockRejectsMismatchedReason()
+      throws HistoricPartitionColumnRemovedException {
     withLock(systemOnlyLock());
     LockConflictException exception =
         assertThrows(
@@ -222,7 +233,8 @@ class TablesLockServiceTest {
 
   @Test
   void reasonTargetedUnlockIsANoOpWhenInactive()
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException {
     withLock(LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, OWNER);
     verify(service.openHouseInternalRepository, never()).save(any());
@@ -230,7 +242,8 @@ class TablesLockServiceTest {
 
   @Test
   void reasonTargetedUnlockUsesExistingAuthorizationAndMetadataVersion()
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException {
     withLock(systemOnlyLock());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, "another-admin");
     TableDto saved = savedTable();
@@ -242,7 +255,8 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void reasonTargetedUnlockChecksAuthorizationBeforeReason() {
+  void reasonTargetedUnlockChecksAuthorizationBeforeReason()
+      throws HistoricPartitionColumnRemovedException {
     withLock(systemOnlyLock());
     doThrow(new AccessDeniedException("denied"))
         .when(service.authorizationUtils)
@@ -256,7 +270,7 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void reasonTargetedUnlockStillRefusesReplicas() {
+  void reasonTargetedUnlockStillRefusesReplicas() throws HistoricPartitionColumnRemovedException {
     withLock(systemOnlyLock());
     table = table.toBuilder().tableType(TableType.REPLICA_TABLE).build();
     assertThrows(
@@ -301,7 +315,7 @@ class TablesLockServiceTest {
     table = table.toBuilder().policies(Policies.builder().lockState(lock).build()).build();
   }
 
-  private TableDto savedTable() {
+  private TableDto savedTable() throws HistoricPartitionColumnRemovedException {
     ArgumentCaptor<TableDto> captor = ArgumentCaptor.forClass(TableDto.class);
     verify(service.openHouseInternalRepository).save(captor.capture());
     return captor.getValue();

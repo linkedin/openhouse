@@ -1,7 +1,7 @@
 package com.linkedin.openhouse.common.exception;
 
 /** An RTAS request drops a source column referenced by a current or historical partition spec. */
-public class HistoricPartitionColumnRemovedException extends RuntimeException {
+public class HistoricPartitionColumnRemovedException extends Exception {
   private final String columnName;
 
   public HistoricPartitionColumnRemovedException(String columnName) {

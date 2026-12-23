@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
@@ -83,7 +84,8 @@ public interface TablesApiHandler {
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
-      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException;
+      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException;
 
   /**
    * Function to Create/Update Table Resource in a given databaseId
@@ -98,7 +100,8 @@ public interface TablesApiHandler {
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException;
+      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException;
 
   /**
    * Function to Delete a Table Resource identified by tableId in a given databaseId
@@ -180,7 +183,8 @@ public interface TablesApiHandler {
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdator)
-      throws LockConflictException, OpenHouseCommitStateUnknownException;
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException;
 
   /**
    * Function to Delete a Table lock Resource identified by tableId in a given databaseId
@@ -191,7 +195,8 @@ public interface TablesApiHandler {
    * @return empty body on successful delete
    */
   ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
-      throws LockConflictException, OpenHouseCommitStateUnknownException;
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException;
 
   /**
    * Remove a table lock only when its reason matches, using existing lock authorization.
@@ -204,7 +209,8 @@ public interface TablesApiHandler {
    */
   ApiResponse<Void> deleteLock(
       String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
-      throws LockConflictException, OpenHouseCommitStateUnknownException;
+      throws HistoricPartitionColumnRemovedException, LockConflictException,
+          OpenHouseCommitStateUnknownException;
 
   /**
    * Function to perform a paginated search on soft deleted tables in a given database ID, with
