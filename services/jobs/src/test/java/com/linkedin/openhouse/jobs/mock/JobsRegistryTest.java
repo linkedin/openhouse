@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.jobs.mock;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
+import com.linkedin.openhouse.cluster.storage.exception.ConfigMismatchException;
 import com.linkedin.openhouse.cluster.storage.filesystem.FsStorageProvider;
 import com.linkedin.openhouse.cluster.storage.filesystem.HdfsStorageProvider;
 import com.linkedin.openhouse.jobs.config.JobLaunchConf;
@@ -29,7 +30,7 @@ public class JobsRegistryTest {
   @Autowired private FsStorageProvider fsStorageProvider;
 
   @Test
-  void testShouldCreateLaunchConf() {
+  void testShouldCreateLaunchConf() throws ConfigMismatchException {
     Map<String, String> propertyMap = fsStorageProvider.storageProperties();
     propertyMap.put("fs.defaultFS", "default");
     JobsRegistry jobsRegistry = JobsRegistry.from(properties, propertyMap);
@@ -56,7 +57,7 @@ public class JobsRegistryTest {
   }
 
   @Test
-  void testDefaultLaunchConfUnmodified() {
+  void testDefaultLaunchConfUnmodified() throws ConfigMismatchException {
     Map<String, String> propertyMap = fsStorageProvider.storageProperties();
     propertyMap.put("fs.defaultFS", "default");
     JobsRegistry jobsRegistry = JobsRegistry.from(properties, propertyMap);
@@ -80,7 +81,7 @@ public class JobsRegistryTest {
   }
 
   @Test
-  void testLaunchConfShouldHaveTrashDirForOFD() {
+  void testLaunchConfShouldHaveTrashDirForOFD() throws ConfigMismatchException {
     Map<String, String> propertyMap = fsStorageProvider.storageProperties();
     propertyMap.put("fs.defaultFS", "default");
     JobsRegistry jr = JobsRegistry.from(properties, propertyMap);
@@ -92,7 +93,7 @@ public class JobsRegistryTest {
   }
 
   @Test
-  void testCreateLaunchConfOverwriteConf() {
+  void testCreateLaunchConfOverwriteConf() throws ConfigMismatchException {
     Map<String, String> propertyMap = fsStorageProvider.storageProperties();
     propertyMap.put("fs.defaultFS", "default");
     JobsRegistry jobsRegistry = JobsRegistry.from(properties, propertyMap);

@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.cluster.storage.filesystem;
 
 import com.linkedin.openhouse.cluster.storage.StorageProvider;
+import com.linkedin.openhouse.cluster.storage.exception.ConfigMismatchException;
 import java.util.Map;
 import org.apache.hadoop.fs.FileSystem;
 
@@ -20,5 +21,5 @@ public interface FsStorageProvider extends StorageProvider<FileSystem> {
   String rootPath();
 
   /** @return The list of storage properties set in configurations for Openhouse backed Storage . */
-  Map<String, String> storageProperties();
+  Map<String, String> storageProperties() throws ConfigMismatchException;
 }

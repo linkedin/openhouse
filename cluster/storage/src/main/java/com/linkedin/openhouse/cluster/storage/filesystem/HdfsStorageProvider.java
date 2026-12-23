@@ -46,7 +46,7 @@ public class HdfsStorageProvider implements FsStorageProvider {
   }
 
   @Override
-  public Map<String, String> storageProperties() {
+  public Map<String, String> storageProperties() throws ConfigMismatchException {
     try {
       initializeClient();
       return this.storageProperties;
@@ -56,7 +56,7 @@ public class HdfsStorageProvider implements FsStorageProvider {
   }
 
   @Override
-  public FileSystem storageClient() {
+  public FileSystem storageClient() throws ConfigMismatchException {
     try {
       initializeClient();
       return this.fs;
@@ -65,7 +65,7 @@ public class HdfsStorageProvider implements FsStorageProvider {
     }
   }
 
-  private synchronized void initializeClient() throws IOException {
+  private synchronized void initializeClient() throws IOException, ConfigMismatchException {
     if (fs == null) {
       storageProperties = new HashMap<>();
       if ("hadoop".equals(clusterProperties.getClusterStorageType())) {
