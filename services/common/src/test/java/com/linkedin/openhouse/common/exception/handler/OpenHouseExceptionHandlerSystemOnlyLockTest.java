@@ -18,7 +18,8 @@ class OpenHouseExceptionHandlerSystemOnlyLockTest {
   @Test
   void systemOnlyDenialPreservesTheErrorBody() {
     ResponseEntity<ErrorResponseBody> response =
-        handler.handleSystemOnlyLockAccessDenied(new SystemOnlyLockAccessDeniedException(MESSAGE));
+        handler.handleUnsupportedClientOperationException(
+            new SystemOnlyLockAccessDeniedException(MESSAGE));
     assertEquals(HttpStatus.LOCKED, response.getStatusCode());
     ErrorResponseBody body = response.getBody();
     assertNotNull(body);

@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.repository;
 
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
+import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
 import com.linkedin.openhouse.tables.model.TableDto;
@@ -20,7 +21,8 @@ import org.springframework.stereotype.Repository;
 public interface OpenHouseInternalRepository {
 
   TableDto save(TableDto tableDto)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException;
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          UnsupportedClientOperationException;
 
   Optional<TableDto> findById(TableDtoPrimaryKey tableDtoPrimaryKey);
 

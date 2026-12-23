@@ -109,7 +109,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     // Mock responses for different databaseIds to emulate different responses.
     switch (databaseId) {
       case "d200":
@@ -138,7 +138,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetTableResponseBody>builder()
@@ -182,7 +182,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws SystemOnlyLockAccessDeniedException {
+      throws UnsupportedClientOperationException {
     switch (fromDatabaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -206,7 +206,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String databaseId,
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
-      String actingPrincipal) {
+      String actingPrincipal)
+      throws UnsupportedClientOperationException {
     switch (databaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

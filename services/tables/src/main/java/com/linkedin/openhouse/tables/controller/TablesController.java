@@ -7,6 +7,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
+import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -200,7 +201,7 @@ public class TablesController {
           @RequestBody
           CreateUpdateTableRequestBody createUpdateTableRequestBody)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.createTable(
@@ -243,7 +244,7 @@ public class TablesController {
           @RequestBody
           CreateUpdateTableRequestBody createUpdateTableRequestBody)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.updateTable(
@@ -300,7 +301,7 @@ public class TablesController {
       @Parameter(description = "Table ID", required = true) @PathVariable String fromTableId,
       @RequestParam(value = "toDatabaseId") String toDatabaseId,
       @RequestParam(value = "toTableId") String toTableId)
-      throws SystemOnlyLockAccessDeniedException {
+      throws UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.renameTable(
@@ -370,7 +371,8 @@ public class TablesController {
               required = true,
               schema = @Schema(implementation = UpdateAclPoliciesRequestBody.class))
           @RequestBody
-          UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody) {
+          UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody)
+      throws UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.updateAclPolicies(
@@ -438,7 +440,8 @@ public class TablesController {
           @RequestBody
           CreateUpdateLockRequestBody createUpdateLockRequestBody)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException {
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.createLock(
@@ -466,7 +469,8 @@ public class TablesController {
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException {
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(databaseId, tableId, extractAuthenticatedUserPrincipal());
     return new ResponseEntity<>(
@@ -495,7 +499,8 @@ public class TablesController {
       @Parameter(description = "Expected lock reason", required = true) @PathVariable
           LockReason reason)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException {
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(
             databaseId, tableId, reason, extractAuthenticatedUserPrincipal());

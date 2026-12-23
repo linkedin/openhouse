@@ -6,6 +6,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
+import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
@@ -86,7 +87,7 @@ public interface TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException;
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException;
 
   /**
    * Function to Create/Update Table Resource in a given databaseId
@@ -102,7 +103,7 @@ public interface TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException;
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException;
 
   /**
    * Function to Delete a Table Resource identified by tableId in a given databaseId
@@ -131,7 +132,7 @@ public interface TablesApiHandler {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws SystemOnlyLockAccessDeniedException;
+      throws UnsupportedClientOperationException;
   /**
    * Function to update aclPolicy on a Table Resource identified by tableId in a given databaseId.
    *
@@ -145,7 +146,8 @@ public interface TablesApiHandler {
       String databaseId,
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
-      String actingPrincipal);
+      String actingPrincipal)
+      throws UnsupportedClientOperationException;
 
   /**
    * Function to list aclPolicies on a Table Resource identified by tableId in a given databaseId.
@@ -185,7 +187,8 @@ public interface TablesApiHandler {
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException;
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException;
 
   /**
    * Function to Delete a Table lock Resource identified by tableId in a given databaseId
@@ -197,7 +200,8 @@ public interface TablesApiHandler {
    */
   ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException;
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException;
 
   /**
    * Remove a table lock only when its reason matches, using existing lock authorization.
@@ -211,7 +215,8 @@ public interface TablesApiHandler {
   ApiResponse<Void> deleteLock(
       String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException;
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException;
 
   /**
    * Function to perform a paginated search on soft deleted tables in a given database ID, with

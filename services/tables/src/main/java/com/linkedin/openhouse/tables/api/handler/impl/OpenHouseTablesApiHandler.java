@@ -7,6 +7,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
+import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -116,7 +117,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     tablesApiValidator.validateCreateTable(
         clusterProperties.getClusterName(), databaseId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =
@@ -135,7 +136,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     tablesApiValidator.validateUpdateTable(
         clusterProperties.getClusterName(), databaseId, tableId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =
@@ -162,7 +163,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws SystemOnlyLockAccessDeniedException {
+      throws UnsupportedClientOperationException {
     tablesApiValidator.validateRenameTable(fromDatabaseId, fromTableId, toDatabaseId, toTableId);
     tableService.renameTable(fromDatabaseId, fromTableId, toDatabaseId, toTableId, actingPrincipal);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -173,7 +174,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String databaseId,
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
-      String actingPrincipal) {
+      String actingPrincipal)
+      throws UnsupportedClientOperationException {
     tablesApiValidator.validateUpdateAclPolicies(databaseId, tableId, updateAclPoliciesRequestBody);
     tableService.updateAclPolicies(
         databaseId, tableId, updateAclPoliciesRequestBody, actingPrincipal);
@@ -218,7 +220,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException {
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateCreateLock(databaseId, tableId, createUpdateLockRequestBody);
     tableService.createLock(databaseId, tableId, createUpdateLockRequestBody, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.CREATED).build();
@@ -227,7 +230,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   @Override
   public ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException {
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -237,7 +241,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   public ApiResponse<Void> deleteLock(
       String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException {
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, reason, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

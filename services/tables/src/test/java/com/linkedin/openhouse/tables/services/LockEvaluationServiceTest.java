@@ -130,7 +130,7 @@ class LockEvaluationServiceTest {
       nullValues = "NULL")
   void readAndOrdinaryWriteMatrix(String reason, String header, boolean canRead, boolean canWrite)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     lock(reason);
     declaration(header);
     if (canRead) {
@@ -170,7 +170,7 @@ class LockEvaluationServiceTest {
   })
   void systemOnlyReplacementAndRenameRequireDeclaration(String operation, boolean enabled)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     lock("SYSTEM_ONLY");
     declaration(enabled ? "SYSTEM" : null);
     if (enabled) {
@@ -191,7 +191,8 @@ class LockEvaluationServiceTest {
   @ParameterizedTest
   @ValueSource(strings = {"SYSTEM", "USER"})
   void systemOnlyDetailsNeverPrecedeReadOrWriteAuthorization(String actionType)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          UnsupportedClientOperationException {
     lock("SYSTEM_ONLY");
     declaration(actionType);
     permissions.remove(Privileges.GET_TABLE_METADATA);
@@ -208,7 +209,7 @@ class LockEvaluationServiceTest {
   @Test
   void systemOnlySystemActionRequiresDataPermissionsNotLockAdmin()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     lock("SYSTEM_ONLY");
     declaration("SYSTEM");
     permissions.remove(Privileges.LOCK_ADMIN);
@@ -220,7 +221,8 @@ class LockEvaluationServiceTest {
 
   @Test
   void legacyDeclarationKeepsLockAdminReadsAndPreAuthorizationWriteDenials()
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          UnsupportedClientOperationException {
     lock("LEGACY");
     declaration("SYSTEM");
     permissions.remove(Privileges.LOCK_ADMIN);
@@ -254,7 +256,7 @@ class LockEvaluationServiceTest {
   @Test
   void handlerMakesTheFinalSystemOnlyDecision()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          SystemOnlyLockAccessDeniedException {
+          UnsupportedClientOperationException {
     current = current.toBuilder().tableCreator("creator").build();
     lock("SYSTEM_ONLY");
     declaration("system");
@@ -328,7 +330,7 @@ class LockEvaluationServiceTest {
   @Test
   void messageDoesNotChooseTheLockReasonAndInactiveLocksDoNotBlock()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     current =
         current
             .toBuilder()
@@ -395,7 +397,7 @@ class LockEvaluationServiceTest {
 
   private void snapshotWrite(boolean replace)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          SystemOnlyLockAccessDeniedException {
+          UnsupportedClientOperationException {
     snapshots.putIcebergSnapshots(
         "db",
         "table",
@@ -408,7 +410,7 @@ class LockEvaluationServiceTest {
 
   private void write(String operation)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     switch (operation) {
       case "tableReplace":
         tables.putTable(request().toBuilder().stageReplace(true).build(), "owner", true);
@@ -425,7 +427,8 @@ class LockEvaluationServiceTest {
   }
 
   private void assertSavedLocks(int count)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          UnsupportedClientOperationException {
     ArgumentCaptor<TableDto> saved = ArgumentCaptor.forClass(TableDto.class);
     verify(repository, times(count)).save(saved.capture());
     for (TableDto dto : saved.getAllValues()) {
