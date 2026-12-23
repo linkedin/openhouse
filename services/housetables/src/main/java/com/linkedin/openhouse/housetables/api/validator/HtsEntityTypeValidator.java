@@ -24,7 +24,8 @@ public class HtsEntityTypeValidator {
    * @throws RequestValidationFailureException the payload is absent, or names a type its route does
    *     not serve
    */
-  public UserTable normalize(UserTable userTable, EntityType routeEntityType) {
+  public UserTable normalize(UserTable userTable, EntityType routeEntityType)
+      throws RequestValidationFailureException {
     if (userTable == null) {
       throw new RequestValidationFailureException(EMPTY_ENTITY_MESSAGE);
     }

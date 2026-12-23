@@ -10,6 +10,7 @@ import com.google.gson.JsonObject;
 import com.linkedin.openhouse.cluster.storage.Storage;
 import com.linkedin.openhouse.cluster.storage.StorageClient;
 import com.linkedin.openhouse.cluster.storage.StorageManager;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 import com.linkedin.openhouse.tables.utils.TableUUIDGenerator;
@@ -37,7 +38,7 @@ public class TableUUIDGeneratorMultiStorageTest {
   }
 
   @Test
-  public void testSuccessfullSpanshotPutMultiStorage() {
+  public void testSuccessfullSpanshotPutMultiStorage() throws RequestValidationFailureException {
     // Stub behavior for default storage
     when(defaultStorage.getClient()).thenReturn(defaultStorageClient);
     when(defaultStorageClient.getEndpoint()).thenReturn("");

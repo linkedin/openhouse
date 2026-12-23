@@ -65,7 +65,8 @@ public class NamespacesController {
   })
   @PostMapping(consumes = "application/json")
   public ResponseEntity<NamespaceMetadataResponse> createNamespace(
-      @RequestBody CreateNamespaceRequestBody request) throws AlreadyExistsException {
+      @RequestBody CreateNamespaceRequestBody request)
+      throws AlreadyExistsException, RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<NamespaceMetadataResponse> response =
         namespacesApiHandler.createNamespace(request);
     return new ResponseEntity<>(
@@ -139,7 +140,8 @@ public class NamespacesController {
   public ResponseEntity<NamespaceMetadataResponse> updateNamespace(
       @PathVariable("namespaceName") String namespaceName,
       @Valid @RequestBody UpdateNamespaceRequestBody request)
-      throws EntityConcurrentModificationException, NotFoundException {
+      throws EntityConcurrentModificationException, NotFoundException,
+          RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<NamespaceMetadataResponse> response =
         namespacesApiHandler.updateNamespace(namespaceName, request);
     return new ResponseEntity<>(

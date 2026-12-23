@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
@@ -45,8 +46,8 @@ public class CreateTableFeatureToggleTest {
   @Test
   void testFeatureToggleAllowsPreservedPropertyDuringCreation()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDto =
         TABLE_DTO
             .toBuilder()

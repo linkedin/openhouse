@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.api.validator;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
@@ -15,7 +16,7 @@ public interface TablesApiValidator {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if request is
    *     invalid
    */
-  void validateGetTable(String databaseId, String tableId);
+  void validateGetTable(String databaseId, String tableId) throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to get all Table Resources in a given databaseId by filters and
@@ -25,7 +26,7 @@ public interface TablesApiValidator {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if request is
    *     invalid
    */
-  void validateSearchTables(String databaseId);
+  void validateSearchTables(String databaseId) throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to get a Page of Table Resources in a given databaseId.
@@ -39,7 +40,8 @@ public interface TablesApiValidator {
    *     invalid
    */
   void validateSearchTables(
-      String databaseId, int page, int size, String sortBy, List<String> fields);
+      String databaseId, int page, int size, String sortBy, List<String> fields)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to create a Table Resource.
@@ -53,7 +55,8 @@ public interface TablesApiValidator {
   void validateCreateTable(
       String clusterId,
       String databaseId,
-      CreateUpdateTableRequestBody createUpdateTableRequestBody);
+      CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to update/create a Table Resource in a given databaseId
@@ -69,7 +72,8 @@ public interface TablesApiValidator {
       String clusterId,
       String databaseId,
       String tableId,
-      CreateUpdateTableRequestBody createUpdateTableRequestBody);
+      CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to drop a Table Resource with tableId in a given databaseId
@@ -79,7 +83,8 @@ public interface TablesApiValidator {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if request is
    *     invalid
    */
-  void validateDeleteTable(String databaseId, String tableId);
+  void validateDeleteTable(String databaseId, String tableId)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to rename a Table Resource
@@ -92,7 +97,8 @@ public interface TablesApiValidator {
    *     invalid
    */
   void validateRenameTable(
-      String fromDatabaseId, String fromTableId, String toDatabaseId, String toTableId);
+      String fromDatabaseId, String fromTableId, String toDatabaseId, String toTableId)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to update aclPolicy on a Table Resource with tableId in a given
@@ -105,7 +111,8 @@ public interface TablesApiValidator {
    *     invalid
    */
   void validateUpdateAclPolicies(
-      String databaseId, String tableId, UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody);
+      String databaseId, String tableId, UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to list aclPolicies on a Table resource with tableId in a given
@@ -114,7 +121,8 @@ public interface TablesApiValidator {
    * @param databaseId
    * @param tableId
    */
-  void validateGetAclPolicies(String databaseId, String tableId);
+  void validateGetAclPolicies(String databaseId, String tableId)
+      throws RequestValidationFailureException;
 
   /**
    * @param databaseId
@@ -122,7 +130,8 @@ public interface TablesApiValidator {
    * @param createUpdateLockRequestBody
    */
   void validateCreateLock(
-      String databaseId, String tableId, CreateUpdateLockRequestBody createUpdateLockRequestBody);
+      String databaseId, String tableId, CreateUpdateLockRequestBody createUpdateLockRequestBody)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to get a Page of Table Resources in a given databaseId.
@@ -136,7 +145,8 @@ public interface TablesApiValidator {
    *     invalid
    */
   void validateSearchSoftDeletedTables(
-      String databaseId, String tableId, int page, int size, String sortBy);
+      String databaseId, String tableId, int page, int size, String sortBy)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to purge a soft deleted table
@@ -147,5 +157,6 @@ public interface TablesApiValidator {
    * @throws com.linkedin.openhouse.common.exception.RequestValidationFailureException if request is
    *     invalid
    */
-  void validatePurgeSoftDeletedTable(String databaseId, String tableId, long purgeAfterMs);
+  void validatePurgeSoftDeletedTable(String databaseId, String tableId, long purgeAfterMs)
+      throws RequestValidationFailureException;
 }

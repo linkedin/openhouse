@@ -112,7 +112,8 @@ public class UserTablesServiceImpl implements UserTablesService {
 
   @Override
   public Pair<UserTableDto, Boolean> putUserView(UserTable userView)
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     if (userView.getExpectedMetadataLocation() != null) {
       throw new RequestValidationFailureException(
           "expectedMetadataLocation is only supported for table updates");
@@ -157,7 +158,8 @@ public class UserTablesServiceImpl implements UserTablesService {
 
   @Override
   public Pair<UserTableDto, Boolean> putUserTable(UserTable userTable)
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     if (userTable.getExpectedMetadataLocation() != null) {
       if (userTable.getTableVersion() != null) {
         throw new RequestValidationFailureException(
@@ -189,7 +191,8 @@ public class UserTablesServiceImpl implements UserTablesService {
    * invariant.
    */
   private Pair<UserTableDto, Boolean> persistTypedEntity(UserTable userTable, EntityType entityType)
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     Optional<UserTableRow> existingUserTableRow =
         htsJdbcRepository.findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
             userTable.getDatabaseId(), userTable.getTableId());

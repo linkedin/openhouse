@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
@@ -103,8 +104,8 @@ public class TableCountLimitTest {
   @Test
   void rejectsCreateAtLimitWithoutPersisting()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String db = newDatabase("at_limit");
     createTables(db, LIMIT);
 
@@ -130,8 +131,8 @@ public class TableCountLimitTest {
   @Test
   void restoreIsRefusedAtLimitAndSucceedsAfterDrop()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String db = newDatabase("restore");
     createTables(db, LIMIT);
     String restored = "t_seed_0";
@@ -160,8 +161,8 @@ public class TableCountLimitTest {
   @Test
   void rejectsStagedCreateAtLimit()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String db = newDatabase("staged");
     createTables(db, LIMIT);
     TableDto staged = STAGED_TABLE_DTO.toBuilder().databaseId(db).tableId("t_staged").build();
@@ -174,8 +175,8 @@ public class TableCountLimitTest {
   @Test
   void allowsCreateOverLimitWithActiveBypassToggle()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String db = newDatabase("bypass");
     createTables(db, LIMIT);
 
@@ -188,8 +189,8 @@ public class TableCountLimitTest {
   @Test
   void requestPropertyCannotSelfExempt()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String db = newDatabase("prop_bypass");
     createTables(db, LIMIT);
     TableDto bypass =
@@ -206,8 +207,8 @@ public class TableCountLimitTest {
   @Test
   void countsAreIsolatedPerDatabase()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String full = newDatabase("full");
     String other = newDatabase("other");
     createTables(full, LIMIT);
@@ -222,8 +223,8 @@ public class TableCountLimitTest {
   @Test
   void viewsAndSoftDeletedTablesDoNotCount()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String db = newDatabase("not_counted");
     createTables(db, 1);
     HouseTablePrimaryKey viewKey =
@@ -255,8 +256,8 @@ public class TableCountLimitTest {
   @Test
   void dropFreesCapacityAndUpdateStillWorksAtLimit()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String db = newDatabase("drop_update");
     List<TableDto> created = createTables(db, LIMIT);
     TableDto first = created.get(0);
@@ -347,8 +348,8 @@ public class TableCountLimitTest {
   /** Creates {@code count} tables below the limit, so setup itself never needs a bypass. */
   private List<TableDto> createTables(String db, int count)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     List<TableDto> created = new ArrayList<>();
     for (int i = 0; i < count; i++) {
       created.add(openHouseInternalRepository.save(dto(db, "t_seed_" + i, false)));

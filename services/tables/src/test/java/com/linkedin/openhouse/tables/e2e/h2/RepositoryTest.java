@@ -129,8 +129,8 @@ public class RepositoryTest {
   @ValueSource(booleans = {true, false})
   void onlyConditionalLockRejectsARebasedPolicyUpdate(boolean conditional)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto created =
         openHouseInternalRepository.save(
             TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build());
@@ -175,8 +175,8 @@ public class RepositoryTest {
   @ValueSource(strings = {"true", "false"})
   void testColumnDefaultPropertyCanBeAssignedOnceOnExistingTable(String value)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     TableDto created =
         openHouseInternalRepository.save(
@@ -254,8 +254,8 @@ public class RepositoryTest {
   @MethodSource("changesToCommittedTrue")
   void testCommittedTrueColumnDefaultPropertyCannotBeChanged(Write write, String proposed)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     Map<String, String> properties = new HashMap<>();
     properties.put(property, "true");
@@ -331,8 +331,8 @@ public class RepositoryTest {
   @MethodSource("changesToCommittedFalse")
   void testCommittedFalseColumnDefaultPropertyCanBeChanged(Write write, String proposed)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     Map<String, String> properties = new HashMap<>();
     properties.put(property, "false");
@@ -389,8 +389,8 @@ public class RepositoryTest {
   @MethodSource("writesWithAndWithoutTheOverride")
   void testOverrideHeaderBypassesColumnDefaultImmutability(Write write, boolean override)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     TableDto created =
         openHouseInternalRepository.save(
@@ -451,8 +451,8 @@ public class RepositoryTest {
   @ValueSource(strings = {"true", "false"})
   void testReplacePreservesCommittedColumnDefaultProperty(String value)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String property = ReadBridgeConfigResolver.COLUMN_DEFAULTS_CAPABILITY_PROP;
     TableDto created =
         openHouseInternalRepository.save(
@@ -546,8 +546,8 @@ public class RepositoryTest {
   @Test
   public void testUpdateTableWithModifiedPoliciesInTablePropsBlocked()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Create a table with policies
     TableDto createDto =
         TABLE_DTO
@@ -588,8 +588,8 @@ public class RepositoryTest {
   @Test
   public void testReplaceMergesExistingPolicies()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Create a table with a retention policy and RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -639,8 +639,8 @@ public class RepositoryTest {
   @Test
   public void testReplaceAppliesRequestedPolicies()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Create a table with a retention policy (count=3) and RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -697,8 +697,8 @@ public class RepositoryTest {
   @Test
   public void testReplaceWithPartialPoliciesPreservesSharing()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Create a table with sharing enabled AND a retention policy, RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -761,8 +761,8 @@ public class RepositoryTest {
   @Test
   public void testReplaceWithPartialPoliciesPreservesOmittedPlanes()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Create a table with BOTH a retention and a history policy, RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -831,8 +831,8 @@ public class RepositoryTest {
   @Test
   public void testReplaceOverwritesColumnTags()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Create a table whose only policy is a column tag on col1, RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -896,8 +896,8 @@ public class RepositoryTest {
   @Test
   public void testReplaceWithPartialPoliciesPreservesColumnTags()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Create a table whose only policy is a column tag on col1, RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -961,8 +961,8 @@ public class RepositoryTest {
   @Test
   public void testReplaceFailsWhenRetentionColumnDroppedFromSchema()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // A table whose retention policy points at a column, with RTAS enabled.
     Schema oldSchema =
         new Schema(
@@ -1029,8 +1029,8 @@ public class RepositoryTest {
   @Test
   public void testReplaceFailsWhenTimePartitioningDropped()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // A time-partitioned table with a plain retention policy, with RTAS enabled.
     Map<String, String> props = new HashMap<>();
     props.put(CatalogConstants.RTAS_ENABLED_TABLE_PROP, "true");
@@ -1078,8 +1078,8 @@ public class RepositoryTest {
   @Test
   public void testReplaceSucceedsWhenRetentionColumnRetained()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Same setup as testReplaceFailsWhenRetentionColumnDroppedFromSchema, except the new schema
     // keeps the retention column. The replace must be allowed.
     Schema schema =
@@ -1145,8 +1145,8 @@ public class RepositoryTest {
   @Test
   public void testReplacePartitionColumnDropEnabledAllowsReplacement()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDtoPrimaryKey primaryKey =
         getPrimaryKey(TABLE_DTO.toBuilder().tableId("tblPartitionColumnDropEnabled").build());
     try {
@@ -1179,8 +1179,8 @@ public class RepositoryTest {
   @Test
   public void testReplacePartitionColumnDropDisabledIsRejected()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDtoPrimaryKey primaryKey =
         getPrimaryKey(TABLE_DTO.toBuilder().tableId("tblPartitionColumnDropDisabled").build());
     try {
@@ -1217,8 +1217,8 @@ public class RepositoryTest {
   @Test
   public void testOpenHouseRepository()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto creationDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
 
     openHouseInternalRepository.save(creationDTO);
@@ -1244,8 +1244,8 @@ public class RepositoryTest {
   @Test
   public void testConcurrentRepoOps()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto creationDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     TableDtoPrimaryKey key = getPrimaryKey(creationDTO);
     openHouseInternalRepository.save(creationDTO);
@@ -1274,8 +1274,8 @@ public class RepositoryTest {
   @Test
   public void testTblPropsCornerCases()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Map<String, String> userProps = new HashMap<>();
     userProps.put("tableId", "foo"); /* make sure such key shouldn't confuse table service*/
     userProps.put(
@@ -1309,8 +1309,8 @@ public class RepositoryTest {
   @Test
   public void testOpenHouseInvalidClusteringEvolution()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
 
     TableDto tableDto =
         openHouseInternalRepository.save(
@@ -1369,8 +1369,8 @@ public class RepositoryTest {
   @Test
   public void testOpenHouseInvalidTimePartitioningEvolution()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto createTableDto = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     TableDto tableDto = openHouseInternalRepository.save(createTableDto);
 
@@ -1431,8 +1431,8 @@ public class RepositoryTest {
   @Test
   public void testFindAllIds()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     openHouseInternalRepository.save(
         TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build());
     openHouseInternalRepository.save(
@@ -1448,8 +1448,8 @@ public class RepositoryTest {
   @Test
   public void testCreateTableWithReservedProps()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     /* The behavior is provided openhouse. properties are ignored */
     final String tblName = "offensiveMap";
 
@@ -1513,8 +1513,8 @@ public class RepositoryTest {
   @Test
   public void testOpenHouseRepositoryForStagedTable()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto returnedTableDto =
         openHouseInternalRepository.save(TableModelConstants.STAGED_TABLE_DTO);
     Assertions.assertEquals(
@@ -1534,8 +1534,8 @@ public class RepositoryTest {
   @Test
   public void testMetadataUpdateForDeleted()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     /* create the base table */
     TableDto creationDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     TableDto returnDTO = openHouseInternalRepository.save(creationDTO);
@@ -1563,8 +1563,8 @@ public class RepositoryTest {
   @Test
   public void testMetadataConcurrentUpdate()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     /* create the base table */
     TableDto creationDTO =
         TABLE_DTO
@@ -1609,8 +1609,8 @@ public class RepositoryTest {
   @Test
   public void testCreateTableWithTableTypeProperty()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     for (TableType tableType : TableType.values()) {
       final String tblName = String.format("%s_%s", "tableWithType", tableType);
       TableDto tableTypeDTO =
@@ -1638,8 +1638,8 @@ public class RepositoryTest {
   @Test
   void testSchemaEvolutionBasic()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Schema oldSchema =
         new Schema(
             required(1, "name", Types.StringType.get()),
@@ -1671,8 +1671,8 @@ public class RepositoryTest {
   @Test
   void testColumnRenameIsRejectedNotSilentlyDropped()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Regression guard: renaming a column (same field id, genuinely different name) must be
     // rejected loudly through save(), not silently reverted to the old name and dropped as a no-op.
     // The casing normalizer previously rewrote the new name back to the old one, so the schemas
@@ -1738,8 +1738,8 @@ public class RepositoryTest {
   @Test
   void testSchemaEvolutionStruct()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Types.StructType leafStructType1 =
         Types.StructType.of(
             optional(1, "leafLongCol", Types.LongType.get()),
@@ -1778,8 +1778,8 @@ public class RepositoryTest {
   @Test
   void testSchemaEvolutionList()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Types.StructType leafStructType1 =
         Types.StructType.of(
             optional(1, "leafLongCol", Types.LongType.get()),
@@ -1817,8 +1817,8 @@ public class RepositoryTest {
   @Test
   void testSchemaEvolutionMap()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Types.StructType leafStructType1 =
         Types.StructType.of(
             optional(1, "leafLongCol", Types.LongType.get()),
@@ -1870,8 +1870,8 @@ public class RepositoryTest {
   @Test
   void testReplicationFlowForPutSnapshots()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     /* The openhouse. properties are ignored and are not validate if request is coming from replication flow */
     final String tblName = "replicaTable";
     final String replicaClusterId = "srcCluster";
@@ -1937,8 +1937,8 @@ public class RepositoryTest {
       })
   void testUserCannotSetReplicaSchemaProperties(String property)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto created =
         openHouseInternalRepository.save(
             TABLE_DTO
@@ -1968,8 +1968,8 @@ public class RepositoryTest {
   @Test
   void testReplicaSyncKeepsSourceSchemaIds()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     final String tblName = "replicaSchemaHistory";
     Schema s0 = new Schema(0, Arrays.asList(required(1, "id", Types.StringType.get())));
     Schema s1 =
@@ -2065,8 +2065,8 @@ public class RepositoryTest {
   @Test
   public void testRenameTableMetadataUpdate()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     /* create the base table */
     TableDto createdDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     openHouseInternalRepository.save(createdDTO);
@@ -2099,8 +2099,8 @@ public class RepositoryTest {
   @Test
   public void testRenameTablePreserveExistingCase()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     /* create the base table */
     TableDto createdDTO = TABLE_DTO.toBuilder().tableVersion(INITIAL_TABLE_VERSION).build();
     openHouseInternalRepository.save(createdDTO);
@@ -2140,8 +2140,8 @@ public class RepositoryTest {
   @Test
   public void testDefaultFileFormatWithFeatureToggle()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     final String ENABLE_DEFAULT_FILE_FORMAT = "enableDefaultFileFormat";
     final String CLUSTER_DEFAULT_FORMAT = "orc"; // This should match the cluster default
     final String USER_PROVIDED_FORMAT = "parquet";
@@ -2250,8 +2250,8 @@ public class RepositoryTest {
   @Test
   void testCaseInsensitiveWrite_succeeds_andPreservesTableCasing()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Table is created with uppercase column name "ID".
     // A subsequent save with lowercase "id" (same field id) should succeed and leave
     // the stored schema using the original "ID" casing.
@@ -2309,8 +2309,8 @@ public class RepositoryTest {
   @Test
   void testCaseInsensitiveWrite_blockedForCaseDuplicateTable()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // A table with case-duplicate columns (both "id" and "ID") must NOT apply normalization.
     // A write with mismatched casing on such a table should still throw.
     Schema tableSchema =
@@ -2358,8 +2358,8 @@ public class RepositoryTest {
   @Test
   void testCaseInsensitiveWrite_succeedsWithColumnAddition_andPreservesTableCasing()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Path B: writer has wrong casing on an existing column AND adds a new column.
     // Normalization must fix the existing column casing first; then validateWriteSchema
     // sees a valid evolution (existing IDs intact, new column appended) and must accept it.
@@ -2418,8 +2418,8 @@ public class RepositoryTest {
   @Test
   void testCaseInsensitiveWrite_caseDuplicateTable_succeedsWithExactCasing()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Path D: table has case-duplicate columns — normalization guard skips normalization.
     // A write with exactly matching casing must still succeed (sameSchema = true).
     // This verifies the guard does not break legitimate writes to legacy case-duplicate tables.
@@ -2467,8 +2467,8 @@ public class RepositoryTest {
   private TableDto createTableWithFormerPartitionColumn(
       TableDtoPrimaryKey primaryKey, boolean partitionColumnDropEnabled)
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Schema schema =
         new Schema(
             required(1, "id", Types.LongType.get()), optional(2, "data", Types.StringType.get()));
@@ -2826,8 +2826,8 @@ public class RepositoryTest {
   @Test
   void tableCreateOverALegacyRowIsStillTreatedAsAnExistingTable()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String tableId = "occupied_by_a_legacy_row";
     TableDto created = openHouseInternalRepository.save(createDtoFor(tableId));
     try {
@@ -2848,8 +2848,8 @@ public class RepositoryTest {
   @Test
   void tableCreateOverAnExistingTableStillRoutesToTheUpdatePath()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String tableId = "occupied_by_a_table";
     TableDto created = openHouseInternalRepository.save(createDtoFor(tableId));
     try {
@@ -2870,8 +2870,8 @@ public class RepositoryTest {
   @Test
   void tableCreateOnAFreeNameStillAllocatesAndCreates()
       throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String tableId = "free_name_for_a_table";
     Mockito.clearInvocations(storageSelector, catalog);
     try {

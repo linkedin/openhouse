@@ -62,7 +62,8 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
   @Autowired private HistoryPolicySpecValidator historyPolicySpecValidator;
 
   @Override
-  public void validateGetTable(String databaseId, String tableId) {
+  public void validateGetTable(String databaseId, String tableId)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     validateDatabaseId(databaseId, validationFailures);
     validateTableId(tableId, validationFailures);
@@ -72,7 +73,7 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
   }
 
   @Override
-  public void validateSearchTables(String databaseId) {
+  public void validateSearchTables(String databaseId) throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     validateDatabaseId(databaseId, validationFailures);
     if (!validationFailures.isEmpty()) {
@@ -82,7 +83,8 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
 
   @Override
   public void validateSearchTables(
-      String databaseId, int page, int size, String sortBy, List<String> fields) {
+      String databaseId, int page, int size, String sortBy, List<String> fields)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     validateDatabaseId(databaseId, validationFailures);
     ApiValidatorUtil.validatePageable(page, size, sortBy, validationFailures);
@@ -107,7 +109,8 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
   public void validateCreateTable(
       String clusterId,
       String databaseId,
-      CreateUpdateTableRequestBody createUpdateTableRequestBody) {
+      CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     ApiValidatorUtil.collectViolations(validator, createUpdateTableRequestBody, validationFailures);
     if (!createUpdateTableRequestBody.getClusterId().equals(clusterId)) {
@@ -210,7 +213,8 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
     return validationFailures;
   }
 
-  private void validatePolicies(CreateUpdateTableRequestBody createUpdateTableRequestBody) {
+  private void validatePolicies(CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws RequestValidationFailureException {
     if (createUpdateTableRequestBody.getPolicies() == null) {
       return;
     }
@@ -284,29 +288,31 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
           new IncompatibleFeatures(RTAS_FEATURE, REPLICATION_FEATURE));
 
   private void validateFeatureCompatibility(
-      CreateUpdateTableRequestBody requestBody, List<IncompatibleFeatures> incompatibleFeatures) {
+      CreateUpdateTableRequestBody requestBody, List<IncompatibleFeatures> incompatibleFeatures)
+      throws RequestValidationFailureException {
     if (isTablePropertyEnabled(
         requestBody, CatalogConstants.FEATURE_COMPATIBILITY_VALIDATION_DISABLED_TABLE_PROP)) {
       return;
     }
 
-    incompatibleFeatures.stream()
-        .filter(
-            incompatibleFeature ->
-                incompatibleFeature.feature.enabled.test(requestBody)
-                    && incompatibleFeature.conflictingFeature.enabled.test(requestBody))
-        .findFirst()
-        .ifPresent(
-            incompatibleFeature -> {
-              throw new RequestValidationFailureException(
-                  String.format(
-                      "Table %s.%s cannot enable %s and %s together. "
-                          + "Disable either feature so only one remains enabled.",
-                      requestBody.getDatabaseId(),
-                      requestBody.getTableId(),
-                      incompatibleFeature.feature.label,
-                      incompatibleFeature.conflictingFeature.label));
-            });
+    Optional<IncompatibleFeatures> conflict =
+        incompatibleFeatures.stream()
+            .filter(
+                incompatibleFeature ->
+                    incompatibleFeature.feature.enabled.test(requestBody)
+                        && incompatibleFeature.conflictingFeature.enabled.test(requestBody))
+            .findFirst();
+    if (conflict.isPresent()) {
+      IncompatibleFeatures incompatibleFeature = conflict.get();
+      throw new RequestValidationFailureException(
+          String.format(
+              "Table %s.%s cannot enable %s and %s together. "
+                  + "Disable either feature so only one remains enabled.",
+              requestBody.getDatabaseId(),
+              requestBody.getTableId(),
+              incompatibleFeature.feature.label,
+              incompatibleFeature.conflictingFeature.label));
+    }
   }
 
   @Override
@@ -314,7 +320,8 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
       String clusterId,
       String databaseId,
       String tableId,
-      CreateUpdateTableRequestBody createUpdateTableRequestBody) {
+      CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     ApiValidatorUtil.collectViolations(validator, createUpdateTableRequestBody, validationFailures);
     if (!createUpdateTableRequestBody.getClusterId().equals(clusterId)) {
@@ -379,14 +386,16 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
   }
 
   @Override
-  public void validateDeleteTable(String databaseId, String tableId) {
+  public void validateDeleteTable(String databaseId, String tableId)
+      throws RequestValidationFailureException {
     // Validation is similar to GetTable. just call that.
     validateGetTable(databaseId, tableId);
   }
 
   @Override
   public void validateRenameTable(
-      String fromDatabaseId, String fromTableId, String toDatabaseId, String toTableId) {
+      String fromDatabaseId, String fromTableId, String toDatabaseId, String toTableId)
+      throws RequestValidationFailureException {
     validateGetTable(fromDatabaseId, fromTableId);
     validateGetTable(toDatabaseId, toTableId);
     List<String> validationFailures = new ArrayList<>();
@@ -408,9 +417,8 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
 
   @Override
   public void validateUpdateAclPolicies(
-      String databaseId,
-      String tableId,
-      UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody) {
+      String databaseId, String tableId, UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
 
     ApiValidatorUtil.collectViolations(validator, updateAclPoliciesRequestBody, validationFailures);
@@ -423,14 +431,16 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
   }
 
   @Override
-  public void validateGetAclPolicies(String databaseId, String tableId) {
+  public void validateGetAclPolicies(String databaseId, String tableId)
+      throws RequestValidationFailureException {
     // Validation is similar to GetTable.
     validateGetTable(databaseId, tableId);
   }
 
   @Override
   public void validateCreateLock(
-      String databaseId, String tableId, CreateUpdateLockRequestBody createUpdateLockRequestBody) {
+      String databaseId, String tableId, CreateUpdateLockRequestBody createUpdateLockRequestBody)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     validateGetTable(databaseId, tableId);
     if (!createUpdateLockRequestBody.isLocked()) {
@@ -466,7 +476,8 @@ public class OpenHouseTablesApiValidator implements TablesApiValidator {
   }
 
   @Override
-  public void validatePurgeSoftDeletedTable(String databaseId, String tableId, long purgeAfterMs) {
+  public void validatePurgeSoftDeletedTable(String databaseId, String tableId, long purgeAfterMs)
+      throws RequestValidationFailureException {
     if (databaseId == null || tableId == null) {
       throw new RequestValidationFailureException(
           "databaseId and tableId must be provided to purge a soft deleted table");

@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.api.validator;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
 
 public interface DatabasesApiValidator {
@@ -13,7 +14,8 @@ public interface DatabasesApiValidator {
    *     invalid
    */
   void validateUpdateAclPolicies(
-      String databaseId, UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody);
+      String databaseId, UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody)
+      throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to get aclPolicies on a Database Resource with a given
@@ -21,7 +23,7 @@ public interface DatabasesApiValidator {
    *
    * @param databaseId
    */
-  void validateGetAclPolicies(String databaseId);
+  void validateGetAclPolicies(String databaseId) throws RequestValidationFailureException;
 
   /**
    * Function to validate a request to get all Database Resources with pagination and sorting
@@ -30,5 +32,6 @@ public interface DatabasesApiValidator {
    * @param size
    * @param sortBy
    */
-  void validateGetAllDatabases(int page, int size, String sortBy);
+  void validateGetAllDatabases(int page, int size, String sortBy)
+      throws RequestValidationFailureException;
 }

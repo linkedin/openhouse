@@ -28,8 +28,8 @@ public class MockIcebergSnapshotApiHandler implements IcebergSnapshotsApiHandler
       String tableCreator)
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     switch (databaseId) {
       case "d201":
         return ApiResponse.<GetTableResponseBody>builder()

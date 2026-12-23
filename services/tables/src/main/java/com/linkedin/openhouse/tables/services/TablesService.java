@@ -8,6 +8,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
@@ -36,7 +37,7 @@ public interface TablesService {
    */
   TableDto getTable(String databaseId, String tableId, String actingPrincipal)
       throws ClientCapabilityMissingException, NoSuchUserTableException,
-          SystemOnlyLockAccessDeniedException;
+          RequestValidationFailureException, SystemOnlyLockAccessDeniedException;
 
   /**
    * Check whether a table identified by databaseId and tableId exists.
@@ -100,7 +101,8 @@ public interface TablesService {
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   /**
    * Delete a table represented by databaseId and tableId if actingPrincipal has the right privilege
@@ -128,7 +130,8 @@ public interface TablesService {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws AlreadyExistsException, NoSuchUserTableException, UnsupportedClientOperationException;
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException,
+          UnsupportedClientOperationException;
 
   /**
    * Update aclPolicy on a table represented by databaseId and tableId if actingPrincipal has the
@@ -186,7 +189,8 @@ public interface TablesService {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   /**
    * Delete a table lock represented by databaseId and tableId if actingPrincipal has the right
@@ -200,7 +204,8 @@ public interface TablesService {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   /**
    * Remove a lock only when its reason matches, using existing lock authorization. An inactive lock
@@ -215,7 +220,8 @@ public interface TablesService {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   /**
    * Given a databaseId, return a paginated list of soft deleted {@link TableDto}s.

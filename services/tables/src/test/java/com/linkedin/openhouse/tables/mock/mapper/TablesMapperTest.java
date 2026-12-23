@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.mock.mapper;
 
 import static com.linkedin.openhouse.tables.model.TableModelConstants.*;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.TimePartitionSpec;
@@ -49,7 +50,7 @@ public class TablesMapperTest {
   }
 
   @Test
-  public void testToTableDtoWithoutSnapshots() {
+  public void testToTableDtoWithoutSnapshots() throws RequestValidationFailureException {
     TableDto tableDto = TableDto.builder().build();
     TableDto tableDto1 = tablesMapper.toTableDto(tableDto, CREATE_TABLE_REQUEST_BODY);
     Assertions.assertEquals(tableDto1.getDatabaseId(), CREATE_TABLE_REQUEST_BODY.getDatabaseId());
@@ -61,7 +62,7 @@ public class TablesMapperTest {
   }
 
   @Test
-  public void testToTableDtoWithPutSnapshots() {
+  public void testToTableDtoWithPutSnapshots() throws RequestValidationFailureException {
     TableDto tableDto1 =
         tablesMapper.toTableDto(TABLE_DTO, TableModelConstants.ICEBERG_SNAPSHOTS_REQUEST_BODY);
     Assertions.assertEquals(tableDto1.getDatabaseId(), TABLE_DTO.getDatabaseId());
@@ -85,7 +86,7 @@ public class TablesMapperTest {
   }
 
   @Test
-  public void testToTableDtoPutSnapshotsWithTableType() {
+  public void testToTableDtoPutSnapshotsWithTableType() throws RequestValidationFailureException {
     TableDto tableDto1 =
         tablesMapper.toTableDto(TABLE_DTO, TableModelConstants.ICEBERG_SNAPSHOTS_REQUEST_BODY);
     Assertions.assertEquals(tableDto1.getDatabaseId(), TABLE_DTO.getDatabaseId());
@@ -95,7 +96,8 @@ public class TablesMapperTest {
   }
 
   @Test
-  public void testToTableDtoWithEmptyPolicyColumnPattern() {
+  public void testToTableDtoWithEmptyPolicyColumnPattern()
+      throws RequestValidationFailureException {
     //  case 1 - when granularity is DAY
     TableDto tableDto1 =
         tablesMapper.toTableDto(
@@ -140,7 +142,8 @@ public class TablesMapperTest {
   }
 
   @Test
-  public void testToTableDtoWithPutSnapshotsEmptyPolicyColumnPattern() {
+  public void testToTableDtoWithPutSnapshotsEmptyPolicyColumnPattern()
+      throws RequestValidationFailureException {
     IcebergSnapshotsRequestBody icebergSnapshotsRequestBody =
         IcebergSnapshotsRequestBody.builder()
             .baseTableVersion("v1")
@@ -168,7 +171,7 @@ public class TablesMapperTest {
   }
 
   @Test
-  public void testToTableDtoWithReplicationPolicy() {
+  public void testToTableDtoWithReplicationPolicy() throws RequestValidationFailureException {
     IcebergSnapshotsRequestBody icebergSnapshotsRequestBody =
         IcebergSnapshotsRequestBody.builder()
             .baseTableVersion("v1")
@@ -193,7 +196,7 @@ public class TablesMapperTest {
   }
 
   @Test
-  public void testToTableDtoWithStagedCreate() {
+  public void testToTableDtoWithStagedCreate() throws RequestValidationFailureException {
     TableDto tableDto = TableDto.builder().build();
     TableDto tableDto1 =
         tablesMapper.toTableDto(

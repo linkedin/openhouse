@@ -10,6 +10,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
@@ -63,7 +64,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   public ApiResponse<GetTableResponseBody> getTable(
       String databaseId, String tableId, String actingPrincipal)
       throws ClientCapabilityMissingException, NoSuchUserTableException,
-          SystemOnlyLockAccessDeniedException {
+          RequestValidationFailureException, SystemOnlyLockAccessDeniedException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     TableDto tableDto = tableService.getTable(databaseId, tableId, actingPrincipal);
     return ApiResponse.<GetTableResponseBody>builder()
@@ -73,7 +74,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> tableExists(String databaseId, String tableId) {
+  public ApiResponse<Void> tableExists(String databaseId, String tableId)
+      throws RequestValidationFailureException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     return ApiResponse.<Void>builder()
         .httpStatus(
@@ -82,7 +84,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   }
 
   @Override
-  public ApiResponse<GetAllTablesResponseBody> searchTables(String databaseId) {
+  public ApiResponse<GetAllTablesResponseBody> searchTables(String databaseId)
+      throws RequestValidationFailureException {
     tablesApiValidator.validateSearchTables(databaseId);
     return ApiResponse.<GetAllTablesResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -103,7 +106,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       int size,
       String sortBy,
       List<String> fields,
-      String actingPrincipal) {
+      String actingPrincipal)
+      throws RequestValidationFailureException {
     tablesApiValidator.validateSearchTables(databaseId, page, size, sortBy, fields);
     return ApiResponse.<GetAllTablesResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -125,7 +129,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateCreateTable(
         clusterProperties.getClusterName(), databaseId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =
@@ -146,7 +151,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateUpdateTable(
         clusterProperties.getClusterName(), databaseId, tableId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =
@@ -161,7 +167,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<Void> deleteTable(String databaseId, String tableId, String actingPrincipal)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
     tablesApiValidator.validateDeleteTable(databaseId, tableId);
     tableService.deleteTable(databaseId, tableId, actingPrincipal);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -174,7 +180,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws AlreadyExistsException, NoSuchUserTableException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateRenameTable(fromDatabaseId, fromTableId, toDatabaseId, toTableId);
     tableService.renameTable(fromDatabaseId, fromTableId, toDatabaseId, toTableId, actingPrincipal);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -186,7 +193,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
       String actingPrincipal)
-      throws NoSuchUserTableException, UnsupportedClientOperationException {
+      throws NoSuchUserTableException, RequestValidationFailureException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateUpdateAclPolicies(databaseId, tableId, updateAclPoliciesRequestBody);
     tableService.updateAclPolicies(
         databaseId, tableId, updateAclPoliciesRequestBody, actingPrincipal);
@@ -195,7 +203,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<GetAclPoliciesResponseBody> getAclPolicies(
-      String databaseId, String tableId, String actingPrincipal) throws NoSuchUserTableException {
+      String databaseId, String tableId, String actingPrincipal)
+      throws NoSuchUserTableException, RequestValidationFailureException {
     tablesApiValidator.validateGetAclPolicies(databaseId, tableId);
     return ApiResponse.<GetAclPoliciesResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -211,7 +220,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   @Override
   public ApiResponse<GetAclPoliciesResponseBody> getAclPoliciesForUserPrincipal(
       String databaseId, String tableId, String actingPrincipal, String userPrincipal)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
     tablesApiValidator.validateGetAclPolicies(databaseId, tableId);
     return ApiResponse.<GetAclPoliciesResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -234,7 +243,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateCreateLock(databaseId, tableId, createUpdateLockRequestBody);
     tableService.createLock(databaseId, tableId, createUpdateLockRequestBody, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.CREATED).build();
@@ -245,7 +255,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -257,7 +268,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, reason, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -265,12 +277,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<GetAllSoftDeletedTablesResponseBody> searchSoftDeletedTables(
-      String databaseId,
-      String tableId,
-      int page,
-      int size,
-      String sortBy,
-      String actingPrincipal) {
+      String databaseId, String tableId, int page, int size, String sortBy, String actingPrincipal)
+      throws RequestValidationFailureException {
     tablesApiValidator.validateSearchSoftDeletedTables(databaseId, tableId, page, size, sortBy);
     return ApiResponse.<GetAllSoftDeletedTablesResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -282,7 +290,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<Void> purgeSoftDeletedTable(
-      String databaseId, String tableId, long purgeAfterMs, String actingPrincipal) {
+      String databaseId, String tableId, long purgeAfterMs, String actingPrincipal)
+      throws RequestValidationFailureException {
     tablesApiValidator.validatePurgeSoftDeletedTable(databaseId, tableId, purgeAfterMs);
     tableService.purgeSoftDeletedTables(databaseId, tableId, purgeAfterMs, actingPrincipal);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -291,7 +300,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   @Override
   public ApiResponse<Void> restoreTable(
       String databaseId, String tableId, long deletedAtMs, String actingPrincipal)
-      throws AlreadyExistsException, TableCountLimitExceededException {
+      throws AlreadyExistsException, RequestValidationFailureException,
+          TableCountLimitExceededException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     if (deletedAtMs <= 0) {
       throw new IllegalArgumentException("deletedAtMs must be a positive timestamp");

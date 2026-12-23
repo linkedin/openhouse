@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.node.TextNode;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableConfigUnavailableException;
 import com.linkedin.openhouse.tables.api.handler.impl.OpenHouseTablesApiHandler;
@@ -168,7 +169,7 @@ public class ReadBridgeConfigResolverTest {
   @Test
   public void testGetTableStampsResolvedConfig()
       throws ClientCapabilityMissingException, NoSuchUserTableException,
-          SystemOnlyLockAccessDeniedException {
+          RequestValidationFailureException, SystemOnlyLockAccessDeniedException {
     TablesService tableService = mock(TablesService.class);
     TablesMapper tablesMapper = mock(TablesMapper.class);
     ReadBridgeConfigResolver resolver = mock(ReadBridgeConfigResolver.class);
@@ -192,7 +193,7 @@ public class ReadBridgeConfigResolverTest {
   @Test
   public void testGetTableLeavesConfigEmptyWithNoColumnDefaults()
       throws ClientCapabilityMissingException, NoSuchUserTableException,
-          SystemOnlyLockAccessDeniedException {
+          RequestValidationFailureException, SystemOnlyLockAccessDeniedException {
     TablesService tableService = mock(TablesService.class);
     TablesMapper tablesMapper = mock(TablesMapper.class);
 

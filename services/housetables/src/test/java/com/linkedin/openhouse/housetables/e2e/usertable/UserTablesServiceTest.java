@@ -14,6 +14,7 @@ import com.linkedin.openhouse.common.exception.CorruptEntityTypeException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.mapper.SoftDeletedUserTablesMapper;
@@ -390,7 +391,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   @Test
   public void testUserTableUpdate()
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     // testTuple1_0 is one of the table that is created from setup method.
     String modifiedLocation = TEST_TUPLE_1_0.get_userTableRow().getMetadataLocation() + "/new";
     String atVersion = TEST_TUPLE_1_0.get_userTableRow().getMetadataLocation();
@@ -1001,7 +1003,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @Test
   public void testUserTableRestoreRejectsAConcurrentCreate()
       throws AlreadyExistsException, EntityConcurrentModificationException,
-          NoSuchUserTableException {
+          NoSuchUserTableException, RequestValidationFailureException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -2020,7 +2022,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @ValueSource(strings = {"v0_Metadata.json", "v0_métadata.json"})
   public void testStaleUpdateCannotOverwriteRecreatedTableWithReusedRowVersion(String filename)
       throws AlreadyExistsException, EntityConcurrentModificationException,
-          NoSuchUserTableException {
+          NoSuchUserTableException, RequestValidationFailureException {
     String tableId = "recreated_lock_target";
     seedTypedRow(ENTITY_TYPE_DB, tableId, EntityType.TABLE);
     UserTableRow original = findRow(ENTITY_TYPE_DB, tableId);
@@ -2067,7 +2069,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    */
   @Test
   public void testConcurrentCrossTypeFirstCreatesLeaveOneWinnerAndA409Loser()
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     Pair<UserTableDto, Boolean> winner =
         userTablesService.putUserTable(
             UserTable.builder()
@@ -2154,7 +2157,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @NullSource
   @ValueSource(strings = {"VIEW", "view", "TABLE", "TaBlE", "UNKNOWN"})
   public void testPutUserViewAlwaysPersistsViewWhateverTheTransportSays(String declared)
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     Pair<UserTableDto, Boolean> created =
         userTablesService.putUserView(
             UserTable.builder()
@@ -2175,7 +2179,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @NullSource
   @ValueSource(strings = {"TABLE", "table", "VIEW", "ViEw", "UNKNOWN"})
   public void testPutUserTableAlwaysPersistsTableWhateverTheTransportSays(String declared)
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     Pair<UserTableDto, Boolean> created =
         userTablesService.putUserTable(
             UserTable.builder()
@@ -2194,7 +2199,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   /** Regression guard: the cross-type guard must not over-fire and swallow version semantics. */
   @Test
   public void testSameTypePutStillRunsVersionLogic()
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     seedTypedRow(ENTITY_TYPE_DB, "same_type", EntityType.TABLE);
     UserTableRow before = findRow(ENTITY_TYPE_DB, "same_type");
 

@@ -5,6 +5,7 @@ import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTableKey;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
@@ -36,7 +37,7 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<EntityResponseBody<UserTable>> getEntity(UserTableKey userTableKey)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
     userTablesHtsApiValidator.validateGetEntity(userTableKey);
     return ApiResponse.<EntityResponseBody<UserTable>>builder()
         .httpStatus(HttpStatus.OK)
@@ -51,7 +52,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<GetAllEntityResponseBody<UserTable>> getEntities(UserTable userTable) {
+  public ApiResponse<GetAllEntityResponseBody<UserTable>> getEntities(UserTable userTable)
+      throws RequestValidationFailureException {
     userTablesHtsApiValidator.validateGetEntities(userTable);
     return ApiResponse.<GetAllEntityResponseBody<UserTable>>builder()
         .httpStatus(HttpStatus.OK)
@@ -67,7 +69,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<GetAllEntityResponseBody<UserTable>> getEntities(
-      UserTable userTable, int page, int size, String sortBy) {
+      UserTable userTable, int page, int size, String sortBy)
+      throws RequestValidationFailureException {
     userTablesHtsApiValidator.validateGetEntities(userTable, page, size, sortBy);
     return ApiResponse.<GetAllEntityResponseBody<UserTable>>builder()
         .httpStatus(HttpStatus.OK)
@@ -83,7 +86,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<Void> deleteEntity(UserTableKey userTableKey)
-      throws EntityConcurrentModificationException, NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException,
+          RequestValidationFailureException {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
     return deleted(
         userTableService.deleteUserTable(
@@ -92,7 +96,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<Void> deleteEntity(UserTableKey userTableKey, boolean isSoftDelete)
-      throws EntityConcurrentModificationException, NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException,
+          RequestValidationFailureException {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
     return deleted(
         userTableService.deleteUserTable(
@@ -110,7 +115,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<EntityResponseBody<UserTable>> putEntity(UserTable userTable)
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     userTablesHtsApiValidator.validatePutEntity(userTable);
     return put(userTableService.putUserTable(userTable));
   }
@@ -128,7 +134,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<EntityResponseBody<UserTable>> getNeutralEntity(UserTableKey userTableKey) {
+  public ApiResponse<EntityResponseBody<UserTable>> getNeutralEntity(UserTableKey userTableKey)
+      throws RequestValidationFailureException {
     userTablesHtsApiValidator.validateGetEntity(userTableKey);
     return okEntity(
         userTableService
@@ -137,7 +144,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<EntityResponseBody<UserTable>> getViewEntity(UserTableKey userTableKey) {
+  public ApiResponse<EntityResponseBody<UserTable>> getViewEntity(UserTableKey userTableKey)
+      throws RequestValidationFailureException {
     userTablesHtsApiValidator.validateGetEntity(userTableKey);
     return okEntity(
         userTableService
@@ -147,7 +155,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<GetAllEntityResponseBody<UserTable>> getViewEntities(
-      UserTable userView, int page, int size, String sortBy) {
+      UserTable userView, int page, int size, String sortBy)
+      throws RequestValidationFailureException {
     userTablesHtsApiValidator.validateGetEntities(userView, page, size, sortBy);
     return ApiResponse.<GetAllEntityResponseBody<UserTable>>builder()
         .httpStatus(HttpStatus.OK)
@@ -163,13 +172,15 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<EntityResponseBody<UserTable>> putView(UserTable userView)
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     userTablesHtsApiValidator.validatePutEntity(userView);
     return put(userTableService.putUserView(userView));
   }
 
   @Override
-  public ApiResponse<Void> deleteView(UserTableKey userTableKey) {
+  public ApiResponse<Void> deleteView(UserTableKey userTableKey)
+      throws RequestValidationFailureException {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
     if (!userTableService.deleteUserView(userTableKey.getDatabaseId(), userTableKey.getTableId())) {
       throw notFound("View", userTableKey);
@@ -207,7 +218,7 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<Void> renameEntity(UserTable fromUserTable, UserTable toUserTable)
-      throws AlreadyExistsException, NoSuchUserTableException {
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException {
     UserTableKey fromUserTableKey =
         UserTableKey.builder()
             .databaseId(fromUserTable.getDatabaseId())

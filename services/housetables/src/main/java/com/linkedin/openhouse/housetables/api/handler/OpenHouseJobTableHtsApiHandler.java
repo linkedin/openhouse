@@ -2,6 +2,7 @@ package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.api.spec.model.JobKey;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
@@ -26,7 +27,8 @@ public class OpenHouseJobTableHtsApiHandler implements JobTableHtsApiHandler {
   @Autowired private JobMapper jobMapper;
 
   @Override
-  public ApiResponse<EntityResponseBody<Job>> getEntity(JobKey key) {
+  public ApiResponse<EntityResponseBody<Job>> getEntity(JobKey key)
+      throws RequestValidationFailureException {
     jobsHTSApiValidator.validateGetEntity(key);
     return ApiResponse.<EntityResponseBody<Job>>builder()
         .httpStatus(HttpStatus.OK)
@@ -38,7 +40,8 @@ public class OpenHouseJobTableHtsApiHandler implements JobTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<GetAllEntityResponseBody<Job>> getEntities(Job entity) {
+  public ApiResponse<GetAllEntityResponseBody<Job>> getEntities(Job entity)
+      throws RequestValidationFailureException {
     jobsHTSApiValidator.validateGetEntities(entity);
     return ApiResponse.<GetAllEntityResponseBody<Job>>builder()
         .httpStatus(HttpStatus.OK)
@@ -59,7 +62,7 @@ public class OpenHouseJobTableHtsApiHandler implements JobTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> deleteEntity(JobKey key) {
+  public ApiResponse<Void> deleteEntity(JobKey key) throws RequestValidationFailureException {
     jobsHTSApiValidator.validateDeleteEntity(key);
     jobsService.deleteJob(key.getJobId());
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -67,7 +70,7 @@ public class OpenHouseJobTableHtsApiHandler implements JobTableHtsApiHandler {
 
   @Override
   public ApiResponse<EntityResponseBody<Job>> putEntity(Job entity)
-      throws EntityConcurrentModificationException {
+      throws EntityConcurrentModificationException, RequestValidationFailureException {
     jobsHTSApiValidator.validatePutEntity(entity);
     Pair<JobDto, Boolean> putResult = jobsService.putJob(entity);
     HttpStatus statusCode = putResult.getSecond() ? HttpStatus.OK : HttpStatus.CREATED;

@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.jobs.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
 
@@ -23,7 +24,8 @@ public interface JobsApiHandler {
    * @param createJobRequestBody
    * @return the job response body that would be returned to the client.
    */
-  ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody);
+  ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody)
+      throws RequestValidationFailureException;
 
   /**
    * Function to cancel job with given jobId

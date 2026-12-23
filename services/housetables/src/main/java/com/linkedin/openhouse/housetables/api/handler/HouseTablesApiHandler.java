@@ -4,6 +4,7 @@ import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
 import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponseBody;
 
@@ -22,7 +23,8 @@ public interface HouseTablesApiHandler<K, V> {
    * @param key The key object to identify the row to obtain.
    * @return the row as part of response body that would be returned to the client.
    */
-  ApiResponse<EntityResponseBody<V>> getEntity(K key) throws NoSuchUserTableException;
+  ApiResponse<EntityResponseBody<V>> getEntity(K key)
+      throws NoSuchUserTableException, RequestValidationFailureException;
 
   // TODO: Generalize this to share among all house tables?
 
@@ -32,7 +34,8 @@ public interface HouseTablesApiHandler<K, V> {
    * @param entity The entity serves as a container for predicates.
    * @return all rows that fulfills the predicates expressed through param entity.
    */
-  ApiResponse<GetAllEntityResponseBody<V>> getEntities(V entity);
+  ApiResponse<GetAllEntityResponseBody<V>> getEntities(V entity)
+      throws RequestValidationFailureException;
 
   /**
    * Function to get paginated rows that fulfills the given entity.
@@ -43,7 +46,8 @@ public interface HouseTablesApiHandler<K, V> {
    * @param sortBy The results sorted by a field in the entity. For example, tableId, databaseId
    * @return Paginated rows that fulfills the predicates expressed through param entity.
    */
-  ApiResponse<GetAllEntityResponseBody<V>> getEntities(V entity, int page, int size, String sortBy);
+  ApiResponse<GetAllEntityResponseBody<V>> getEntities(V entity, int page, int size, String sortBy)
+      throws RequestValidationFailureException;
 
   /**
    * Function to Delete a row in a House Table given the key of the row.
@@ -52,7 +56,8 @@ public interface HouseTablesApiHandler<K, V> {
    * @return the row as part of response body that would be returned to the client.
    */
   ApiResponse<Void> deleteEntity(K key)
-      throws EntityConcurrentModificationException, NoSuchUserTableException;
+      throws EntityConcurrentModificationException, NoSuchUserTableException,
+          RequestValidationFailureException;
 
   /**
    * Function to update or insert a row in a House Table.
@@ -61,7 +66,8 @@ public interface HouseTablesApiHandler<K, V> {
    * @return the row as part of response body that would be returned to the client.
    */
   ApiResponse<EntityResponseBody<V>> putEntity(V entity)
-      throws AlreadyExistsException, EntityConcurrentModificationException;
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException;
 
   /**
    * Function to rename a row in a House Table atomically.
@@ -70,5 +76,5 @@ public interface HouseTablesApiHandler<K, V> {
    * @param toEntity The object to rename the row to.
    */
   ApiResponse<Void> renameEntity(V fromEntity, V toEntity)
-      throws AlreadyExistsException, NoSuchUserTableException;
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException;
 }

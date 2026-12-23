@@ -52,34 +52,32 @@ public class IcebergSnapshotsServiceImpl implements IcebergSnapshotsService {
       String tableCreatorUpdater)
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Optional<TableDto> tableDto =
         openHouseInternalRepository.findById(
             TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build());
 
     String clusterId = icebergSnapshotRequestBody.getCreateUpdateTableRequestBody().getClusterId();
 
-    TableDto tableDtoToSave =
-        tablesMapper.toTableDto(
-            tableDto.orElseGet(
-                () ->
-                    TableDto.builder()
+    TableDto baseTableDto =
+        tableDto.isPresent()
+            ? tableDto.get()
+            : TableDto.builder()
+                .tableId(tableId)
+                .databaseId(databaseId)
+                .clusterId(clusterId)
+                .tableUri(
+                    TableUri.builder()
                         .tableId(tableId)
                         .databaseId(databaseId)
                         .clusterId(clusterId)
-                        .tableUri(
-                            TableUri.builder()
-                                .tableId(tableId)
-                                .databaseId(databaseId)
-                                .clusterId(clusterId)
-                                .build()
-                                .toString())
-                        .tableUUID(
-                            tableUUIDGenerator.generateUUID(icebergSnapshotRequestBody).toString())
-                        .tableCreator(tableCreatorUpdater)
-                        .build()),
-            icebergSnapshotRequestBody);
+                        .build()
+                        .toString())
+                .tableUUID(tableUUIDGenerator.generateUUID(icebergSnapshotRequestBody).toString())
+                .tableCreator(tableCreatorUpdater)
+                .build();
+    TableDto tableDtoToSave = tablesMapper.toTableDto(baseTableDto, icebergSnapshotRequestBody);
 
     if (tableDto.isPresent()) {
       // A locked table must reject every write, including CREATE OR REPLACE (RTAS). The lock is

@@ -3,6 +3,7 @@ package com.linkedin.openhouse.housetables.controller;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseSoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.SoftDeletedUserTableHtsApiHandler;
@@ -80,7 +81,7 @@ public class UserHouseTablesController {
   public ResponseEntity<EntityResponseBody<UserTable>> getUserTable(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId)
-      throws NoSuchUserTableException {
+      throws NoSuchUserTableException, RequestValidationFailureException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.getEntity(
@@ -101,7 +102,7 @@ public class UserHouseTablesController {
       value = HTS_TABLES_QUERY_ENDPOINT,
       produces = {"application/json"})
   public ResponseEntity<GetAllEntityResponseBody<UserTable>> getUserTables(
-      @RequestParam Map<String, String> parameters) {
+      @RequestParam Map<String, String> parameters) throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllEntityResponseBody<UserTable>>
         apiResponse = tableHtsApiHandler.getEntities(userTablesMapper.mapToUserTable(parameters));
     return new ResponseEntity<>(
@@ -122,7 +123,8 @@ public class UserHouseTablesController {
       @RequestParam Map<String, String> parameters,
       @RequestParam(required = false, defaultValue = "0") int page,
       @RequestParam(required = false, defaultValue = "50") int size,
-      @RequestParam(required = false) String sortBy) {
+      @RequestParam(required = false) String sortBy)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllEntityResponseBody<UserTable>>
         apiResponse =
             tableHtsApiHandler.getEntities(
@@ -150,7 +152,8 @@ public class UserHouseTablesController {
       @RequestParam(required = false) Long purgeAfterMs,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "50") int size,
-      @RequestParam(defaultValue = "databaseId") String sortBy) {
+      @RequestParam(defaultValue = "databaseId") String sortBy)
+      throws RequestValidationFailureException {
     UserTable searchByTable =
         UserTable.builder()
             .databaseId(databaseId)
@@ -190,7 +193,8 @@ public class UserHouseTablesController {
   public ResponseEntity<Void> deleteTable(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId)
-      throws EntityConcurrentModificationException, NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException,
+          RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse =
         tableHtsApiHandler.deleteEntity(
@@ -228,7 +232,8 @@ public class UserHouseTablesController {
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
       @RequestParam(value = "isSoftDelete") boolean isSoftDelete)
-      throws EntityConcurrentModificationException, NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException,
+          RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse =
         tableHtsApiHandler.deleteEntity(
@@ -261,7 +266,8 @@ public class UserHouseTablesController {
               required = true)
           @RequestBody
           CreateUpdateEntityRequestBody<UserTable> createUpdateTableRequestBody)
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.putEntity(
             htsEntityTypeValidator.normalize(
@@ -290,7 +296,7 @@ public class UserHouseTablesController {
       @RequestParam(value = "toDatabaseId") String toDatabaseId,
       @RequestParam(value = "toTableId") String toTableId,
       @RequestParam(value = "metadataLocation") String metadataLocation)
-      throws AlreadyExistsException, NoSuchUserTableException {
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException {
     UserTable fromUserTable =
         UserTable.builder().databaseId(fromDatabaseId).tableId(fromTableId).build();
     UserTable toUserTable =
@@ -323,7 +329,8 @@ public class UserHouseTablesController {
       produces = {"application/json"})
   public ResponseEntity<EntityResponseBody<UserTable>> getEntity(
       @RequestParam(value = "databaseId") String databaseId,
-      @RequestParam(value = "tableId") String tableId) {
+      @RequestParam(value = "tableId") String tableId)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.getNeutralEntity(
             UserTableKey.builder().databaseId(databaseId).tableId(tableId).build());
@@ -347,7 +354,8 @@ public class UserHouseTablesController {
       produces = {"application/json"})
   public ResponseEntity<EntityResponseBody<UserTable>> getUserView(
       @RequestParam(value = "databaseId") String databaseId,
-      @RequestParam(value = "tableId") String tableId) {
+      @RequestParam(value = "tableId") String tableId)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.getViewEntity(
             UserTableKey.builder().databaseId(databaseId).tableId(tableId).build());
@@ -372,7 +380,8 @@ public class UserHouseTablesController {
       @RequestParam Map<String, String> parameters,
       @RequestParam(required = false, defaultValue = "0") int page,
       @RequestParam(required = false, defaultValue = "50") int size,
-      @RequestParam(required = false) String sortBy) {
+      @RequestParam(required = false) String sortBy)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllEntityResponseBody<UserTable>>
         apiResponse =
             tableHtsApiHandler.getViewEntities(
@@ -405,7 +414,8 @@ public class UserHouseTablesController {
               required = true)
           @RequestBody
           CreateUpdateEntityRequestBody<UserTable> createUpdateViewRequestBody)
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.putView(
             htsEntityTypeValidator.normalize(
@@ -429,7 +439,8 @@ public class UserHouseTablesController {
   @DeleteMapping(value = HTS_VIEWS_GENERAL_ENDPOINT)
   public ResponseEntity<Void> deleteView(
       @RequestParam(value = "databaseId") String databaseId,
-      @RequestParam(value = "tableId") String tableId) {
+      @RequestParam(value = "tableId") String tableId)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tableHtsApiHandler.deleteView(
             UserTableKey.builder().tableId(tableId).databaseId(databaseId).build());
@@ -473,7 +484,8 @@ public class UserHouseTablesController {
   public ResponseEntity<GetAllEntityResponseBody<UserTable>> getExpiredSoftDeletedUserTables(
       @RequestParam long expiredAsOfMs,
       @RequestParam(defaultValue = "100") int size,
-      @RequestParam(required = false) String pageToken) {
+      @RequestParam(required = false) String pageToken)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllEntityResponseBody<UserTable>>
         apiResponse =
             softDeletedTablesHtsApiHandler.getExpiredEntities(expiredAsOfMs, size, pageToken);
@@ -499,7 +511,7 @@ public class UserHouseTablesController {
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
       @RequestParam(value = "deletedAtMs") long deletedAtMs)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse;
     apiResponse =
         softDeletedTablesHtsApiHandler.restoreEntity(
@@ -530,7 +542,8 @@ public class UserHouseTablesController {
   public ResponseEntity<Void> purgeSoftDeletedUserTables(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
-      @RequestParam(value = "purgeAfterMs", required = false) Long purgeAfterMs) {
+      @RequestParam(value = "purgeAfterMs", required = false) Long purgeAfterMs)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse = softDeletedTablesHtsApiHandler.deleteEntities(databaseId, tableId, purgeAfterMs);
     return new ResponseEntity<>(
@@ -559,7 +572,8 @@ public class UserHouseTablesController {
   public ResponseEntity<Void> purgeSoftDeletedUserTableVersion(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
-      @RequestParam(value = "deletedAtMs") long deletedAtMs) {
+      @RequestParam(value = "deletedAtMs") long deletedAtMs)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         softDeletedTablesHtsApiHandler.deleteEntity(
             SoftDeletedUserTableKey.builder()

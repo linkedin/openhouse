@@ -9,6 +9,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
@@ -39,7 +40,7 @@ public interface TablesApiHandler {
   ApiResponse<GetTableResponseBody> getTable(
       String databaseId, String tableId, String actingPrincipal)
       throws ClientCapabilityMissingException, NoSuchUserTableException,
-          SystemOnlyLockAccessDeniedException;
+          RequestValidationFailureException, SystemOnlyLockAccessDeniedException;
 
   /**
    * Function to check whether a table exists for the given databaseId and tableId.
@@ -48,7 +49,8 @@ public interface TablesApiHandler {
    * @param tableId
    * @return an empty-bodied response with HTTP 200 if the table exists, HTTP 404 otherwise.
    */
-  ApiResponse<Void> tableExists(String databaseId, String tableId);
+  ApiResponse<Void> tableExists(String databaseId, String tableId)
+      throws RequestValidationFailureException;
 
   /**
    * Function to Get all Table Resources in a given databaseId by filters and return requested
@@ -58,7 +60,7 @@ public interface TablesApiHandler {
    * @return Response containing a list of tables to be returned to the client.
    */
   ApiResponse<GetAllTablesResponseBody> searchTables(String databaseId)
-      throws NoSuchUserTableException;
+      throws NoSuchUserTableException, RequestValidationFailureException;
 
   /**
    * Function to Get one Page of Table Resources in a given databaseId given the page size and sort
@@ -80,7 +82,8 @@ public interface TablesApiHandler {
       int size,
       String sortBy,
       List<String> fields,
-      String actingPrincipal);
+      String actingPrincipal)
+      throws RequestValidationFailureException;
 
   /**
    * Function to Create Table Resource in a given databaseId
@@ -96,8 +99,8 @@ public interface TablesApiHandler {
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException;
+          OpenHouseCommitStateUnknownException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
    * Function to Create/Update Table Resource in a given databaseId
@@ -115,8 +118,8 @@ public interface TablesApiHandler {
       throws AlreadyExistsException, ClientCapabilityMissingException,
           EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException;
+          OpenHouseCommitStateUnknownException, RequestValidationFailureException,
+          TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
    * Function to Delete a Table Resource identified by tableId in a given databaseId
@@ -127,7 +130,7 @@ public interface TablesApiHandler {
    * @return empty body on successful delete
    */
   ApiResponse<Void> deleteTable(String databaseId, String tableId, String actingPrincipal)
-      throws NoSuchUserTableException;
+      throws NoSuchUserTableException, RequestValidationFailureException;
 
   /**
    * Function to Rename a Table Resource identified by fromTableId in a given fromDatabaseId to
@@ -146,7 +149,8 @@ public interface TablesApiHandler {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws AlreadyExistsException, NoSuchUserTableException, UnsupportedClientOperationException;
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException,
+          UnsupportedClientOperationException;
   /**
    * Function to update aclPolicy on a Table Resource identified by tableId in a given databaseId.
    *
@@ -161,7 +165,8 @@ public interface TablesApiHandler {
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
       String actingPrincipal)
-      throws NoSuchUserTableException, UnsupportedClientOperationException;
+      throws NoSuchUserTableException, RequestValidationFailureException,
+          UnsupportedClientOperationException;
 
   /**
    * Function to list aclPolicies on a Table Resource identified by tableId in a given databaseId.
@@ -172,7 +177,8 @@ public interface TablesApiHandler {
    * @return the acl policies defined on the table that would be returned to the client
    */
   ApiResponse<GetAclPoliciesResponseBody> getAclPolicies(
-      String databaseId, String tableId, String actingPrincipal) throws NoSuchUserTableException;
+      String databaseId, String tableId, String actingPrincipal)
+      throws NoSuchUserTableException, RequestValidationFailureException;
 
   /**
    * Function to list aclPolicies for a principal on a Table Resource identified by tableId in a
@@ -187,7 +193,7 @@ public interface TablesApiHandler {
    */
   ApiResponse<GetAclPoliciesResponseBody> getAclPoliciesForUserPrincipal(
       String databaseId, String tableId, String actingPrincipal, String userPrincipal)
-      throws NoSuchUserTableException;
+      throws NoSuchUserTableException, RequestValidationFailureException;
 
   /**
    * @param databaseId
@@ -204,7 +210,8 @@ public interface TablesApiHandler {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   /**
    * Function to Delete a Table lock Resource identified by tableId in a given databaseId
@@ -218,7 +225,8 @@ public interface TablesApiHandler {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   /**
    * Remove a table lock only when its reason matches, using existing lock authorization.
@@ -234,7 +242,8 @@ public interface TablesApiHandler {
       throws AlreadyExistsException, EntityConcurrentModificationException,
           HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          RequestValidationFailureException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   /**
    * Function to perform a paginated search on soft deleted tables in a given database ID, with
@@ -250,7 +259,7 @@ public interface TablesApiHandler {
    */
   ApiResponse<GetAllSoftDeletedTablesResponseBody> searchSoftDeletedTables(
       String databaseId, String tableId, int page, int size, String sortBy, String actingPrincipal)
-      throws NoSuchUserTableException;
+      throws NoSuchUserTableException, RequestValidationFailureException;
 
   /**
    * Function to permanently delete a soft deleted table that has passed its purge time
@@ -263,7 +272,7 @@ public interface TablesApiHandler {
    */
   ApiResponse<Void> purgeSoftDeletedTable(
       String databaseId, String tableId, long purgeAfterMs, String actingPrincipal)
-      throws NoSuchUserTableException;
+      throws NoSuchUserTableException, RequestValidationFailureException;
 
   /**
    * Function to restore a soft deleted table
@@ -276,5 +285,6 @@ public interface TablesApiHandler {
    */
   ApiResponse<Void> restoreTable(
       String databaseId, String tableId, long deletedAtMs, String actingPrincipal)
-      throws AlreadyExistsException, NoSuchUserTableException, TableCountLimitExceededException;
+      throws AlreadyExistsException, NoSuchUserTableException, RequestValidationFailureException,
+          TableCountLimitExceededException;
 }

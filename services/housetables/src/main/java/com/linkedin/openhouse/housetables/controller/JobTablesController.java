@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.controller;
 
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.handler.JobTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.api.spec.model.JobKey;
@@ -49,8 +50,8 @@ public class JobTablesController {
   @GetMapping(
       value = HTS_JOBS_GENERAL_ENDPOINT,
       produces = {"application/json"})
-  public ResponseEntity<EntityResponseBody<Job>> getJob(
-      @RequestParam(value = "jobId") String jobId) {
+  public ResponseEntity<EntityResponseBody<Job>> getJob(@RequestParam(value = "jobId") String jobId)
+      throws RequestValidationFailureException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<Job>> apiResponse =
         jobTableHtsApiHandler.getEntity(JobKey.builder().jobId(jobId).build());
@@ -70,7 +71,7 @@ public class JobTablesController {
       value = HTS_JOBS_QUERY_ENDPOINT,
       produces = {"application/json"})
   public ResponseEntity<GetAllEntityResponseBody<Job>> getAllJobs(
-      @RequestParam Map<String, String> parameters) {
+      @RequestParam Map<String, String> parameters) throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetAllEntityResponseBody<Job>> apiResponse =
         jobTableHtsApiHandler.getEntities(jobMapper.mapToJob(parameters));
     return new ResponseEntity<>(
@@ -88,7 +89,8 @@ public class JobTablesController {
         @ApiResponse(responseCode = "404", description = "Job DELETE: NOT_FOUND")
       })
   @DeleteMapping(value = HTS_JOBS_GENERAL_ENDPOINT)
-  public ResponseEntity<Void> deleteJob(@RequestParam(value = "jobId") String jobId) {
+  public ResponseEntity<Void> deleteJob(@RequestParam(value = "jobId") String jobId)
+      throws RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse = jobTableHtsApiHandler.deleteEntity(JobKey.builder().jobId(jobId).build());
     return new ResponseEntity<>(
@@ -120,7 +122,7 @@ public class JobTablesController {
               required = true)
           @RequestBody
           CreateUpdateEntityRequestBody<Job> createUpdateJobRequestBody)
-      throws EntityConcurrentModificationException {
+      throws EntityConcurrentModificationException, RequestValidationFailureException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<Job>> apiResponse =
         jobTableHtsApiHandler.putEntity(createUpdateJobRequestBody.getEntity());
     return new ResponseEntity<>(

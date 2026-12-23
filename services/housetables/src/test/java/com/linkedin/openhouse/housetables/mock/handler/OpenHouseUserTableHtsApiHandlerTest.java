@@ -98,7 +98,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
 
   /** Constructing a query value first would answer 500 for an invalid filter instead of 400. */
   @Test
-  public void testViewQueryIsValidatedBeforeTheServiceIsReached() {
+  public void testViewQueryIsValidatedBeforeTheServiceIsReached()
+      throws RequestValidationFailureException {
     doThrow(new RequestValidationFailureException("Only databaseId and tableId are supported"))
         .when(validator)
         .validateGetEntities(any(UserTable.class), anyInt(), anyInt(), any());
@@ -114,7 +115,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   }
 
   @Test
-  public void testPagedViewQueryIsValidatedIncludingItsPaging() {
+  public void testPagedViewQueryIsValidatedIncludingItsPaging()
+      throws RequestValidationFailureException {
     doThrow(new RequestValidationFailureException("page cannot be negative"))
         .when(validator)
         .validateGetEntities(any(UserTable.class), anyInt(), anyInt(), any());
@@ -128,7 +130,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   }
 
   @Test
-  public void testViewPointReadAndDeleteAreValidatedFirst() {
+  public void testViewPointReadAndDeleteAreValidatedFirst()
+      throws RequestValidationFailureException {
     doThrow(new RequestValidationFailureException("bad key"))
         .when(validator)
         .validateGetEntity(any(UserTableKey.class));
@@ -151,7 +154,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
    * construct, so building before validating would answer 500 instead of the validator's 400.
    */
   @Test
-  public void testValidationHappensBeforeQueryConstruction() {
+  public void testValidationHappensBeforeQueryConstruction()
+      throws RequestValidationFailureException {
     doThrow(new RequestValidationFailureException("tableId cannot be provided without databaseId"))
         .when(validator)
         .validateGetEntities(any(UserTable.class), anyInt(), anyInt(), any());
@@ -167,7 +171,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
 
   /** And the ordinary case still calls validate, then build, then the service, in that order. */
   @Test
-  public void testAcceptedRequestValidatesThenCallsTheService() {
+  public void testAcceptedRequestValidatesThenCallsTheService()
+      throws RequestValidationFailureException {
     doReturn(emptyViewPage())
         .when(userTablesService)
         .getAllUserViews(any(UserViewQuery.class), anyInt(), anyInt(), any());
@@ -187,7 +192,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
 
   /** An empty filter map is the unbounded view query, not a database-name projection. */
   @Test
-  public void testEachQueryShapeMapsToItsOwnedQueryValue() {
+  public void testEachQueryShapeMapsToItsOwnedQueryValue()
+      throws RequestValidationFailureException {
     doReturn(emptyViewPage())
         .when(userTablesService)
         .getAllUserViews(any(UserViewQuery.class), anyInt(), anyInt(), any());
@@ -215,7 +221,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   @ParameterizedTest
   @NullSource
   @ValueSource(strings = {"TABLE", "table", "VIEW", "ViEw", "UNKNOWN"})
-  public void testEntityTypeNeverCrossesIntoTheOwnedPagedQuery(String entityType) {
+  public void testEntityTypeNeverCrossesIntoTheOwnedPagedQuery(String entityType)
+      throws RequestValidationFailureException {
     doReturn(new PageImpl<>(Collections.emptyList(), PageRequest.of(0, 2), 0))
         .when(userTablesService)
         .getAllUserViews(any(UserViewQuery.class), anyInt(), anyInt(), any());
@@ -235,7 +242,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   }
 
   @Test
-  public void testPagedQueryCarriesItsPagingIntoTheOwnedValue() {
+  public void testPagedQueryCarriesItsPagingIntoTheOwnedValue()
+      throws RequestValidationFailureException {
     doReturn(new PageImpl<>(Collections.emptyList(), PageRequest.of(1, 2), 0))
         .when(userTablesService)
         .getAllUserViews(any(UserViewQuery.class), anyInt(), anyInt(), any());
@@ -251,7 +259,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   }
 
   @Test
-  public void testOmittedSortStaysAbsentAtTheServiceBoundary() {
+  public void testOmittedSortStaysAbsentAtTheServiceBoundary()
+      throws RequestValidationFailureException {
     doReturn(new PageImpl<>(Collections.emptyList(), PageRequest.of(0, 50), 0))
         .when(userTablesService)
         .getAllUserViews(any(UserViewQuery.class), anyInt(), anyInt(), any());
@@ -299,7 +308,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   }
 
   @Test
-  public void testSuccessfulViewDeleteIsNoContentWithNoBody() {
+  public void testSuccessfulViewDeleteIsNoContentWithNoBody()
+      throws RequestValidationFailureException {
     doReturn(true).when(userTablesService).deleteUserView(DB, "drop_view");
 
     ApiResponse<Void> response = handler.deleteView(key("drop_view"));
@@ -323,7 +333,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   // -------------------------------------------------------------------------------------------
 
   @Test
-  public void testPointReadsAnswerOkWithTheCanonicalWireType() {
+  public void testPointReadsAnswerOkWithTheCanonicalWireType()
+      throws RequestValidationFailureException {
     doReturn(Optional.of(dto("a_view", EntityType.VIEW)))
         .when(userTablesService)
         .getUserView(DB, "a_view");
@@ -341,7 +352,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   }
 
   @Test
-  public void testPagedViewQueryAnswersWithPageResultsAndKeepsPagingMetadata() {
+  public void testPagedViewQueryAnswersWithPageResultsAndKeepsPagingMetadata()
+      throws RequestValidationFailureException {
     doReturn(
             new PageImpl<>(
                 Collections.singletonList(dto("v1", EntityType.VIEW)), PageRequest.of(0, 2), 3))
@@ -379,7 +391,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
    */
   @Test
   public void testViewPutSelects201OnCreateAnd200OnUpdate()
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     UserTable submitted =
         UserTable.builder()
             .databaseId(DB)
@@ -404,7 +417,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
 
   @Test
   public void testViewPutCallsTheViewWriteAndTableWriteIsUntouched()
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     UserTable submitted =
         UserTable.builder()
             .databaseId(DB)
@@ -426,7 +440,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   /** Regression: the table route still calls the table write and is validated the same way. */
   @Test
   public void testTablePutStillCallsTheTableWrite()
-      throws AlreadyExistsException, EntityConcurrentModificationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          RequestValidationFailureException {
     UserTable submitted =
         UserTable.builder()
             .databaseId(DB)

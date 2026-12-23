@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.dto.mapper;
 
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.schema.IcebergSchemaHelper;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
@@ -74,7 +75,8 @@ public interface TablesMapper {
     @Mapping(target = "lastModifiedTime", ignore = true),
     @Mapping(target = "creationTime", ignore = true),
   })
-  TableDto toTableDto(TableDto tableDto, CreateUpdateTableRequestBody requestBody);
+  TableDto toTableDto(TableDto tableDto, CreateUpdateTableRequestBody requestBody)
+      throws RequestValidationFailureException;
 
   /**
    * Updated elements in {@link TableDto} based on {@link IcebergSnapshotsRequestBody} Note that
@@ -125,7 +127,8 @@ public interface TablesMapper {
     @Mapping(target = "lastModifiedTime", ignore = true),
     @Mapping(target = "creationTime", ignore = true)
   })
-  TableDto toTableDto(TableDto tableDto, IcebergSnapshotsRequestBody requestBody);
+  TableDto toTableDto(TableDto tableDto, IcebergSnapshotsRequestBody requestBody)
+      throws RequestValidationFailureException;
 
   /**
    * From a source {@link TableDto}, prepare a {@link

@@ -17,7 +17,8 @@ public class OpenHouseDatabasesApiValidator implements DatabasesApiValidator {
 
   @Override
   public void validateUpdateAclPolicies(
-      String databaseId, UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody) {
+      String databaseId, UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     ApiValidatorUtil.collectViolations(validator, updateAclPoliciesRequestBody, validationFailures);
     if (!validationFailures.isEmpty()) {
@@ -29,13 +30,14 @@ public class OpenHouseDatabasesApiValidator implements DatabasesApiValidator {
   }
 
   @Override
-  public void validateGetAclPolicies(String databaseId) {
+  public void validateGetAclPolicies(String databaseId) throws RequestValidationFailureException {
     // Validate databaseId
     validateDatabaseId(databaseId);
   }
 
   @Override
-  public void validateGetAllDatabases(int page, int size, String sortBy) {
+  public void validateGetAllDatabases(int page, int size, String sortBy)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     ApiValidatorUtil.validatePageable(page, size, sortBy, validationFailures);
     if (!validationFailures.isEmpty()) {
@@ -43,7 +45,7 @@ public class OpenHouseDatabasesApiValidator implements DatabasesApiValidator {
     }
   }
 
-  private void validateDatabaseId(String databaseId) {
+  private void validateDatabaseId(String databaseId) throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     ApiValidatorUtil.validateIdentifier("databaseId", databaseId, validationFailures);
     if (!validationFailures.isEmpty()) {

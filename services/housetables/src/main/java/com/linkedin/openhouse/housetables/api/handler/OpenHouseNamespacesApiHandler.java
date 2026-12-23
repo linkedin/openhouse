@@ -3,6 +3,7 @@ package com.linkedin.openhouse.housetables.api.handler;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.api.spec.request.CreateNamespaceRequestBody;
 import com.linkedin.openhouse.housetables.api.spec.request.UpdateNamespaceRequestBody;
@@ -22,7 +23,7 @@ public class OpenHouseNamespacesApiHandler implements NamespacesApiHandler {
 
   @Override
   public ApiResponse<NamespaceMetadataResponse> createNamespace(CreateNamespaceRequestBody request)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, RequestValidationFailureException {
     NamespaceMetadata metadata =
         namespacesService.createNamespace(request.getNamespaceName(), request.getProperties());
     return ApiResponse.<NamespaceMetadataResponse>builder()
@@ -63,7 +64,8 @@ public class OpenHouseNamespacesApiHandler implements NamespacesApiHandler {
   @Override
   public ApiResponse<NamespaceMetadataResponse> updateNamespace(
       String namespaceName, UpdateNamespaceRequestBody request)
-      throws EntityConcurrentModificationException, NotFoundException {
+      throws EntityConcurrentModificationException, NotFoundException,
+          RequestValidationFailureException {
     NamespaceMetadata result =
         namespacesService.updateNamespace(
             namespaceName,

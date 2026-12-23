@@ -145,7 +145,12 @@ public class NamespacesServiceImpl implements NamespacesService {
                     || namespaceMetadata.getProperties() == null) {
                   throw new InvalidNamespaceDocumentException();
                 }
-                NamespacePropertyLimits.validate(namespaceMetadata.getProperties());
+                try {
+                  NamespacePropertyLimits.validate(namespaceMetadata.getProperties());
+                } catch (RequestValidationFailureException validationFailure) {
+                  status.setRollbackOnly();
+                  return UpdateOutcome.validationFailure(validationFailure);
+                }
                 long version;
                 if (namespace.getProperties().equals(namespaceMetadata.getProperties())) {
                   entityManager.lock(namespace, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
@@ -165,6 +170,9 @@ public class NamespacesServiceImpl implements NamespacesService {
     }
     if (outcome.status == UpdateStatus.CONFLICT) {
       throw new EntityConcurrentModificationException(namespaceName, null);
+    }
+    if (outcome.status == UpdateStatus.VALIDATION_FAILURE) {
+      throw outcome.validationFailure.orElseThrow(IllegalStateException::new);
     }
     NamespaceMetadata updated =
         outcome.metadata.orElseThrow(
@@ -208,28 +216,40 @@ public class NamespacesServiceImpl implements NamespacesService {
   private enum UpdateStatus {
     UPDATED,
     NOT_FOUND,
-    CONFLICT
+    CONFLICT,
+    VALIDATION_FAILURE
   }
 
   private static final class UpdateOutcome {
     private final UpdateStatus status;
     private final Optional<NamespaceMetadata> metadata;
+    private final Optional<RequestValidationFailureException> validationFailure;
 
-    private UpdateOutcome(UpdateStatus status, Optional<NamespaceMetadata> metadata) {
+    private UpdateOutcome(
+        UpdateStatus status,
+        Optional<NamespaceMetadata> metadata,
+        Optional<RequestValidationFailureException> validationFailure) {
       this.status = status;
       this.metadata = metadata;
+      this.validationFailure = validationFailure;
     }
 
     private static UpdateOutcome updated(NamespaceMetadata metadata) {
-      return new UpdateOutcome(UpdateStatus.UPDATED, Optional.of(metadata));
+      return new UpdateOutcome(UpdateStatus.UPDATED, Optional.of(metadata), Optional.empty());
     }
 
     private static UpdateOutcome notFound() {
-      return new UpdateOutcome(UpdateStatus.NOT_FOUND, Optional.empty());
+      return new UpdateOutcome(UpdateStatus.NOT_FOUND, Optional.empty(), Optional.empty());
     }
 
     private static UpdateOutcome conflict() {
-      return new UpdateOutcome(UpdateStatus.CONFLICT, Optional.empty());
+      return new UpdateOutcome(UpdateStatus.CONFLICT, Optional.empty(), Optional.empty());
+    }
+
+    private static UpdateOutcome validationFailure(
+        RequestValidationFailureException validationFailure) {
+      return new UpdateOutcome(
+          UpdateStatus.VALIDATION_FAILURE, Optional.empty(), Optional.of(validationFailure));
     }
   }
 }

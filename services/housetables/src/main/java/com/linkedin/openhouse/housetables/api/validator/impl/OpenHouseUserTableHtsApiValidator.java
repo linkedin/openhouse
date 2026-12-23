@@ -21,7 +21,8 @@ public class OpenHouseUserTableHtsApiValidator
   @Autowired private Validator validator;
 
   @Override
-  public void validateGetEntity(UserTableKey userTableKey) {
+  public void validateGetEntity(UserTableKey userTableKey)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     if (!userTableKey.getDatabaseId().matches(ALPHA_NUM_UNDERSCORE_REGEX)) {
       validationFailures.add(
@@ -41,13 +42,14 @@ public class OpenHouseUserTableHtsApiValidator
   }
 
   @Override
-  public void validateDeleteEntity(UserTableKey userTableKey) {
+  public void validateDeleteEntity(UserTableKey userTableKey)
+      throws RequestValidationFailureException {
     // Validation is similar to GetEntity.
     validateGetEntity(userTableKey);
   }
 
   @Override
-  public void validateGetEntities(UserTable userTable) {
+  public void validateGetEntities(UserTable userTable) throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     validateUserTable(userTable, validationFailures);
     if (!validationFailures.isEmpty()) {
@@ -56,7 +58,8 @@ public class OpenHouseUserTableHtsApiValidator
   }
 
   @Override
-  public void validateGetEntities(UserTable userTable, int page, int size, String sortBy) {
+  public void validateGetEntities(UserTable userTable, int page, int size, String sortBy)
+      throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
     validateUserTable(userTable, validationFailures);
     ApiValidatorUtil.validatePageable(page, size, sortBy, validationFailures);
@@ -66,7 +69,7 @@ public class OpenHouseUserTableHtsApiValidator
   }
 
   @Override
-  public void validatePutEntity(UserTable userTable) {
+  public void validatePutEntity(UserTable userTable) throws RequestValidationFailureException {
     List<String> validationFailures = new ArrayList<>();
 
     ApiValidatorUtil.collectViolations(validator, userTable, validationFailures);
@@ -77,7 +80,8 @@ public class OpenHouseUserTableHtsApiValidator
   }
 
   @Override
-  public void validateRenameEntity(UserTableKey fromUserTableKey, UserTableKey toUserTableKey) {
+  public void validateRenameEntity(UserTableKey fromUserTableKey, UserTableKey toUserTableKey)
+      throws RequestValidationFailureException {
     validateGetEntity(fromUserTableKey);
     validateGetEntity(toUserTableKey);
     List<String> validationFailures = new ArrayList<>();

@@ -3,6 +3,7 @@ package com.linkedin.openhouse.housetables.api.handler;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.api.spec.request.CreateNamespaceRequestBody;
 import com.linkedin.openhouse.housetables.api.spec.request.UpdateNamespaceRequestBody;
@@ -16,7 +17,7 @@ public interface NamespacesApiHandler {
    * @throws AlreadyExistsException if the namespace name already exists
    */
   ApiResponse<NamespaceMetadataResponse> createNamespace(CreateNamespaceRequestBody request)
-      throws AlreadyExistsException;
+      throws AlreadyExistsException, RequestValidationFailureException;
 
   /**
    * Loads a namespace.
@@ -44,5 +45,6 @@ public interface NamespacesApiHandler {
    */
   ApiResponse<NamespaceMetadataResponse> updateNamespace(
       String namespaceName, UpdateNamespaceRequestBody request)
-      throws EntityConcurrentModificationException, NotFoundException;
+      throws EntityConcurrentModificationException, NotFoundException,
+          RequestValidationFailureException;
 }
