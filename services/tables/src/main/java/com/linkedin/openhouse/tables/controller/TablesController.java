@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.controller;
 
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
+import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
@@ -429,7 +430,7 @@ public class TablesController {
               schema = @Schema(implementation = CreateUpdateLockRequestBody.class))
           @RequestBody
           CreateUpdateLockRequestBody createUpdateLockRequestBody)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.createLock(
@@ -456,7 +457,7 @@ public class TablesController {
   public ResponseEntity<Void> deleteLock(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(databaseId, tableId, extractAuthenticatedUserPrincipal());
     return new ResponseEntity<>(
@@ -484,7 +485,7 @@ public class TablesController {
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId,
       @Parameter(description = "Expected lock reason", required = true) @PathVariable
           LockReason reason)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(
             databaseId, tableId, reason, extractAuthenticatedUserPrincipal());

@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.api.handler.impl;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
@@ -209,7 +210,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     tablesApiValidator.validateCreateLock(databaseId, tableId, createUpdateLockRequestBody);
     tableService.createLock(databaseId, tableId, createUpdateLockRequestBody, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.CREATED).build();
@@ -217,7 +218,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -226,7 +227,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   @Override
   public ApiResponse<Void> deleteLock(
       String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, reason, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

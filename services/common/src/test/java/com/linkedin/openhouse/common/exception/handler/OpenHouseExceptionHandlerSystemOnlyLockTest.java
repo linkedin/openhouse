@@ -3,6 +3,7 @@ package com.linkedin.openhouse.common.exception.handler;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.linkedin.openhouse.common.api.spec.ErrorResponseBody;
+import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import org.junit.jupiter.api.Test;
@@ -36,5 +37,18 @@ class OpenHouseExceptionHandlerSystemOnlyLockTest {
     assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
     assertEquals(MESSAGE, response.getBody().getMessage());
     assertEquals("Bad Request", response.getBody().getError());
+  }
+
+  @Test
+  void lockConflictReturnsConflictResponse() {
+    String message = "Table db.table already has a SYSTEM_ONLY lock.";
+    ResponseEntity<ErrorResponseBody> response =
+        handler.handleLockConflict(new LockConflictException(message));
+    assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+    ErrorResponseBody body = response.getBody();
+    assertNotNull(body);
+    assertEquals(HttpStatus.CONFLICT, body.getStatus());
+    assertEquals("Conflict", body.getError());
+    assertEquals(message, body.getMessage());
   }
 }

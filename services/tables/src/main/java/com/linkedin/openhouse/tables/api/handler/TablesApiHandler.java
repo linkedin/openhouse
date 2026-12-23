@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -176,7 +177,7 @@ public interface TablesApiHandler {
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException;
+      throws LockConflictException, OpenHouseCommitStateUnknownException;
 
   /**
    * Function to Delete a Table lock Resource identified by tableId in a given databaseId
@@ -187,7 +188,7 @@ public interface TablesApiHandler {
    * @return empty body on successful delete
    */
   ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException;
+      throws LockConflictException, OpenHouseCommitStateUnknownException;
 
   /**
    * Remove a table lock only when its reason matches, using existing lock authorization.
@@ -200,7 +201,7 @@ public interface TablesApiHandler {
    */
   ApiResponse<Void> deleteLock(
       String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException;
+      throws LockConflictException, OpenHouseCommitStateUnknownException;
 
   /**
    * Function to perform a paginated search on soft deleted tables in a given database ID, with

@@ -380,7 +380,7 @@ public class TablesServiceImpl implements TablesService {
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdater)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -465,7 +465,7 @@ public class TablesServiceImpl implements TablesService {
    */
   @Override
   public void deleteLock(String databaseId, String tableId, String actingPrincipal)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -509,7 +509,7 @@ public class TablesServiceImpl implements TablesService {
   @Override
   public void deleteLock(
       String databaseId, String tableId, LockReason reason, String actingPrincipal)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())

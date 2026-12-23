@@ -80,7 +80,7 @@ class TablesLockServiceTest {
 
   @Test
   void systemOnlyUsesExistingLockAuthorizationAndMetadataVersion()
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     TableDto saved = savedTable();
     assertEquals(LockReason.SYSTEM_ONLY, saved.getPolicies().getLockState().getReason());
@@ -93,7 +93,7 @@ class TablesLockServiceTest {
   @ParameterizedTest
   @CsvSource({"original-uuid,", ",123", "original-uuid,123"})
   void conditionalLockUsesTheCheckedMetadataVersion(String uuid, Long created)
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     service.createLock("db", "table", conditionalRequest(uuid, created), OWNER);
     TableDto saved = savedTable();
     assertEquals("metadata-v1", saved.getTableVersion());
@@ -133,7 +133,8 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void matchingSystemOnlyCreationIsIdempotent() throws OpenHouseCommitStateUnknownException {
+  void matchingSystemOnlyCreationIsIdempotent()
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     withLock(systemOnlyLock());
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     verify(service.authorizationUtils).checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
@@ -161,7 +162,8 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void legacyStillUpdatesLegacy() throws OpenHouseCommitStateUnknownException {
+  void legacyStillUpdatesLegacy()
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.createLock("db", "table", legacyRequest(), OWNER);
     LockState lock = savedTable().getPolicies().getLockState();
@@ -181,7 +183,8 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void legacyDeleteStillRemovesNullReasonLock() throws OpenHouseCommitStateUnknownException {
+  void legacyDeleteStillRemovesNullReasonLock()
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.deleteLock("db", "table", OWNER);
     assertNull(savedTable().getPolicies().getLockState());
@@ -218,7 +221,8 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void reasonTargetedUnlockIsANoOpWhenInactive() throws OpenHouseCommitStateUnknownException {
+  void reasonTargetedUnlockIsANoOpWhenInactive()
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     withLock(LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, OWNER);
     verify(service.openHouseInternalRepository, never()).save(any());
@@ -226,7 +230,7 @@ class TablesLockServiceTest {
 
   @Test
   void reasonTargetedUnlockUsesExistingAuthorizationAndMetadataVersion()
-      throws OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     withLock(systemOnlyLock());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, "another-admin");
     TableDto saved = savedTable();

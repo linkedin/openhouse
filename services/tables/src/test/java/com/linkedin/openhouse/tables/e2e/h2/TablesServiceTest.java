@@ -10,6 +10,7 @@ import com.linkedin.openhouse.cluster.storage.StorageManager;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
+import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
@@ -820,7 +821,8 @@ public class TablesServiceTest {
 
   /** assert lock is created as policy object on createLock call */
   @Test
-  public void testCreateLockOnTable() throws OpenHouseCommitStateUnknownException {
+  public void testCreateLockOnTable()
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -904,7 +906,8 @@ public class TablesServiceTest {
 
   /** assert lock is created as policy object on createLock call */
   @Test
-  public void testDeleteLockOnTable() throws OpenHouseCommitStateUnknownException {
+  public void testDeleteLockOnTable()
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -930,7 +933,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testFailedOpsOnLockTable() throws OpenHouseCommitStateUnknownException {
+  public void testFailedOpsOnLockTable()
+      throws LockConflictException, OpenHouseCommitStateUnknownException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
