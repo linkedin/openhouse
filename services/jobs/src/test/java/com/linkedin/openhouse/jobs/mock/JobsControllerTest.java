@@ -100,6 +100,14 @@ public class JobsControllerTest {
   }
 
   @Test
+  public void cancelJobById503() throws Exception {
+    mvc.perform(
+            MockMvcRequestBuilders.put("/jobs/my_job_503/cancel")
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isServiceUnavailable());
+  }
+
+  @Test
   public void createJob2xx() throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.post("/jobs")

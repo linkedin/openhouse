@@ -12,8 +12,8 @@ import io.netty.handler.timeout.ReadTimeoutException;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.reactive.function.client.WebClient;
-import reactor.core.publisher.Mono;
 
 /** Implementation of {@link HouseJobHandle} for Livy API. */
 @AllArgsConstructor
@@ -24,47 +24,55 @@ public class LivyJobHandle implements HouseJobHandle {
   private static final MetricsReporter METRICS_REPORTER = MetricsReporter.of("jobs_handle");
 
   @Override
-  public void cancel() {
-    METRICS_REPORTER.executeWithStats(
+  public void cancel() throws JobEngineException {
+    METRICS_REPORTER.runWithStats(
         () -> {
-          client
-              .delete()
-              .uri("/batches/" + executionId)
-              .retrieve()
-              .onStatus(
-                  HttpStatus::is5xxServerError,
-                  r -> Mono.error(new JobEngineException("Engine server unavailable")))
-              .onStatus(
-                  status -> !HttpStatus.OK.equals(status),
-                  r -> Mono.error(new JobEngineException("Could not cancel job")))
-              .bodyToMono(String.class)
-              .onErrorMap(
-                  ReadTimeoutException.class,
-                  ex -> new JobEngineException("Engine server timeout", ex))
-              .block();
-          return null;
+          ResponseEntity<String> response;
+          try {
+            response =
+                client
+                    .delete()
+                    .uri("/batches/" + executionId)
+                    .exchangeToMono(clientResponse -> clientResponse.toEntity(String.class))
+                    .block();
+          } catch (ReadTimeoutException ex) {
+            throw new JobEngineException("Engine server timeout", ex);
+          }
+          if (response == null) {
+            throw new JobEngineException("Could not cancel job");
+          }
+          HttpStatus status = response.getStatusCode();
+          if (status.is5xxServerError()) {
+            throw new JobEngineException("Engine server unavailable");
+          }
+          if (!HttpStatus.OK.equals(status)) {
+            throw new JobEngineException("Could not cancel job");
+          }
         },
         MetricsConstant.CANCEL);
   }
 
   @Override
-  public JobInfo getInfo() {
-    return METRICS_REPORTER.executeWithStats(
+  public JobInfo getInfo() throws JobEngineException {
+    return METRICS_REPORTER.callWithStats(
         () -> {
-          String responseBody =
+          ResponseEntity<String> response =
               client
                   .get()
                   .uri("/batches/" + executionId)
-                  .retrieve()
-                  .onStatus(
-                      HttpStatus::is5xxServerError,
-                      r -> Mono.error(new JobEngineException("Engine server unavailable")))
-                  .onStatus(
-                      status -> !HttpStatus.OK.equals(status),
-                      r -> Mono.error(new JobEngineException("Could not get job info")))
-                  .bodyToMono(String.class)
+                  .exchangeToMono(clientResponse -> clientResponse.toEntity(String.class))
                   .block();
-          JsonObject data = new Gson().fromJson(responseBody, JsonObject.class);
+          if (response == null) {
+            throw new JobEngineException("Could not get job info");
+          }
+          HttpStatus status = response.getStatusCode();
+          if (status.is5xxServerError()) {
+            throw new JobEngineException("Engine server unavailable");
+          }
+          if (!HttpStatus.OK.equals(status)) {
+            throw new JobEngineException("Could not get job info");
+          }
+          JsonObject data = new Gson().fromJson(response.getBody(), JsonObject.class);
           log.debug(data.toString());
           return BatchJobInfo.of(data);
         },

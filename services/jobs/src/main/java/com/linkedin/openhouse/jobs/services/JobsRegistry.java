@@ -31,7 +31,8 @@ public class JobsRegistry {
   private final String authTokenPath;
   protected final Map<String, JobLaunchConf> jobLaunchDefaultConfByType;
 
-  public JobLaunchConf createLaunchConf(String jobId, JobConf requestConf) {
+  public JobLaunchConf createLaunchConf(String jobId, JobConf requestConf)
+      throws JobEngineException {
     final String type = requestConf.getJobType().name();
     if (!jobLaunchDefaultConfByType.containsKey(type)) {
       throw new JobEngineException(String.format("Job %s is not supported", type));

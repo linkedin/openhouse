@@ -57,7 +57,7 @@ public class JobsCoordinatorManager {
    * Given a JobLaunchConf, submits the job using the corresponding coordinator. Will use
    * defaultEngineType is engineType is not provided.
    */
-  public HouseJobHandle submit(JobLaunchConf conf) {
+  public HouseJobHandle submit(JobLaunchConf conf) throws JobEngineException {
     String resolvedEngineType = resolveEngineType(conf.getEngineType(), conf.getType());
     HouseJobsCoordinator coordinator = coordinators.get(resolvedEngineType);
     log.info("Submitting job to {} with args: {}", resolvedEngineType, conf.getArgs());
@@ -68,14 +68,15 @@ public class JobsCoordinatorManager {
    * Given an executionId, returns a job handle according to the engineType. Will use
    * defaultEngineType is engineType is not provided.
    */
-  public HouseJobHandle obtainHandle(String engineType, String executionId) {
+  public HouseJobHandle obtainHandle(String engineType, String executionId)
+      throws JobEngineException {
     String resolvedEngineType = resolveEngineType(engineType, null);
     HouseJobsCoordinator coordinator = coordinators.get(resolvedEngineType);
     log.info("Obtaining handle from {} with executionId: {}", resolvedEngineType, executionId);
     return coordinator.obtainHandle(executionId);
   }
 
-  private String resolveEngineType(String engineType, String jobType) {
+  private String resolveEngineType(String engineType, String jobType) throws JobEngineException {
     if (engineType == null) {
       log.warn(
           String.format(

@@ -16,10 +16,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.reactive.ClientHttpConnector;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.web.reactive.function.client.WebClient;
-import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
 
 /** Implementation of Jobs Coordinator for Livy API. */
@@ -35,29 +35,34 @@ public class LivyJobsCoordinator implements HouseJobsCoordinator {
     this(getDefaultWebClient(baseURL));
   }
 
-  public LivyJobHandle submit(JobLaunchConf conf) {
-    return METRICS_REPORTER.executeWithStats(
+  @Override
+  public LivyJobHandle submit(JobLaunchConf conf) throws JobEngineException {
+    return METRICS_REPORTER.callWithStats(
         () -> {
-          String responseBody =
-              client
-                  .post()
-                  .uri("/batches")
-                  .bodyValue(createSubmitRequestBodyString(conf))
-                  .retrieve()
-                  .onStatus(
-                      HttpStatus::is5xxServerError,
-                      r -> Mono.error(new JobEngineException("Engine server unavailable")))
-                  .onStatus(
-                      status -> !HttpStatus.CREATED.equals(status),
-                      r -> Mono.error(new JobEngineException("Could not submit job")))
-                  .bodyToMono(String.class)
-                  .onErrorMap(
-                      ReadTimeoutException.class,
-                      ex -> new JobEngineException("Engine server timeout", ex))
-                  .block();
-          JsonObject response = new Gson().fromJson(responseBody, JsonObject.class);
-          LivyJobHandle jobHandle = new LivyJobHandle(client, response.get("id").getAsString());
-          return jobHandle;
+          ResponseEntity<String> responseEntity;
+          try {
+            responseEntity =
+                client
+                    .post()
+                    .uri("/batches")
+                    .bodyValue(createSubmitRequestBodyString(conf))
+                    .exchangeToMono(clientResponse -> clientResponse.toEntity(String.class))
+                    .block();
+          } catch (ReadTimeoutException ex) {
+            throw new JobEngineException("Engine server timeout", ex);
+          }
+          if (responseEntity == null) {
+            throw new JobEngineException("Could not submit job");
+          }
+          HttpStatus status = responseEntity.getStatusCode();
+          if (status.is5xxServerError()) {
+            throw new JobEngineException("Engine server unavailable");
+          }
+          if (!HttpStatus.CREATED.equals(status)) {
+            throw new JobEngineException("Could not submit job");
+          }
+          JsonObject response = new Gson().fromJson(responseEntity.getBody(), JsonObject.class);
+          return new LivyJobHandle(client, response.get("id").getAsString());
         },
         MetricsConstant.SUBMIT);
   }

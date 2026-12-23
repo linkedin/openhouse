@@ -3,6 +3,7 @@ package com.linkedin.openhouse.cluster.metrics.micrometer;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.Timer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -24,6 +25,16 @@ public class MetricsReporter {
     return new MetricsReporter(Metrics.globalRegistry, metricPrefix, toTags(commonTags));
   }
 
+  @FunctionalInterface
+  public interface ThrowingSupplier<T, E extends Exception> {
+    T get() throws E;
+  }
+
+  @FunctionalInterface
+  public interface ThrowingRunnable<E extends Exception> {
+    void run() throws E;
+  }
+
   @SneakyThrows
   public <T> T executeWithStats(Callable<T> callable, String metric, String... tags) {
     return meterRegistry
@@ -33,6 +44,26 @@ public class MetricsReporter {
 
   public void executeWithStats(Runnable r, String metrics, String... tags) {
     meterRegistry.timer(getFullMetricName(metrics), getFullTags(tags)).record(r);
+  }
+
+  public <T, E extends Exception> T callWithStats(
+      ThrowingSupplier<T, E> supplier, String metric, String... tags) throws E {
+    Timer.Sample sample = Timer.start(meterRegistry);
+    try {
+      return supplier.get();
+    } finally {
+      sample.stop(meterRegistry.timer(getFullMetricName(metric), getFullTags(tags)));
+    }
+  }
+
+  public <E extends Exception> void runWithStats(
+      ThrowingRunnable<E> runnable, String metric, String... tags) throws E {
+    Timer.Sample sample = Timer.start(meterRegistry);
+    try {
+      runnable.run();
+    } finally {
+      sample.stop(meterRegistry.timer(getFullMetricName(metric), getFullTags(tags)));
+    }
   }
 
   public void time(String metric, long amount, TimeUnit timeUnit, String... tags) {

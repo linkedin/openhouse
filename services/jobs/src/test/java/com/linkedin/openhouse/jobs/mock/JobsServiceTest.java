@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.jobs.mock;
 
+import com.linkedin.openhouse.common.exception.JobEngineException;
 import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.config.JobLaunchConf;
@@ -37,7 +38,7 @@ public class JobsServiceTest {
   @MockBean private JobInfo jobInfo;
 
   @Test
-  void testCreate() {
+  void testCreate() throws JobEngineException {
     JobDto job = JobModelConstants.JOB_DTO;
     CreateJobRequestBody requestBody =
         CreateJobRequestBody.builder()
@@ -55,7 +56,7 @@ public class JobsServiceTest {
   }
 
   @Test
-  void testCreateWithSparkMemory() {
+  void testCreateWithSparkMemory() throws JobEngineException {
     Map<String, String> executionConf = new HashMap<>();
     executionConf.put("memory", "4G");
     JobDto job =

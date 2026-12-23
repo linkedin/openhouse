@@ -6,6 +6,7 @@ import com.linkedin.openhouse.common.JobState;
 import com.linkedin.openhouse.common.exception.JobEngineException;
 import com.linkedin.openhouse.jobs.services.JobInfo;
 import com.linkedin.openhouse.jobs.services.livy.LivyJobHandle;
+import io.netty.handler.timeout.ReadTimeoutException;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Assertions;
@@ -19,7 +20,7 @@ import reactor.core.publisher.Mono;
 
 public class LivyJobHandleTest {
   @Test
-  void testCancelSuccess() {
+  void testCancelSuccess() throws JobEngineException {
     final String testExecutionId = "test-id";
     ExchangeFunction exchangeFunction =
         request -> {
@@ -45,11 +46,32 @@ public class LivyJobHandleTest {
         };
     WebClient client = WebClient.builder().exchangeFunction(exchangeFunction).build();
     LivyJobHandle handle = new LivyJobHandle(client, testExecutionId);
-    Assertions.assertThrows(JobEngineException.class, handle::cancel);
+    JobEngineException ex = Assertions.assertThrows(JobEngineException.class, handle::cancel);
+    Assertions.assertEquals("Engine server unavailable", ex.getMessage());
   }
 
   @Test
-  void testGetDataSuccess() {
+  void testCancelClientError() {
+    ExchangeFunction exchangeFunction =
+        request -> Mono.just(ClientResponse.create(HttpStatus.NOT_FOUND).build());
+    WebClient client = WebClient.builder().exchangeFunction(exchangeFunction).build();
+    LivyJobHandle handle = new LivyJobHandle(client, "test-id");
+    JobEngineException ex = Assertions.assertThrows(JobEngineException.class, handle::cancel);
+    Assertions.assertEquals("Could not cancel job", ex.getMessage());
+  }
+
+  @Test
+  void testCancelTimeout() {
+    ExchangeFunction exchangeFunction = request -> Mono.error(ReadTimeoutException.INSTANCE);
+    WebClient client = WebClient.builder().exchangeFunction(exchangeFunction).build();
+    LivyJobHandle handle = new LivyJobHandle(client, "test-id");
+    JobEngineException ex = Assertions.assertThrows(JobEngineException.class, handle::cancel);
+    Assertions.assertEquals("Engine server timeout", ex.getMessage());
+    Assertions.assertInstanceOf(ReadTimeoutException.class, ex.getCause());
+  }
+
+  @Test
+  void testGetDataSuccess() throws JobEngineException {
     final String testExecutionId = "test-id";
     JsonObject responseBody = new JsonObject();
     responseBody.addProperty("id", testExecutionId);
@@ -86,6 +108,17 @@ public class LivyJobHandleTest {
         request -> Mono.just(ClientResponse.create(HttpStatus.SERVICE_UNAVAILABLE).build());
     WebClient client = WebClient.builder().exchangeFunction(exchangeFunction).build();
     LivyJobHandle handle = new LivyJobHandle(client, "test-id");
-    Assertions.assertThrows(JobEngineException.class, handle::getInfo);
+    JobEngineException ex = Assertions.assertThrows(JobEngineException.class, handle::getInfo);
+    Assertions.assertEquals("Engine server unavailable", ex.getMessage());
+  }
+
+  @Test
+  void testGetDataClientError() {
+    ExchangeFunction exchangeFunction =
+        request -> Mono.just(ClientResponse.create(HttpStatus.NOT_FOUND).build());
+    WebClient client = WebClient.builder().exchangeFunction(exchangeFunction).build();
+    LivyJobHandle handle = new LivyJobHandle(client, "test-id");
+    JobEngineException ex = Assertions.assertThrows(JobEngineException.class, handle::getInfo);
+    Assertions.assertEquals("Could not get job info", ex.getMessage());
   }
 }

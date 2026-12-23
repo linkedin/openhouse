@@ -1,7 +1,7 @@
 package com.linkedin.openhouse.common.exception;
 
 /** Exception indicating failure in the jobs execution engine, e.g Livy endpoint */
-public class JobEngineException extends RuntimeException {
+public class JobEngineException extends Exception {
   public JobEngineException(String message, Throwable cause) {
     super(message, cause);
   }

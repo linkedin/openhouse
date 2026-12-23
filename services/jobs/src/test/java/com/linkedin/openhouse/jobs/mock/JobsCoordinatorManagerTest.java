@@ -40,7 +40,7 @@ public class JobsCoordinatorManagerTest {
   }
 
   @Test
-  public void testSubmit() {
+  public void testSubmit() throws JobEngineException {
     JobsCoordinatorManager jobsCoordinatorManager =
         new JobsCoordinatorManager(ImmutableMap.of("LIVY", livyJobsCoordinator), "LIVY");
     JobLaunchConf conf = JobLaunchConf.builder().engineType("LIVY").build();
@@ -63,7 +63,7 @@ public class JobsCoordinatorManagerTest {
   }
 
   @Test
-  public void testSubmitEngineTypeNull() {
+  public void testSubmitEngineTypeNull() throws JobEngineException {
     JobsCoordinatorManager jobsCoordinatorManager =
         new JobsCoordinatorManager(ImmutableMap.of("LIVY", livyJobsCoordinator), "LIVY");
     JobLaunchConf conf = JobLaunchConf.builder().build();
@@ -74,7 +74,7 @@ public class JobsCoordinatorManagerTest {
   }
 
   @Test
-  public void testObtainHandle() {
+  public void testObtainHandle() throws JobEngineException {
     JobsCoordinatorManager jobsCoordinatorManager =
         new JobsCoordinatorManager(ImmutableMap.of("LIVY", livyJobsCoordinator), "LIVY");
     when(livyJobsCoordinator.obtainHandle("test-id")).thenReturn(livyJobHandle);
@@ -96,7 +96,7 @@ public class JobsCoordinatorManagerTest {
   }
 
   @Test
-  public void testObtainHandleEngineTypeNull() {
+  public void testObtainHandleEngineTypeNull() throws JobEngineException {
     JobsCoordinatorManager jobsCoordinatorManager =
         new JobsCoordinatorManager(ImmutableMap.of("LIVY", livyJobsCoordinator), "LIVY");
     when(livyJobsCoordinator.obtainHandle("test-id")).thenReturn(livyJobHandle);

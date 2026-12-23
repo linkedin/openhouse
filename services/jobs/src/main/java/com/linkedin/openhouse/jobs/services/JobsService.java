@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.jobs.services;
 
+import com.linkedin.openhouse.common.exception.JobEngineException;
 import com.linkedin.openhouse.common.exception.JobStateConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
@@ -21,7 +22,7 @@ public interface JobsService {
    * @param createJobRequestBody request body to create Job object from
    * @return Saved Job object {@link JobDto}
    */
-  JobDto create(CreateJobRequestBody createJobRequestBody);
+  JobDto create(CreateJobRequestBody createJobRequestBody) throws JobEngineException;
 
   /**
    * Cancel job with given jobId. Does nothing if it's in a terminal state (failed, succeeded,
@@ -29,5 +30,6 @@ public interface JobsService {
    *
    * @param jobId unique job identifier
    */
-  void cancel(String jobId) throws JobStateConflictException, NoSuchJobException;
+  void cancel(String jobId)
+      throws JobStateConflictException, NoSuchJobException, JobEngineException;
 }
