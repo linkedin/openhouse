@@ -60,7 +60,8 @@ public class ViewCommitEngineFailureTranslationTest {
   }
 
   @Test
-  void ambiguousPublishOnReplaceBecomesCommitStateUnknownAndLeavesThePointerAlone() {
+  void ambiguousPublishOnReplaceBecomesCommitStateUnknownAndLeavesThePointerAlone()
+      throws ViewSourceDialectMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable pointerBefore = harness.getHouseTableRepository().peek(DB, VIEW).get();
     HouseTable base = captureBase();
@@ -131,7 +132,7 @@ public class ViewCommitEngineFailureTranslationTest {
   }
 
   @Test
-  void conflictOnReplaceBecomesCommitFailed() {
+  void conflictOnReplaceBecomesCommitFailed() throws ViewSourceDialectMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable pointerBefore = harness.getHouseTableRepository().peek(DB, VIEW).get();
     HouseTable base = captureBase();

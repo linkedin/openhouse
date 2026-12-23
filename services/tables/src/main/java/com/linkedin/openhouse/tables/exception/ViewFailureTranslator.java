@@ -30,10 +30,6 @@ public final class ViewFailureTranslator {
         || e instanceof AuthorizationServiceException) {
       return e;
     }
-    if (e instanceof ViewSourceDialectMismatchException) {
-      return new ViewApiException(
-          ViewErrorCode.INVALID_VIEW_DEFINITION, "sourceDialect must match the current view", e);
-    }
     if (e instanceof ViewSystemPropertiesMismatchException) {
       return new ViewApiException(
           ViewErrorCode.INVALID_VIEW_DEFINITION,
@@ -58,6 +54,11 @@ public final class ViewFailureTranslator {
     // corrupt-row IllegalStateException, and unexpected failures remain server faults.
     return new ViewApiException(
         ViewErrorCode.INTERNAL_VIEW_ERROR, "Unexpected view service failure", e);
+  }
+
+  public static ViewApiException translateWriteFailureTo(ViewSourceDialectMismatchException e) {
+    return new ViewApiException(
+        ViewErrorCode.INVALID_VIEW_DEFINITION, "sourceDialect must match the current view", e);
   }
 
   /** Read-failure dispatch for failures that are not already a {@link ViewApiException}. */

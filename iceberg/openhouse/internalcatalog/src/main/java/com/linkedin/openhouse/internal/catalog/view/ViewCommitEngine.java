@@ -18,5 +18,5 @@ public interface ViewCommitEngine {
    * @throws ViewSourceDialectMismatchException if REPLACE changes a valid stored source dialect;
    *     missing or blank stored source dialects are corrupt state, not caller errors
    */
-  ViewCommitResult commit(ViewCommitIntent intent);
+  ViewCommitResult commit(ViewCommitIntent intent) throws ViewSourceDialectMismatchException;
 }

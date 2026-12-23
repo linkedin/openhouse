@@ -29,9 +29,6 @@ public class ViewFailureTranslatorTest {
         Arguments.of(
             new CommitStateUnknownException(new RuntimeException("x")),
             ViewErrorCode.COMMIT_STATE_UNKNOWN),
-        Arguments.of(
-            new ViewSourceDialectMismatchException("db", "v"),
-            ViewErrorCode.INVALID_VIEW_DEFINITION),
         Arguments.of(new AlreadyExistsException("x"), ViewErrorCode.VIEW_ALREADY_EXISTS),
         Arguments.of(new CommitFailedException("x"), ViewErrorCode.CONCURRENT_VIEW_MODIFICATION),
         Arguments.of(
@@ -49,6 +46,15 @@ public class ViewFailureTranslatorTest {
         assertInstanceOf(
             ViewApiException.class, ViewFailureTranslator.translateWriteFailureTo(failure));
     assertEquals(expected, translated.getErrorCode());
+    assertSame(failure, translated.getCause());
+  }
+
+  @Test
+  public void sourceDialectMismatchMapsToInvalidViewDefinitionAndKeepsTheCause() {
+    ViewSourceDialectMismatchException failure = new ViewSourceDialectMismatchException("db", "v");
+    ViewApiException translated = ViewFailureTranslator.translateWriteFailureTo(failure);
+    assertEquals(ViewErrorCode.INVALID_VIEW_DEFINITION, translated.getErrorCode());
+    assertEquals("sourceDialect must match the current view", translated.getMessage());
     assertSame(failure, translated.getCause());
   }
 

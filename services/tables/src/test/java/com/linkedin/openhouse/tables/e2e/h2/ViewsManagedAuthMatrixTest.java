@@ -233,7 +233,7 @@ abstract class ViewsManagedAuthMatrixBase {
         .andExpect(jsonPath("$.nextPageToken").doesNotExist());
   }
 
-  void assertNoWriteEffects() {
+  void assertNoWriteEffects() throws Exception {
     verify(viewCommitEngine, never()).commit(any());
     verify(houseTableRepository, never()).deleteViewById(any());
   }
