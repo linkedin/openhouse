@@ -11,10 +11,11 @@ The analyzer queues SE for a primary table (a replica mirrors its primary's snap
 `snapshot-expiration.databases` when any of these holds:
 
 1. The table has no successful SE run.
-2. The table committed after its last successful run finished. The optimizer records the time of
+2. The table's latest SE attempt failed.
+3. The table committed after its last successful run finished. The optimizer records the time of
    every published commit on the table.
-3. The table's last successful run nears `deadline-hours` (72). The analyzer queues the table
-   before the deadline so a run completes within it.
+4. The table's last successful run is at least `backstop-hours` (60) old, so a run completes
+   within `deadline-hours` (72) of the last one.
 
 A table is queued only once `min-interval-hours` (12) have passed since its last successful run.
 After a failure the table waits `failure-retry-minutes`, and after `failure-streak-threshold`
@@ -29,8 +30,8 @@ again only after its previous attempt reports an outcome or passes `stale-timeou
    publishes the table and any other value leaves it out.
 2. The optimizer evaluates a table as soon as it receives the table's commit.
 3. The analyzer app runs a full scan hourly and evaluates every table. The scan queues a table
-   whose last successful run nears `deadline-hours`, so a table without commits still runs within
-   the deadline.
+   whose last successful run is at least `backstop-hours` old, so a table without commits still
+   runs within the deadline.
 4. The scheduler packs queued tables by current data size into `SNAPSHOT_EXPIRATION_BATCH` jobs,
    at most 10 TB (decimal) and 50 tables per job by default. A table at or above the size cap, or
    of unknown size, runs in a job of its own. Every job launches under one account.
@@ -48,7 +49,8 @@ The optimizer service and the analyzer app read the `snapshot-expiration.*` and
 |----------|---------|---------|
 | `analyzer.snapshot-expiration.enabled` | `false` | Turns on the SE analyzer. |
 | `snapshot-expiration.databases` | empty | Databases the optimizer runs SE for, comma separated, or `*`. This is the rollout scope. |
-| `snapshot-expiration.deadline-hours` | `72` | Longest time from a table's last successful run to its next one. The analyzer queues the table before the deadline so a run completes within it. |
+| `snapshot-expiration.backstop-hours` | `60` | Age of the last successful run at which the analyzer queues a table that has not committed. Must be shorter than `deadline-hours`. |
+| `snapshot-expiration.deadline-hours` | `72` | Longest time from a table's last successful run to its next one, at most 72. A table held past it is logged for a person. |
 | `snapshot-expiration.min-interval-hours` | `12` | Shortest time from a table's last successful run to its next run. |
 | `snapshot-expiration.failure-retry-minutes` | `60` | Wait after a failure. |
 | `snapshot-expiration.failure-streak-threshold` | `3` | Consecutive failures after which the wait grows. |
@@ -61,8 +63,10 @@ The optimizer service and the analyzer app read the `snapshot-expiration.*` and
 
 ## Tables that need an operator
 
-The analyzer logs a table by name at WARN when the table needs a person: its latest SE run failed
-and the failure backoff holds it, or `deadline-hours` passed with no successful run. It logs the
+The analyzer logs a table by name at WARN when the table needs a person: an attempt in flight or
+the failure backoff holds the table, and either its last successful run is at least
+`deadline-hours` old or its failed attempts in a row have reached `failure-streak-threshold`. The
+log names the latest run's status and time and the number of failed attempts in a row. It logs the
 table each time it evaluates it, after each commit and in each hourly scan, until a run succeeds.
 
 ## Rollout
