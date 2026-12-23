@@ -78,7 +78,8 @@ public class AuthorizationUtils {
    * @param tableDto
    * @param actingPrincipal
    */
-  public void checkSystemOnlyLockAccess(TableDto tableDto, String actingPrincipal) {
+  public void checkSystemOnlyLockAccess(TableDto tableDto, String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException {
     Optional<LockState> systemOnlyLock =
         Optional.ofNullable(tableDto.getPolicies())
             .map(Policies::getLockState)

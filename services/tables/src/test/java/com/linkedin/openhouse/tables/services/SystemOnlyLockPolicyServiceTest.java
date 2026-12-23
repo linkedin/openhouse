@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
@@ -145,7 +146,7 @@ class SystemOnlyLockPolicyServiceTest {
     "stagedReplace,message"
   })
   void systemActionWritesPreserveTheExistingLock(String operation, String omitted)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     enableSystemAction();
     Policies policies;
     switch (omitted) {
@@ -168,7 +169,7 @@ class SystemOnlyLockPolicyServiceTest {
   @ParameterizedTest
   @ValueSource(strings = {"update", "snapshot"})
   void inactiveSystemOnlyDoesNotAddPolicyPreservationRules(String operation)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     systemOnly = LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build();
     current =
         current
@@ -197,7 +198,7 @@ class SystemOnlyLockPolicyServiceTest {
   }
 
   private void write(String operation, CreateUpdateTableRequestBody request)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     switch (operation) {
       case "update":
         tables.putTable(request, "owner", false);

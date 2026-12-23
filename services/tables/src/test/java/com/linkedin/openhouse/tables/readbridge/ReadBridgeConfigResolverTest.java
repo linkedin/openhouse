@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableConfigUnavailableException;
 import com.linkedin.openhouse.tables.api.handler.impl.OpenHouseTablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetTableResponseBody;
@@ -163,7 +164,7 @@ public class ReadBridgeConfigResolverTest {
 
   /** getTable stamps the resolver's config onto the response body. */
   @Test
-  public void testGetTableStampsResolvedConfig() {
+  public void testGetTableStampsResolvedConfig() throws SystemOnlyLockAccessDeniedException {
     TablesService tableService = mock(TablesService.class);
     TablesMapper tablesMapper = mock(TablesMapper.class);
     ReadBridgeConfigResolver resolver = mock(ReadBridgeConfigResolver.class);
@@ -185,7 +186,8 @@ public class ReadBridgeConfigResolverTest {
 
   /** With the behaviorless open-source source wired in, getTable leaves config empty. */
   @Test
-  public void testGetTableLeavesConfigEmptyWithNoColumnDefaults() {
+  public void testGetTableLeavesConfigEmptyWithNoColumnDefaults()
+      throws SystemOnlyLockAccessDeniedException {
     TablesService tableService = mock(TablesService.class);
     TablesMapper tablesMapper = mock(TablesMapper.class);
 

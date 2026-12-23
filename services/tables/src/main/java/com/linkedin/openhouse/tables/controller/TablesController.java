@@ -4,6 +4,7 @@ import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -64,7 +65,8 @@ public class TablesController {
   @Secured(value = Privileges.Privilege.GET_TABLE_METADATA)
   public ResponseEntity<GetTableResponseBody> getTable(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
-      @Parameter(description = "Table ID", required = true) @PathVariable String tableId) {
+      @Parameter(description = "Table ID", required = true) @PathVariable String tableId)
+      throws SystemOnlyLockAccessDeniedException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.getTable(databaseId, tableId, extractAuthenticatedUserPrincipal());
@@ -195,7 +197,7 @@ public class TablesController {
               schema = @Schema(implementation = CreateUpdateTableRequestBody.class))
           @RequestBody
           CreateUpdateTableRequestBody createUpdateTableRequestBody)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.createTable(
@@ -237,7 +239,7 @@ public class TablesController {
               schema = @Schema(implementation = CreateUpdateTableRequestBody.class))
           @RequestBody
           CreateUpdateTableRequestBody createUpdateTableRequestBody)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.updateTable(
@@ -293,7 +295,8 @@ public class TablesController {
       @Parameter(description = "Database ID", required = true) @PathVariable String fromDatabaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String fromTableId,
       @RequestParam(value = "toDatabaseId") String toDatabaseId,
-      @RequestParam(value = "toTableId") String toTableId) {
+      @RequestParam(value = "toTableId") String toTableId)
+      throws SystemOnlyLockAccessDeniedException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.renameTable(

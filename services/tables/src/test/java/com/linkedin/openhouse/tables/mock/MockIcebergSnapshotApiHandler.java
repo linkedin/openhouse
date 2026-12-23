@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.mock;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.tables.api.handler.IcebergSnapshotsApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetTableResponseBody;
@@ -18,7 +19,8 @@ public class MockIcebergSnapshotApiHandler implements IcebergSnapshotsApiHandler
       String databaseId,
       String tableId,
       IcebergSnapshotsRequestBody icebergSnapshotRequestBody,
-      String tableCreator) {
+      String tableCreator)
+      throws SystemOnlyLockAccessDeniedException {
     switch (databaseId) {
       case "d201":
         return ApiResponse.<GetTableResponseBody>builder()

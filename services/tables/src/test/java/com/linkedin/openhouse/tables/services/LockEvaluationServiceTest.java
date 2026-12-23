@@ -127,15 +127,15 @@ class LockEvaluationServiceTest {
       },
       nullValues = "NULL")
   void readAndOrdinaryWriteMatrix(String reason, String header, boolean canRead, boolean canWrite)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     lock(reason);
     declaration(header);
     if (canRead) {
       assertSame(current, tables.getTable("db", "table", "owner"));
     } else {
       assertSystemOnlyDenial(
-          assertThrows(
-              UnsupportedClientOperationException.class,
+          assertThrowsExactly(
+              SystemOnlyLockAccessDeniedException.class,
               () -> tables.getTable("db", "table", "owner")));
     }
     if (canWrite) {
@@ -143,7 +143,7 @@ class LockEvaluationServiceTest {
       snapshotWrite(false);
       assertSavedLocks(2);
     } else {
-      Class<? extends UnsupportedClientOperationException> expected =
+      Class<? extends Exception> expected =
           "SYSTEM_ONLY".equals(reason)
               ? SystemOnlyLockAccessDeniedException.class
               : UnsupportedClientOperationException.class;
@@ -166,7 +166,7 @@ class LockEvaluationServiceTest {
     "rename,true"
   })
   void systemOnlyReplacementAndRenameRequireDeclaration(String operation, boolean enabled)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     lock("SYSTEM_ONLY");
     declaration(enabled ? "SYSTEM" : null);
     if (enabled) {
@@ -178,7 +178,7 @@ class LockEvaluationServiceTest {
       }
     } else {
       assertSystemOnlyDenial(
-          assertThrows(UnsupportedClientOperationException.class, () -> write(operation)));
+          assertThrowsExactly(SystemOnlyLockAccessDeniedException.class, () -> write(operation)));
       verify(repository, never()).save(any());
       verify(repository, never()).rename(any(), any());
     }
@@ -202,7 +202,7 @@ class LockEvaluationServiceTest {
 
   @Test
   void systemOnlySystemActionRequiresDataPermissionsNotLockAdmin()
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     lock("SYSTEM_ONLY");
     declaration("SYSTEM");
     permissions.remove(Privileges.LOCK_ADMIN);
@@ -231,7 +231,8 @@ class LockEvaluationServiceTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"", " SYSTEM", "USER"})
-  void invalidDeclarationIsRejectedOnlyWhenSystemOnlyAccessIsEvaluated(String value) {
+  void invalidDeclarationIsRejectedOnlyWhenSystemOnlyAccessIsEvaluated(String value)
+      throws SystemOnlyLockAccessDeniedException {
     lock("SYSTEM_ONLY");
     declaration(value);
     assertThrows(
@@ -244,7 +245,7 @@ class LockEvaluationServiceTest {
   }
 
   @Test
-  void handlerMakesTheFinalSystemOnlyDecision() {
+  void handlerMakesTheFinalSystemOnlyDecision() throws SystemOnlyLockAccessDeniedException {
     current = current.toBuilder().tableCreator("creator").build();
     lock("SYSTEM_ONLY");
     declaration("system");
@@ -258,7 +259,8 @@ class LockEvaluationServiceTest {
             () -> write("snapshotReplace"),
             () -> write("rename"));
     for (Executable operation : operations) {
-      assertSystemOnlyDenial(assertThrows(UnsupportedClientOperationException.class, operation));
+      assertSystemOnlyDenial(
+          assertThrowsExactly(SystemOnlyLockAccessDeniedException.class, operation));
     }
     verify(handler, times(operations.size())).checkSystemOnlyLockAccess("owner", current, "SYSTEM");
     verify(repository, never()).save(any());
@@ -274,13 +276,13 @@ class LockEvaluationServiceTest {
     lock("SYSTEM_ONLY");
     RequestContextHolder.resetRequestAttributes();
     assertSystemOnlyDenial(
-        assertThrows(
-            UnsupportedClientOperationException.class,
+        assertThrowsExactly(
+            SystemOnlyLockAccessDeniedException.class,
             () -> tables.getTable("db", "table", "owner")));
     RequestContextHolder.setRequestAttributes(mock(RequestAttributes.class));
     assertSystemOnlyDenial(
-        assertThrows(
-            UnsupportedClientOperationException.class,
+        assertThrowsExactly(
+            SystemOnlyLockAccessDeniedException.class,
             () -> tables.getTable("db", "table", "owner")));
   }
 
@@ -316,7 +318,7 @@ class LockEvaluationServiceTest {
 
   @Test
   void messageDoesNotChooseTheLockReasonAndInactiveLocksDoNotBlock()
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     current =
         current
             .toBuilder()
@@ -381,7 +383,7 @@ class LockEvaluationServiceTest {
         .build();
   }
 
-  private void snapshotWrite(boolean replace) {
+  private void snapshotWrite(boolean replace) throws SystemOnlyLockAccessDeniedException {
     snapshots.putIcebergSnapshots(
         "db",
         "table",
@@ -392,7 +394,8 @@ class LockEvaluationServiceTest {
         "owner");
   }
 
-  private void write(String operation) throws OpenHouseCommitStateUnknownException {
+  private void write(String operation)
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     switch (operation) {
       case "tableReplace":
         tables.putTable(request().toBuilder().stageReplace(true).build(), "owner", true);
@@ -426,8 +429,7 @@ class LockEvaluationServiceTest {
     assertEquals(message, exception.getMessage());
   }
 
-  private void assertSystemOnlyDenial(UnsupportedClientOperationException exception) {
-    assertInstanceOf(SystemOnlyLockAccessDeniedException.class, exception);
+  private void assertSystemOnlyDenial(SystemOnlyLockAccessDeniedException exception) {
     assertTrue(exception.getMessage().contains("SYSTEM_ONLY"));
     assertTrue(exception.getMessage().contains("db.table"));
     assertTrue(exception.getMessage().contains("maintenance in progress"));

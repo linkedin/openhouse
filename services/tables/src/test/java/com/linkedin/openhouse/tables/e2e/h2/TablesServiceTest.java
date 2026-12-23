@@ -13,6 +13,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.common.test.schema.ResourceIoHelper;
@@ -107,7 +108,7 @@ public class TablesServiceTest {
 
   private TableDto verifyPutTableRequest(
       TableDto tableDto, TableDto previousTableDto, boolean isCreate)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     Pair<TableDto, Boolean> putResult;
     putResult =
         tablesService.putTable(buildCreateUpdateTableRequestBody(tableDto), TEST_USER, isCreate);
@@ -120,7 +121,7 @@ public class TablesServiceTest {
   }
 
   private void verifyPutIdenticalTableRequest(TableDto tableDto, TableDto previousTableDto)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     Pair<TableDto, Boolean> putResult;
     putResult = tablesService.putTable(buildCreateUpdateTableRequestBody(tableDto), null, false);
     Assertions.assertEquals(tableDto, previousTableDto);
@@ -129,7 +130,7 @@ public class TablesServiceTest {
     Assertions.assertFalse(putResult.getSecond());
   }
 
-  private void verifyGetTableRequest(TableDto tableDto) {
+  private void verifyGetTableRequest(TableDto tableDto) throws SystemOnlyLockAccessDeniedException {
     compareTables(
         tableDto,
         tablesService.getTable(tableDto.getDatabaseId(), tableDto.getTableId(), TEST_USER),
@@ -137,7 +138,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableService() throws OpenHouseCommitStateUnknownException {
+  public void testTableService()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     // Create Table
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
     TableDto putResultCreateSameDB = verifyPutTableRequest(TABLE_DTO_SAME_DB, null, true);
@@ -188,7 +190,8 @@ public class TablesServiceTest {
 
   @Test
   public void testInvalidSchemaEvolution()
-      throws IOException, OpenHouseCommitStateUnknownException {
+      throws IOException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     // Setup: Create the base tableDTO.
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
 
@@ -212,7 +215,9 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testSimpleFieldUpdate() throws IOException, OpenHouseCommitStateUnknownException {
+  public void testSimpleFieldUpdate()
+      throws IOException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     String baseSchema = ResourceIoHelper.getSchemaJsonFromResource("field_update/base.json");
     TableDto baseResult =
         verifyPutTableRequest(decorateSchemaEvolution(TABLE_DTO, baseSchema), null, true);
@@ -247,7 +252,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableCreateFailsIfAlreadyExist() throws OpenHouseCommitStateUnknownException {
+  public void testTableCreateFailsIfAlreadyExist()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertThrows(
         AlreadyExistsException.class,
@@ -257,7 +263,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTablePutDoesNotFailIfAlreadyExist() throws OpenHouseCommitStateUnknownException {
+  public void testTablePutDoesNotFailIfAlreadyExist()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () -> tablesService.putTable(CREATE_TABLE_REQUEST_BODY, TEST_USER, false));
@@ -266,7 +273,7 @@ public class TablesServiceTest {
 
   @Test
   public void testStagedReplaceChecksUpdateTableMetadataPrivilege()
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     TableDto tableDto =
         TABLE_DTO
             .toBuilder()
@@ -307,7 +314,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableDeleteAlreadyDeleted() throws OpenHouseCommitStateUnknownException {
+  public void testTableDeleteAlreadyDeleted()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     tablesService.deleteTable(TABLE_DTO.getDatabaseId(), TABLE_DTO.getTableId(), TEST_USER);
     Assertions.assertThrows(
@@ -324,7 +332,8 @@ public class TablesServiceTest {
    */
   @Test
   public void testTableDeleteSucceedsWhenMetadataJsonIsCorrupted()
-      throws IOException, OpenHouseCommitStateUnknownException {
+      throws IOException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     TableDto created = verifyPutTableRequest(TABLE_DTO, null, true);
 
     // tableLocation on TableDto is the metadata.json path (file:/<base>/<filename>.metadata.json).
@@ -356,7 +365,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableExists() throws OpenHouseCommitStateUnknownException {
+  public void testTableExists()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     Assertions.assertFalse(
         tablesService.tableExists(TABLE_DTO.getDatabaseId(), TABLE_DTO.getTableId()),
         "tableExists should be false before the table is created");
@@ -378,7 +388,8 @@ public class TablesServiceTest {
    */
   @Test
   public void testTableExistsWhenMetadataJsonIsCorrupted()
-      throws IOException, OpenHouseCommitStateUnknownException {
+      throws IOException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     TableDto created = verifyPutTableRequest(TABLE_DTO, null, true);
 
     try {
@@ -398,7 +409,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTimePartitioning() throws OpenHouseCommitStateUnknownException {
+  public void testTimePartitioning()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     Schema schema =
         new Schema(
             Types.NestedField.required(1, "stringId", Types.StringType.get()),
@@ -438,7 +450,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTimePartitioningEvolution() throws OpenHouseCommitStateUnknownException {
+  public void testTimePartitioningEvolution()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     Schema schema =
         new org.apache.iceberg.Schema(
             Types.NestedField.required(1, "stringId", Types.StringType.get()),
@@ -502,7 +515,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testUpdateAclPoliciesOnTable() throws OpenHouseCommitStateUnknownException {
+  public void testUpdateAclPoliciesOnTable()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     verifyPutTableRequest(SHARED_TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () ->
@@ -549,7 +563,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testGetAclPoliciesOnTable() throws OpenHouseCommitStateUnknownException {
+  public void testGetAclPoliciesOnTable()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () ->
@@ -569,7 +584,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testGetAclPoliciesForPrincipalOnTable() throws OpenHouseCommitStateUnknownException {
+  public void testGetAclPoliciesForPrincipalOnTable()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () ->
@@ -589,7 +605,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testUpdateAclPoliciesOnUnSharedTable() throws OpenHouseCommitStateUnknownException {
+  public void testUpdateAclPoliciesOnUnSharedTable()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     verifyPutTableRequest(TABLE_DTO, null, true);
 
     Assertions.assertThrows(
@@ -620,7 +637,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableTypePropertyOnTable() throws OpenHouseCommitStateUnknownException {
+  public void testTableTypePropertyOnTable()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     // test if default tableType is used if tableType is not defined
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().tableType(null).build();
     Assertions.assertNull(tableDtoCopy.getTableType());
@@ -643,7 +661,7 @@ public class TablesServiceTest {
 
   @Test
   public void testInvalidUpdateTableTypeForExistingTable()
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     // Create Table
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertEquals(putResultCreate.getTableType(), TableType.PRIMARY_TABLE);
@@ -664,7 +682,7 @@ public class TablesServiceTest {
 
   @Test
   public void testReplicaTableCreationWithUUIDFromProperties()
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     UUID expectedUUID = UUID.randomUUID();
     TableDto tableDtoCopy =
         TABLE_DTO
@@ -697,7 +715,7 @@ public class TablesServiceTest {
   /** Test replica table permissions: update requires SYSTEM_ADMIN, delete uses DELETE_TABLE. */
   @Test
   public void testReplicaTableUpdateAndDeletePermissions()
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     UUID expectedUUID = UUID.randomUUID();
     TableDto tableDtoCopy =
         TABLE_DTO
@@ -750,7 +768,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testPrimaryTableUpdateAsNonSystemAdmin() throws OpenHouseCommitStateUnknownException {
+  public void testPrimaryTableUpdateAsNonSystemAdmin()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     Assertions.assertEquals(tableDtoCopy.getTableType(), TableType.PRIMARY_TABLE);
     TableDto putResultCreate = verifyPutTableRequest(tableDtoCopy, null, true);
@@ -768,7 +787,7 @@ public class TablesServiceTest {
 
   @Test
   public void testSearchTablesWithFieldsRequiresGetTableMetadata()
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
 
@@ -822,7 +841,8 @@ public class TablesServiceTest {
   /** assert lock is created as policy object on createLock call */
   @Test
   public void testCreateLockOnTable()
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -854,7 +874,7 @@ public class TablesServiceTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   public void conditionalLockConflictsIfCheckedTableIsDropped(boolean recreate)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     TableDto original = verifyPutTableRequest(TABLE_DTO, null, true);
     OpenHouseInternalRepository repository =
         AopTestUtils.getUltimateTargetObject(openHouseInternalRepository);
@@ -907,7 +927,8 @@ public class TablesServiceTest {
   /** assert lock is created as policy object on createLock call */
   @Test
   public void testDeleteLockOnTable()
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -934,7 +955,8 @@ public class TablesServiceTest {
 
   @Test
   public void testFailedOpsOnLockTable()
-      throws LockConflictException, OpenHouseCommitStateUnknownException {
+      throws LockConflictException, OpenHouseCommitStateUnknownException,
+          SystemOnlyLockAccessDeniedException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -968,7 +990,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testRenameTable() throws OpenHouseCommitStateUnknownException {
+  public void testRenameTable()
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
     // Create a table in the same db for conflicts
     TableDto conflictingTable = verifyPutTableRequest(TABLE_DTO_SAME_DB, null, true);
