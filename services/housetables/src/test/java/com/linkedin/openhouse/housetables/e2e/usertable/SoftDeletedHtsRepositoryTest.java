@@ -160,6 +160,57 @@ public class SoftDeletedHtsRepositoryTest extends HtsDatabaseTestBase {
     }
   }
 
+  /**
+   * A purge claim makes a version a hard-delete copy, and the delete of a restore refuses it even
+   * on a host whose clock lags far behind. That delete also refuses a version that expired at its
+   * own clock.
+   */
+  @Test
+  public void testRestoreDeleteRefusesAClaimedVersionWhateverTheClock() {
+    String databaseId = TEST_TUPLE_1_1.getDatabaseId();
+    String tableId = TEST_TUPLE_1_1.getTableId();
+    long purgeAfterMs = softDeletedUserTableRowTestTuple1_1.getPurgeAfterMs();
+    SoftDeletedUserTableRow claimed = softDeletedUserTableRowTestTuple1_1;
+    SoftDeletedUserTableRow unclaimed =
+        claimed.toBuilder().deletedAtMs(deletedTimestamp + 1).build();
+    softDeletedUserTableHtsJdbcRepository.save(claimed);
+    softDeletedUserTableHtsJdbcRepository.save(unclaimed);
+
+    Assertions.assertEquals(
+        0,
+        softDeletedUserTableHtsJdbcRepository.claimExpiredForPurge(
+            databaseId, tableId, deletedTimestamp, purgeAfterMs - 1));
+    Assertions.assertEquals(
+        1,
+        softDeletedUserTableHtsJdbcRepository.claimExpiredForPurge(
+            databaseId.toUpperCase(), tableId.toUpperCase(), deletedTimestamp, purgeAfterMs));
+    Assertions.assertEquals(
+        1,
+        softDeletedUserTableHtsJdbcRepository.claimExpiredForPurge(
+            databaseId, tableId, deletedTimestamp, purgeAfterMs));
+    Assertions.assertEquals(
+        deletedTimestamp,
+        softDeletedUserTableHtsJdbcRepository
+            .findById(primaryKeyOf(claimed))
+            .get()
+            .getPurgeAfterMs());
+
+    Assertions.assertEquals(
+        0,
+        softDeletedUserTableHtsJdbcRepository.deleteRestorableByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedTimestamp, deletedTimestamp));
+    assertThat(softDeletedUserTableHtsJdbcRepository.existsById(primaryKeyOf(claimed))).isTrue();
+
+    Assertions.assertEquals(
+        0,
+        softDeletedUserTableHtsJdbcRepository.deleteRestorableByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedTimestamp + 1, purgeAfterMs));
+    Assertions.assertEquals(
+        1,
+        softDeletedUserTableHtsJdbcRepository.deleteRestorableByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedTimestamp + 1, purgeAfterMs - 1));
+  }
+
   private static SoftDeletedUserTableRowPrimaryKey primaryKeyOf(SoftDeletedUserTableRow row) {
     return SoftDeletedUserTableRowPrimaryKey.builder()
         .databaseId(row.getDatabaseId())

@@ -46,4 +46,13 @@ public interface SoftDeletedUserTableHtsApiHandler
    * @return
    */
   ApiResponse<Void> deleteEntities(String databaseId, String tableId, Long purgeAfterMs);
+
+  /**
+   * Claims one expired soft deleted user table version for a purge job, so that no restore can take
+   * it. A purge job must claim a version before it deletes its files.
+   *
+   * @param softDeletedUserTableKey the version to claim
+   * @return
+   */
+  ApiResponse<Void> claimEntityForPurge(SoftDeletedUserTableKey softDeletedUserTableKey);
 }

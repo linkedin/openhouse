@@ -23,6 +23,7 @@ import com.linkedin.openhouse.housetables.repository.impl.jdbc.SoftDeletedUserTa
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.UserTableHtsJdbcRepository;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTablesPage;
+import com.linkedin.openhouse.housetables.services.model.PurgeClaimResult;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
@@ -398,9 +399,12 @@ public class UserTablesServiceImpl implements UserTablesService {
           null);
     }
 
-    // Claims the version before the insert: a concurrent restore or purge of it deletes 0 rows.
-    if (softDeletedHtsJdbcRepository.deleteByDatabaseIdTableIdDeletedAt(
-            databaseId, tableId, deletedAt)
+    // Claims the version before the insert: a concurrent restore or purge of it deletes 0 rows. The
+    // delete also refuses a version that expired since the read or that a purge job claimed, so a
+    // restore that stalled after the check above cannot bring back a table whose files a purge job
+    // deletes.
+    if (softDeletedHtsJdbcRepository.deleteRestorableByDatabaseIdTableIdDeletedAt(
+            databaseId, tableId, deletedAt, System.currentTimeMillis())
         == 0) {
       throw new NoSuchSoftDeletedUserTableException(databaseId, tableId, deletedAt);
     }
@@ -455,6 +459,28 @@ public class UserTablesServiceImpl implements UserTablesService {
                 .deletedAtMs(deletedAtMs)
                 .build());
     return exists ? PurgeResult.NOT_EXPIRED : PurgeResult.NOT_FOUND;
+  }
+
+  /**
+   * Claims one expired version for a purge job. The claim and the delete of a restore lock the same
+   * row, and each refuses the row that the other changed, so only one of them succeeds.
+   */
+  @Override
+  public PurgeClaimResult claimSoftDeletedUserTableForPurge(
+      String databaseId, String tableId, long deletedAtMs) {
+    if (softDeletedHtsJdbcRepository.claimExpiredForPurge(
+            databaseId, tableId, deletedAtMs, System.currentTimeMillis())
+        == 1) {
+      return PurgeClaimResult.CLAIMED;
+    }
+    boolean exists =
+        softDeletedHtsJdbcRepository.existsById(
+            SoftDeletedUserTableRowPrimaryKey.builder()
+                .databaseId(databaseId)
+                .tableId(tableId)
+                .deletedAtMs(deletedAtMs)
+                .build());
+    return exists ? PurgeClaimResult.NOT_EXPIRED : PurgeClaimResult.NOT_FOUND;
   }
 
   @Override

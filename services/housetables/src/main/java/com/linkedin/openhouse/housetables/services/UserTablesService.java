@@ -4,6 +4,7 @@ import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTablesPage;
+import com.linkedin.openhouse.housetables.services.model.PurgeClaimResult;
 import com.linkedin.openhouse.housetables.services.model.PurgeResult;
 import com.linkedin.openhouse.housetables.services.model.UserViewQuery;
 import java.util.List;
@@ -141,14 +142,29 @@ public interface UserTablesService {
   PurgeResult purgeSoftDeletedUserTable(String databaseId, String tableId, long deletedAtMs);
 
   /**
+   * Claim one expired soft deleted version of a user table for a purge job. The claim makes the
+   * version a hard-delete copy (purgeAfterMs = deletedAtMs), so no restore can take it, on any
+   * host, whatever its clock. A purge job must claim a version before it deletes its files.
+   *
+   * @param databaseId
+   * @param tableId
+   * @param deletedAtMs the deletedAtMs that identifies the version
+   * @return {@link PurgeClaimResult#CLAIMED} if the version is claimed, {@link
+   *     PurgeClaimResult#NOT_FOUND} if it does not exist, or {@link PurgeClaimResult#NOT_EXPIRED}
+   *     if it has not expired
+   */
+  PurgeClaimResult claimSoftDeletedUserTableForPurge(
+      String databaseId, String tableId, long deletedAtMs);
+
+  /**
    * List soft deleted versions of all databases that are expired, in pages. The order is
    * purgeAfterMs, databaseId, tableId, and deletedAtMs.
    *
    * <p>HTS sets the cutoff of the scan on the first page: the earlier of expiredAsOfMs and the HTS
    * clock minus a safety margin. Each page uses the cutoff from the cursor, so the scan stays
-   * fixed. Restore and purge compare purgeAfterMs with the clocks of different HTS hosts. The
-   * margin makes sure that no host can still restore a version that this method returns, so a purge
-   * job can delete its files first.
+   * fixed. A purge job must claim each returned version with {@link
+   * #claimSoftDeletedUserTableForPurge} before it deletes its files: a restore that read the
+   * version before it expired can still take it until the claim.
    *
    * @param expiredAsOfMs the latest cutoff that the caller accepts
    * @param size the maximum number of results
@@ -162,6 +178,8 @@ public interface UserTablesService {
    * Get all soft deleted tables by filters.
    *
    * <p>Currently the filters supported are limited to databaseId, tableId, and purgeAfterMs.
+   * Hard-delete copies, which include versions a purge job has claimed, are not returned: a user
+   * cannot restore them. A purge job finds them with {@link #getExpiredSoftDeletedTables}.
    *
    * @param userTable
    * @param page

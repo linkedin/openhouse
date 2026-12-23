@@ -821,14 +821,17 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
                 .param("tableId", TEST_TABLE_ID))
         .andExpect(status().isNoContent());
 
-    // Verify only the hard-delete copy is left in soft deleted tables
+    // Verify only the hard-delete copy is left. The list of soft deleted tables does not show it.
     mvc.perform(
             MockMvcRequestBuilders.get("/hts/tables/querySoftDeleted")
                 .params(params)
                 .accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.pageResults.content", hasSize(1)))
-        .andExpect(jsonPath("$.pageResults.content[0].deletedAtMs").value(hardDeleteMs));
+        .andExpect(jsonPath("$.pageResults.content", hasSize(0)));
+    assertThat(
+            softDeletedHtsJdbcRepository.existsByDatabaseIdTableIdDeletedAt(
+                TEST_DB_ID, TEST_TABLE_ID, hardDeleteMs))
+        .isTrue();
   }
 
   @Test
@@ -895,6 +898,69 @@ public class HtsControllerTest extends HtsDatabaseTestBase {
         .andExpect(status().isBadRequest());
     assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(otherExpired))).isPresent();
     assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(notExpired))).isPresent();
+
+    softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(TEST_DB_ID, tableId);
+  }
+
+  @Test
+  public void testClaimOneExpiredSoftDeletedVersionForPurge() throws Exception {
+    String tableId = "testClaimOneVersion";
+    long now = System.currentTimeMillis();
+    SoftDeletedUserTableRow expired =
+        SoftDeletedUserTableRow.builder()
+            .tableId(tableId)
+            .databaseId(TEST_DB_ID)
+            .deletedAtMs(now - 2000)
+            .version(1L)
+            .metadataLocation("test-location")
+            .storageType("HDFS")
+            .creationTime(now)
+            .purgeAfterMs(now - 1000)
+            .build();
+    SoftDeletedUserTableRow notExpired =
+        expired.toBuilder().deletedAtMs(now).purgeAfterMs(now + 604800000L).build();
+    softDeletedHtsJdbcRepository.save(expired);
+    softDeletedHtsJdbcRepository.save(notExpired);
+
+    // A claim makes the version a hard-delete copy, and a second claim succeeds too.
+    for (int attempt = 0; attempt < 2; attempt++) {
+      mvc.perform(
+              MockMvcRequestBuilders.patch("/hts/tables/purge/claim")
+                  .param("databaseId", TEST_DB_ID)
+                  .param("tableId", tableId)
+                  .param("deletedAtMs", String.valueOf(expired.getDeletedAtMs())))
+          .andExpect(status().isNoContent());
+    }
+    assertThat(softDeletedHtsJdbcRepository.findById(primaryKeyOf(expired)).get().getPurgeAfterMs())
+        .isEqualTo(expired.getDeletedAtMs());
+    mvc.perform(
+            MockMvcRequestBuilders.put("/hts/tables/restore")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId)
+                .param("deletedAtMs", String.valueOf(expired.getDeletedAtMs())))
+        .andExpect(status().isNotFound());
+
+    mvc.perform(
+            MockMvcRequestBuilders.patch("/hts/tables/purge/claim")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId)
+                .param("deletedAtMs", String.valueOf(notExpired.getDeletedAtMs())))
+        .andExpect(status().isUnprocessableEntity());
+    assertThat(
+            softDeletedHtsJdbcRepository.findById(primaryKeyOf(notExpired)).get().getPurgeAfterMs())
+        .isEqualTo(notExpired.getPurgeAfterMs());
+
+    mvc.perform(
+            MockMvcRequestBuilders.patch("/hts/tables/purge/claim")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId)
+                .param("deletedAtMs", String.valueOf(now + 1)))
+        .andExpect(status().isNotFound());
+    mvc.perform(
+            MockMvcRequestBuilders.patch("/hts/tables/purge/claim")
+                .param("databaseId", TEST_DB_ID)
+                .param("tableId", tableId))
+        .andExpect(status().isBadRequest());
 
     softDeletedHtsJdbcRepository.deleteAllByDatabaseIdTableId(TEST_DB_ID, tableId);
   }
