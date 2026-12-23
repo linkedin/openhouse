@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTableKey;
@@ -30,12 +31,13 @@ public interface UserTableHtsApiHandler extends HouseTablesApiHandler<UserTableK
   ApiResponse<GetAllEntityResponseBody<UserTable>> getViewEntities(
       UserTable userView, int page, int size, String sortBy);
 
-  ApiResponse<EntityResponseBody<UserTable>> putView(UserTable userView);
+  ApiResponse<EntityResponseBody<UserTable>> putView(UserTable userView)
+      throws AlreadyExistsException;
 
   ApiResponse<Void> deleteView(UserTableKey key);
 
   /** Views are not renameable, so there is deliberately no {@code renameView}. */
   @Override
   ApiResponse<Void> renameEntity(UserTable fromEntity, UserTable toEntity)
-      throws NoSuchUserTableException;
+      throws AlreadyExistsException, NoSuchUserTableException;
 }

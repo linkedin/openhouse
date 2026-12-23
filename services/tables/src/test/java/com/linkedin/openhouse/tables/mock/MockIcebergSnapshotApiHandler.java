@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.mock;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
@@ -24,9 +25,9 @@ public class MockIcebergSnapshotApiHandler implements IcebergSnapshotsApiHandler
       String tableId,
       IcebergSnapshotsRequestBody icebergSnapshotRequestBody,
       String tableCreator)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     switch (databaseId) {
       case "d201":
         return ApiResponse.<GetTableResponseBody>builder()

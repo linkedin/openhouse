@@ -111,7 +111,7 @@ public class UserTablesServiceImpl implements UserTablesService {
   }
 
   @Override
-  public Pair<UserTableDto, Boolean> putUserView(UserTable userView) {
+  public Pair<UserTableDto, Boolean> putUserView(UserTable userView) throws AlreadyExistsException {
     if (userView.getExpectedMetadataLocation() != null) {
       throw new RequestValidationFailureException(
           "expectedMetadataLocation is only supported for table updates");
@@ -155,7 +155,8 @@ public class UserTablesServiceImpl implements UserTablesService {
   }
 
   @Override
-  public Pair<UserTableDto, Boolean> putUserTable(UserTable userTable) {
+  public Pair<UserTableDto, Boolean> putUserTable(UserTable userTable)
+      throws AlreadyExistsException {
     if (userTable.getExpectedMetadataLocation() != null) {
       if (userTable.getTableVersion() != null) {
         throw new RequestValidationFailureException(
@@ -186,8 +187,8 @@ public class UserTablesServiceImpl implements UserTablesService {
    * named it, never from the transport object, so no direct Java caller can violate either method's
    * invariant.
    */
-  private Pair<UserTableDto, Boolean> persistTypedEntity(
-      UserTable userTable, EntityType entityType) {
+  private Pair<UserTableDto, Boolean> persistTypedEntity(UserTable userTable, EntityType entityType)
+      throws AlreadyExistsException {
     Optional<UserTableRow> existingUserTableRow =
         htsJdbcRepository.findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
             userTable.getDatabaseId(), userTable.getTableId());
@@ -244,7 +245,7 @@ public class UserTablesServiceImpl implements UserTablesService {
       String toDatabaseId,
       String toTableId,
       String metadataLocation)
-      throws NoSuchUserTableException {
+      throws AlreadyExistsException, NoSuchUserTableException {
     // No source precheck: the conditional update is the check, closing the TOCTOU window for the
     // source's type and existence.
     // TODO: it does not close the version window. The statement carries no version predicate, so a
@@ -364,8 +365,9 @@ public class UserTablesServiceImpl implements UserTablesService {
    * @return
    */
   @Override
-  @Transactional
-  public UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAt) {
+  @Transactional(rollbackFor = AlreadyExistsException.class)
+  public UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAt)
+      throws AlreadyExistsException {
     // Fails fast when the key is already occupied; the insert below guards against a row created
     // after this read.
     Optional<UserTableDto> existingUserTable =

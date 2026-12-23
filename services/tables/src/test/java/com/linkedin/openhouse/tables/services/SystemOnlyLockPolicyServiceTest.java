@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
@@ -126,8 +127,9 @@ class SystemOnlyLockPolicyServiceTest {
     "stagedReplace,locked"
   })
   void systemActionCannotChangeSystemOnlyLockFlagOrReason(String operation, String field)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     enableSystemAction();
     LockState changed =
         "reason".equals(field)
@@ -152,9 +154,10 @@ class SystemOnlyLockPolicyServiceTest {
     "stagedReplace,message"
   })
   void systemActionWritesPreserveTheExistingLock(String operation, String omitted)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     enableSystemAction();
     Policies policies;
     switch (omitted) {
@@ -177,9 +180,10 @@ class SystemOnlyLockPolicyServiceTest {
   @ParameterizedTest
   @ValueSource(strings = {"update", "snapshot"})
   void inactiveSystemOnlyDoesNotAddPolicyPreservationRules(String operation)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     systemOnly = LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build();
     current =
         current
@@ -208,9 +212,10 @@ class SystemOnlyLockPolicyServiceTest {
   }
 
   private void write(String operation, CreateUpdateTableRequestBody request)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     switch (operation) {
       case "update":
         tables.putTable(request, "owner", false);
@@ -232,8 +237,9 @@ class SystemOnlyLockPolicyServiceTest {
   }
 
   private TableDto saved()
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     ArgumentCaptor<TableDto> captor = ArgumentCaptor.forClass(TableDto.class);
     verify(repository).save(captor.capture());
     return captor.getValue();

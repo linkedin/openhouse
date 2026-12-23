@@ -134,8 +134,9 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
   @Timed(metricKey = MetricsConstant.REPO_TABLE_SAVE_TIME)
   @Override
   public TableDto save(TableDto tableDto)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     long startTime = System.currentTimeMillis();
     TableIdentifier tableIdentifier =
         TableIdentifier.of(tableDto.getDatabaseId(), tableDto.getTableId());
@@ -1169,7 +1170,7 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
   @Timed(metricKey = MetricsConstant.REPO_RESTORE_TABLE_TIME)
   @Override
   public void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey)
-      throws TableCountLimitExceededException {
+      throws AlreadyExistsException, TableCountLimitExceededException {
     checkTableCountLimit(
         softDeletedTablePrimaryKey.getDatabaseId(), softDeletedTablePrimaryKey.getTableId());
     if (catalog instanceof OpenHouseInternalCatalog) {

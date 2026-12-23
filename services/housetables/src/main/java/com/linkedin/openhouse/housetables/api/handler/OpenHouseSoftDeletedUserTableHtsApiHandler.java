@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
@@ -154,7 +155,7 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
 
   @Override
   public ApiResponse<EntityResponseBody<UserTable>> restoreEntity(
-      SoftDeletedUserTableKey softDeletedUserTable) {
+      SoftDeletedUserTableKey softDeletedUserTable) throws AlreadyExistsException {
     UserTableKey userTableKey =
         UserTableKey.builder()
             .databaseId(softDeletedUserTable.getDatabaseId())

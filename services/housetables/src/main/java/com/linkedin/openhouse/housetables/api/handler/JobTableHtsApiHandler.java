@@ -17,5 +17,8 @@ public interface JobTableHtsApiHandler extends HouseTablesApiHandler<JobKey, Job
   ApiResponse<Void> deleteEntity(JobKey key);
 
   @Override
+  ApiResponse<EntityResponseBody<Job>> putEntity(Job entity);
+
+  @Override
   ApiResponse<Void> renameEntity(Job fromEntity, Job toEntity);
 }

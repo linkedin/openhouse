@@ -4,6 +4,7 @@ import static com.linkedin.openhouse.common.api.validator.ValidatorConstants.INI
 import static com.linkedin.openhouse.tables.model.TableModelConstants.TABLE_DTO;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
@@ -43,8 +44,9 @@ public class CreateTableFeatureToggleTest {
 
   @Test
   void testFeatureToggleAllowsPreservedPropertyDuringCreation()
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     TableDto tableDto =
         TABLE_DTO
             .toBuilder()
