@@ -86,6 +86,14 @@ public class JobsControllerTest {
   }
 
   @Test
+  public void getJobById500Unavailable() throws Exception {
+    mvc.perform(
+            MockMvcRequestBuilders.get("/jobs/my_job_500_unavailable")
+                .accept(MediaType.APPLICATION_JSON))
+        .andExpect(status().isInternalServerError());
+  }
+
+  @Test
   public void cancelJobById2xx() throws Exception {
     mvc.perform(
             MockMvcRequestBuilders.put("/jobs/my_job_2xx/cancel")

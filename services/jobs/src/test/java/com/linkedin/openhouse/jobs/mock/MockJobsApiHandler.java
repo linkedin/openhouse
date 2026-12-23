@@ -9,6 +9,7 @@ import com.linkedin.openhouse.jobs.api.handler.JobsApiHandler;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -18,7 +19,8 @@ import org.springframework.stereotype.Component;
 public class MockJobsApiHandler implements JobsApiHandler {
   @Override
   public ApiResponse<JobResponseBody> get(String jobId)
-      throws NoSuchJobException, JobsInternalRepositoryTimeoutException {
+      throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
+          JobsInternalRepositoryUnavailableException {
     JobResponseBody responseBody =
         RequestConstants.TEST_GET_JOB_RESPONSE_BODY_BUILDER.jobId(jobId).build();
     switch (jobId) {
@@ -28,6 +30,10 @@ public class MockJobsApiHandler implements JobsApiHandler {
         throw new JobsInternalRepositoryTimeoutException(
             "Cannot determine if HTS has persisted the proposed change",
             new RuntimeException("timeout"));
+      case "my_job_500_unavailable":
+        throw new JobsInternalRepositoryUnavailableException(
+            "[Server side failure]Error status code for HTS:503 SERVICE_UNAVAILABLE",
+            new RuntimeException("unavailable"));
       case "my_job_2xx":
         return ApiResponse.<JobResponseBody>builder()
             .httpStatus(HttpStatus.OK)
@@ -40,7 +46,8 @@ public class MockJobsApiHandler implements JobsApiHandler {
 
   @Override
   public ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody)
-      throws JobEngineException, JobsInternalRepositoryTimeoutException {
+      throws JobEngineException, JobsInternalRepositoryTimeoutException,
+          JobsInternalRepositoryUnavailableException {
     if (createJobRequestBody.getJobConf() == null) {
       return ApiResponse.<JobResponseBody>builder().httpStatus(HttpStatus.BAD_REQUEST).build();
     }
@@ -60,7 +67,7 @@ public class MockJobsApiHandler implements JobsApiHandler {
   @Override
   public ApiResponse<Void> cancel(String jobId)
       throws JobStateConflictException, NoSuchJobException, JobEngineException,
-          JobsInternalRepositoryTimeoutException {
+          JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     switch (jobId) {
       case "my_job_404":
         throw new NoSuchJobException(jobId);

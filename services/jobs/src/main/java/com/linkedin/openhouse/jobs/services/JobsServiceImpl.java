@@ -13,6 +13,7 @@ import com.linkedin.openhouse.jobs.model.JobDto;
 import com.linkedin.openhouse.jobs.model.JobDtoPrimaryKey;
 import com.linkedin.openhouse.jobs.repository.JobsInternalRepository;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +32,8 @@ public class JobsServiceImpl implements JobsService {
 
   @Override
   public JobDto get(String jobId)
-      throws NoSuchJobException, JobsInternalRepositoryTimeoutException {
+      throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
+          JobsInternalRepositoryUnavailableException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.GET);
     return repository
@@ -41,7 +43,8 @@ public class JobsServiceImpl implements JobsService {
 
   @Override
   public JobDto create(CreateJobRequestBody createJobRequestBody)
-      throws JobEngineException, JobsInternalRepositoryTimeoutException {
+      throws JobEngineException, JobsInternalRepositoryTimeoutException,
+          JobsInternalRepositoryUnavailableException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.CREATE);
     String jobId = generateJobId(createJobRequestBody.getJobName());
@@ -72,7 +75,7 @@ public class JobsServiceImpl implements JobsService {
   @Override
   public void cancel(String jobId)
       throws JobStateConflictException, NoSuchJobException, JobEngineException,
-          JobsInternalRepositoryTimeoutException {
+          JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.CANCEL);
     JobDto job =
