@@ -190,26 +190,22 @@ public class BatchedSnapshotExpirationSparkApp extends BaseSparkApp {
   private void reportResult(
       BatchEntry entry, TableOperationResult result, OptimizerServiceClient client) {
     String operationId = entry.getOperationId();
-    try {
-      UpdateOperationRequest body =
-          new UpdateOperationRequest()
-              .operationId(operationId)
-              .status(
-                  result.isSuccess()
-                      ? UpdateOperationRequest.StatusEnum.SUCCESS
-                      : UpdateOperationRequest.StatusEnum.FAILED)
-              .databaseName(entry.getDatabaseName())
-              .tableName(entry.getTableName())
-              .operationType(UpdateOperationRequest.OperationTypeEnum.SNAPSHOT_EXPIRATION)
-              .failureReason(result.failureReason().orElse(null));
-      if (!client.updateOperation(operationId, body).isPresent()) {
-        log.error(
-            "Failed to report snapshot expiration result: operationId={} fqtn={}",
-            operationId,
-            entry.getFqtn());
-      }
-    } catch (Throwable t) {
-      log.error("Failed to report snapshot expiration result: fqtn={}", entry.getFqtn(), t);
+    UpdateOperationRequest body =
+        new UpdateOperationRequest()
+            .operationId(operationId)
+            .status(
+                result.isSuccess()
+                    ? UpdateOperationRequest.StatusEnum.SUCCESS
+                    : UpdateOperationRequest.StatusEnum.FAILED)
+            .databaseName(entry.getDatabaseName())
+            .tableName(entry.getTableName())
+            .operationType(UpdateOperationRequest.OperationTypeEnum.SNAPSHOT_EXPIRATION)
+            .failureReason(result.failureReason().orElse(null));
+    if (!client.updateOperation(operationId, body).isPresent()) {
+      log.error(
+          "Failed to report snapshot expiration result: operationId={} fqtn={}",
+          operationId,
+          entry.getFqtn());
     }
   }
 

@@ -31,30 +31,40 @@ public class BatchedSnapshotExpirationSparkAppTest extends OpenHouseSparkITest {
       new AppsOtelEmitter(Arrays.asList(DefaultOtelConfig.getOpenTelemetry()));
 
   @Test
-  public void tableWithDeletedRowsPastItsHistoryPolicyIsExpiredAndReportsSuccess()
+  public void tableBeyondItsHistoryVersionsIsExpiredWithItsDataFileAndReportsSuccess()
       throws Exception {
     Map<String, JsonNode> optimizerRequests = new ConcurrentHashMap<>();
     HttpServer optimizer = startOptimizer(optimizerRequests);
     try (Operations ops = Operations.withCatalog(getSparkSession(), otelEmitter)) {
       ops.spark().sql("DROP TABLE IF EXISTS db.batched_se_expired").show();
       ops.spark().sql("CREATE TABLE db.batched_se_expired (data string)").show();
-      // The policy keeps the two newest snapshots, so expiration removes the first insert. The
-      // second insert also holds the deleted row and stays because the policy retains it.
+      // The policy keeps the two newest snapshots, so expiration removes the first insert and the
+      // delete. Those two snapshots are the only ones that reference the file holding 'v0'.
       ops.spark().sql("ALTER TABLE db.batched_se_expired SET POLICY (HISTORY VERSIONS=2)").show();
       ops.spark().sql("INSERT INTO db.batched_se_expired VALUES ('v0')").show();
       Table table = ops.getTable("db.batched_se_expired");
       long firstInsert = table.currentSnapshot().snapshotId();
-      ops.spark().sql("INSERT INTO db.batched_se_expired VALUES ('v1')").show();
-      table.refresh();
-      long secondInsert = table.currentSnapshot().snapshotId();
+      String firstInsertFile =
+          ops.spark()
+              .sql("SELECT file_path FROM db.batched_se_expired.files")
+              .collectAsList()
+              .get(0)
+              .getString(0);
       ops.spark().sql("DELETE FROM db.batched_se_expired WHERE data = 'v0'").show();
       table.refresh();
       long delete = table.currentSnapshot().snapshotId();
+      ops.spark().sql("INSERT INTO db.batched_se_expired VALUES ('v1')").show();
+      table.refresh();
+      long secondInsert = table.currentSnapshot().snapshotId();
+      ops.spark().sql("INSERT INTO db.batched_se_expired VALUES ('v2')").show();
+      table.refresh();
+      long thirdInsert = table.currentSnapshot().snapshotId();
       Assertions.assertEquals(
-          Arrays.asList(firstInsert, secondInsert, delete),
+          Arrays.asList(firstInsert, delete, secondInsert, thirdInsert),
           StreamSupport.stream(table.snapshots().spliterator(), false)
               .map(Snapshot::snapshotId)
               .collect(Collectors.toList()));
+      Assertions.assertTrue(table.io().newInputFile(firstInsertFile).exists());
 
       new BatchedSnapshotExpirationSparkApp(
               "test-job",
@@ -75,10 +85,11 @@ public class BatchedSnapshotExpirationSparkAppTest extends OpenHouseSparkITest {
 
       table.refresh();
       Assertions.assertEquals(
-          Arrays.asList(secondInsert, delete),
+          Arrays.asList(secondInsert, thirdInsert),
           StreamSupport.stream(table.snapshots().spliterator(), false)
               .map(Snapshot::snapshotId)
               .collect(Collectors.toList()));
+      Assertions.assertFalse(table.io().newInputFile(firstInsertFile).exists());
       JsonNode report = optimizerRequests.get("POST /v1/optimizer/operations/op-expired/update");
       Assertions.assertEquals("SUCCESS", report.get("status").asText());
       Assertions.assertEquals("SNAPSHOT_EXPIRATION", report.get("operationType").asText());
