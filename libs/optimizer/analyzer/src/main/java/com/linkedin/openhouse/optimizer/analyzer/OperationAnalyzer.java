@@ -25,10 +25,16 @@ public interface OperationAnalyzer {
   OperationTypeDto getOperationType();
 
   /**
-   * Returns {@code true} if this operation is opted-in for the given table. Tables that return
-   * {@code false} are skipped entirely — no upsert is issued.
+   * The analyzer's judgment on whether {@code table} needs this operation, with the reason and its
+   * evidence. A table that has not opted in to the operation is {@link AnalyzerVerdict#DISABLED}
+   * with reason {@code NOT_OPTED_IN}. {@link AnalyzerRunner} records every decision through the
+   * {@link AnalyzerDecisionAuditor} and applies the scheduling gates (active op, retry backoff,
+   * next eligible time) and the PENDING write only after a {@link AnalyzerVerdict#RUN}.
+   *
+   * @param table the table entry
+   * @param latestHistory the most recent completed run for this (table, type), or empty
    */
-  boolean isEnabled(TableDto table);
+  AnalyzerDecision decide(TableDto table, Optional<TableOperationsHistoryDto> latestHistory);
 
   /**
    * Cheap pre-filter evaluated <i>before</i> any DB load on the commit-driven path: should a commit
@@ -38,8 +44,7 @@ public interface OperationAnalyzer {
    * <p>Default {@code true} — react to every commit (table stats collection wants near-real-time
    * freshness). An operation that only cares about specific changes (e.g. a replication table
    * property change) overrides this to return {@code false} for irrelevant commits. This is only a
-   * trigger pre-filter; the actual schedule-or-not decision still goes through {@link
-   * #shouldSchedule} (opt-in, active-op dedup, cadence).
+   * trigger pre-filter; the table still goes through {@link #decide} and the scheduling gates.
    *
    * @param table the committed table's current state
    */
@@ -59,7 +64,7 @@ public interface OperationAnalyzer {
    * <p>Defaults to {@code false} so the metadata/snapshot-mutating maintenance case is primary-only
    * by default; an operation that is safe on a replica opts in by overriding to {@code true}.
    * Enforced centrally by {@code AnalyzerRunner} on both the commit-driven and full-scan paths, so
-   * a replica is skipped before {@link #isEnabled}/{@link #shouldSchedule} are consulted.
+   * a replica is recorded as {@link AnalyzerVerdict#DISABLED} before {@link #decide} is consulted.
    */
   default boolean runsOnReplica() {
     return false;

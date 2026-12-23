@@ -29,22 +29,36 @@ class CadenceBasedOrphanFilesDeletionAnalyzerTest {
             new CadencePolicy(TEST_SUCCESS_INTERVAL, TEST_FAILURE_INTERVAL, TEST_STALE_TIMEOUT));
   }
 
-  // --- isEnabled ---
+  // --- decide: the OFD opt-in ---
 
   @Test
-  void isEnabled_returnsTrue_whenPropertySet() {
-    assertThat(analyzer.isEnabled(tableWithProperty(true))).isTrue();
+  void decide_isRun_neverRun_whenOptedInWithNoHistory() {
+    AnalyzerDecision decision = analyzer.decide(tableWithProperty(true), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
+    assertThat(decision.getReason().getCode()).isEqualTo("NEVER_RUN");
   }
 
   @Test
-  void isEnabled_returnsFalse_whenPropertyFalse() {
-    assertThat(analyzer.isEnabled(tableWithProperty(false))).isFalse();
+  void decide_isDisabled_withOptInPropertyOnly_whenPropertyUnset() {
+    AnalyzerDecision decision =
+        analyzer.decide(TableDto.builder().tableUuid("uuid").build(), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
+    assertThat(decision.getReason().getCode()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getReason().getDetails())
+        .isEqualTo(Map.of("optInProperty", "maintenance.optimizer.ofd.enabled"));
   }
 
   @Test
-  void isEnabled_returnsFalse_whenTablePropertiesEmpty() {
-    TableDto table = TableDto.builder().tableUuid("uuid").build();
-    assertThat(analyzer.isEnabled(table)).isFalse();
+  void decide_isDisabled_withOptInValue_whenPropertyFalse() {
+    AnalyzerDecision decision = analyzer.decide(tableWithProperty(false), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
+    assertThat(decision.getReason().getCode()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getReason().getDetails())
+        .isEqualTo(
+            Map.of("optInProperty", "maintenance.optimizer.ofd.enabled", "optInValue", "false"));
   }
 
   // --- replica policy ---

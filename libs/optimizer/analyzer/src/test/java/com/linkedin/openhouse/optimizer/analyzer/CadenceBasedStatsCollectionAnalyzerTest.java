@@ -37,21 +37,96 @@ class CadenceBasedStatsCollectionAnalyzerTest {
     assertThat(analyzer.getOperationType()).isEqualTo(OperationTypeDto.TABLE_STATS_COLLECTION);
   }
 
-  // --- isEnabled (opt-in) ---
+  // --- decide: the stats-collection judgment and its evidence ---
 
   @Test
-  void isEnabled_returnsTrue_whenPropertySet() {
-    assertThat(analyzer.isEnabled(tableWithProperty(true))).isTrue();
+  void decide_isDisabled_withOptInProperty_whenTableNotOptedIn() {
+    AnalyzerDecision decision = analyzer.decide(tableWithProperty(false), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
+    assertThat(decision.getReason().getCode()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getReason().getDetails())
+        .isEqualTo(
+            Map.of("optInProperty", "maintenance.optimizer.stats.enabled", "optInValue", "false"));
   }
 
   @Test
-  void isEnabled_returnsFalse_whenPropertyFalse() {
-    assertThat(analyzer.isEnabled(tableWithProperty(false))).isFalse();
+  void decide_isDisabled_withOptInPropertyOnly_whenTablePropertiesEmpty() {
+    AnalyzerDecision decision =
+        analyzer.decide(TableDto.builder().tableUuid("uuid").build(), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.DISABLED);
+    assertThat(decision.getReason().getCode()).isEqualTo("NOT_OPTED_IN");
+    assertThat(decision.getReason().getDetails())
+        .isEqualTo(Map.of("optInProperty", "maintenance.optimizer.stats.enabled"));
   }
 
   @Test
-  void isEnabled_returnsFalse_whenTablePropertiesEmpty() {
-    assertThat(analyzer.isEnabled(TableDto.builder().tableUuid("uuid").build())).isFalse();
+  void decide_isRun_neverRun_whenNoHistory() {
+    AnalyzerDecision decision = analyzer.decide(tableWithProperty(true), Optional.empty());
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
+    assertThat(decision.getReason().getCode()).isEqualTo("NEVER_RUN");
+    assertThat(decision.getReason().getDetails()).isEmpty();
+  }
+
+  @Test
+  void decide_isRun_lastRunFailed_whenLatestRunFailed() {
+    Instant completedAt = Instant.now().minusSeconds(60);
+
+    AnalyzerDecision decision =
+        analyzer.decide(
+            tableWithProperty(true),
+            Optional.of(historyWithStatus(HistoryStatusDto.FAILED, completedAt)));
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
+    assertThat(decision.getReason().getCode()).isEqualTo("LAST_RUN_FAILED");
+    assertThat(decision.getReason().getDetails())
+        .isEqualTo(Map.of("lastRunId", "hist-id", "lastRunCompletedAt", completedAt.toString()));
+  }
+
+  @Test
+  void decide_isRun_successIntervalElapsed_whenLastSuccessOlderThan24h() {
+    Instant completedAt = Instant.now().minus(Duration.ofHours(25));
+
+    AnalyzerDecision decision =
+        analyzer.decide(
+            tableWithProperty(true),
+            Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, completedAt)));
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
+    assertThat(decision.getReason().getCode()).isEqualTo("SUCCESS_INTERVAL_ELAPSED");
+    assertThat(decision.getReason().getDetails())
+        .isEqualTo(
+            Map.of(
+                "lastRunId",
+                "hist-id",
+                "lastRunCompletedAt",
+                completedAt.toString(),
+                "successInterval",
+                "PT24H"));
+  }
+
+  @Test
+  void decide_isSkip_withinSuccessInterval_whenLastSuccessWithin24h() {
+    Instant completedAt = Instant.now().minus(Duration.ofHours(23));
+
+    AnalyzerDecision decision =
+        analyzer.decide(
+            tableWithProperty(true),
+            Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, completedAt)));
+
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.SKIP);
+    assertThat(decision.getReason().getCode()).isEqualTo("WITHIN_SUCCESS_INTERVAL");
+    assertThat(decision.getReason().getDetails())
+        .isEqualTo(
+            Map.of(
+                "lastRunId",
+                "hist-id",
+                "lastRunCompletedAt",
+                completedAt.toString(),
+                "successInterval",
+                "PT24H"));
   }
 
   // --- shouldSchedule: no active op → cadence on history ---

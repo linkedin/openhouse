@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
  *
  * <ol>
  *   <li><b>Opt-in.</b> The table sets {@code maintenance.optimizer.ofd.enabled=true} in its table
- *       properties. Without this flag, the analyzer ignores the table entirely.
+ *       properties. Without this flag, the analyzer decides DISABLED.
  *   <li><b>No active operation already in flight.</b> If the table has a non-CANCELED operation row
  *       (PENDING, SCHEDULING, or SCHEDULED), the scheduler already owns it and the analyzer stays
  *       out. A CANCELED row does not block — it is treated as if no operation exists.
@@ -107,8 +107,12 @@ public class CadenceBasedOrphanFilesDeletionAnalyzer implements OperationAnalyze
   }
 
   @Override
-  public boolean isEnabled(TableDto table) {
-    return "true".equals(table.getTableProperties().get(OFD_ENABLED_PROPERTY));
+  public AnalyzerDecision decide(
+      TableDto table, Optional<TableOperationsHistoryDto> latestHistory) {
+    if (!"true".equals(table.getTableProperties().get(OFD_ENABLED_PROPERTY))) {
+      return AnalyzerDecision.notOptedIn(OFD_ENABLED_PROPERTY, table);
+    }
+    return cadencePolicy.decide(latestHistory);
   }
 
   @Override
