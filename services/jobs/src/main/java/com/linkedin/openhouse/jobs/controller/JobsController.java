@@ -10,6 +10,7 @@ import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsTableCallerException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsTableConcurrentUpdateException;
 import io.micrometer.core.annotation.Timed;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -48,7 +49,8 @@ public class JobsController {
   public ResponseEntity<JobResponseBody> getJob(
       @Parameter(description = "Job ID", required = true) @PathVariable String jobId)
       throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException,
+          JobsTableConcurrentUpdateException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<JobResponseBody> apiResponse =
         jobsApiHandler.get(jobId);
@@ -80,7 +82,8 @@ public class JobsController {
           @RequestBody
           CreateJobRequestBody createJobRequestBody)
       throws JobEngineException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException,
+          JobsTableConcurrentUpdateException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<JobResponseBody> apiResponse =
         jobsApiHandler.create(createJobRequestBody);
@@ -107,7 +110,7 @@ public class JobsController {
       @Parameter(description = "Job ID", required = true) @PathVariable String jobId)
       throws JobStateConflictException, NoSuchJobException, JobEngineException,
           JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         jobsApiHandler.cancel(jobId);
 

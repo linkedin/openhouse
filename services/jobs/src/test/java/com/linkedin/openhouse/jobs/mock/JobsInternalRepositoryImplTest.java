@@ -83,7 +83,7 @@ public class JobsInternalRepositoryImplTest {
   @Test
   public void testRepoFindById()
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     mockHtsServer.enqueue(
         new MockResponse()
             .setResponseCode(200)
@@ -102,7 +102,7 @@ public class JobsInternalRepositoryImplTest {
   @Test
   public void testRepoSaveNewRow()
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     mockHtsServer.enqueue(
         new MockResponse()
             .setResponseCode(404)
@@ -147,7 +147,7 @@ public class JobsInternalRepositoryImplTest {
   @Test
   public void testFindByIdNotFound()
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     mockHtsServer.enqueue(
         new MockResponse()
             .setResponseCode(404)
@@ -162,7 +162,7 @@ public class JobsInternalRepositoryImplTest {
   @Test
   public void testFindAll()
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     List<Job> jobs = new ArrayList<>();
     jobs.add(mockResponseBody(TEST_JOB, "v1").getEntity());
     jobs.add(
@@ -192,7 +192,7 @@ public class JobsInternalRepositoryImplTest {
   @Test
   public void testListWithEmptyResult()
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     GetAllEntityResponseBodyJob listResponse = new GetAllEntityResponseBodyJob();
     Field resultField = ReflectionUtils.findField(GetAllEntityResponseBodyJob.class, "results");
     Assertions.assertNotNull(resultField);
@@ -470,5 +470,53 @@ public class JobsInternalRepositoryImplTest {
             JobsTableCallerException.class, () -> jobsInternalRepository.save(TEST_JOB));
     Assertions.assertEquals(1, retryListener.getRetryCount());
     Assertions.assertInstanceOf(WebClientResponseException.BadRequest.class, ex.getCause());
+  }
+
+  @Test
+  public void testFindByIdConflictThrowsConcurrentUpdateExceptionWithoutRetry() {
+    mockHtsServer.enqueue(
+        new MockResponse()
+            .setResponseCode(409)
+            .setBody("")
+            .addHeader("Content-Type", "application/json"));
+
+    CustomRetryListener retryListener = new CustomRetryListener();
+    ((JobsInternalRepositoryImpl) jobsInternalRepository)
+        .getHtsRetryTemplate()
+        .registerListener(retryListener);
+
+    JobsTableConcurrentUpdateException ex =
+        Assertions.assertThrowsExactly(
+            JobsTableConcurrentUpdateException.class,
+            () ->
+                jobsInternalRepository.findById(
+                    JobDtoPrimaryKey.builder().jobId(TEST_JOB.getJobId()).build()));
+    Assertions.assertEquals(1, retryListener.getRetryCount());
+    Assertions.assertInstanceOf(WebClientResponseException.Conflict.class, ex.getCause());
+  }
+
+  @Test
+  public void testSaveConflictThrowsConcurrentUpdateExceptionWithoutRetry() {
+    mockHtsServer.enqueue(
+        new MockResponse()
+            .setResponseCode(200)
+            .setBody("")
+            .addHeader("Content-Type", "application/json"));
+    mockHtsServer.enqueue(
+        new MockResponse()
+            .setResponseCode(409)
+            .setBody("")
+            .addHeader("Content-Type", "application/json"));
+
+    CustomRetryListener retryListener = new CustomRetryListener();
+    ((JobsInternalRepositoryImpl) jobsInternalRepository)
+        .getHtsRetryTemplate()
+        .registerListener(retryListener);
+
+    JobsTableConcurrentUpdateException ex =
+        Assertions.assertThrowsExactly(
+            JobsTableConcurrentUpdateException.class, () -> jobsInternalRepository.save(TEST_JOB));
+    Assertions.assertEquals(1, retryListener.getRetryCount());
+    Assertions.assertInstanceOf(WebClientResponseException.Conflict.class, ex.getCause());
   }
 }

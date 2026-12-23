@@ -71,7 +71,7 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
   @Override
   public JobDto save(JobDto entity)
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     CreateUpdateEntityRequestBodyJob createUpdateEntityRequestBodyJob =
         new CreateUpdateEntityRequestBodyJob();
     createUpdateEntityRequestBodyJob.setEntity(
@@ -91,7 +91,7 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
   @Override
   public Optional<JobDto> findById(JobDtoPrimaryKey jobDtoPrimaryKey)
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     return executeWithRetry(
         () ->
             jobApi
@@ -106,7 +106,7 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
   @Override
   public Iterable<JobDto> findAll()
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     return executeWithRetry(
             () ->
                 jobApi
@@ -122,7 +122,7 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
 
   private <T> T executeWithRetry(Supplier<T> htsCall)
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     RetryCallback<T, Exception> retryCallback =
         context -> {
           try {
@@ -138,6 +138,7 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
     } catch (JobsInternalRepositoryTimeoutException
         | JobsInternalRepositoryUnavailableException
         | JobsTableCallerException
+        | JobsTableConcurrentUpdateException
         | RuntimeException e) {
       throw e;
     } catch (Exception e) {
@@ -164,9 +165,9 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
    */
   private RuntimeException handleHtsHttpError(Throwable e)
       throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
-          JobsTableCallerException {
+          JobsTableCallerException, JobsTableConcurrentUpdateException {
     if (e instanceof WebClientResponseException.Conflict) {
-      return new JobsTableConcurrentUpdateException(e.getMessage(), e);
+      throw new JobsTableConcurrentUpdateException(e.getMessage(), e);
     } else if (e instanceof WebClientResponseException.BadRequest
         || e instanceof WebClientResponseException.Forbidden
         || e instanceof WebClientResponseException.Unauthorized
