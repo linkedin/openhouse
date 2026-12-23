@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
+import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
@@ -128,8 +129,8 @@ class LockEvaluationServiceTest {
       },
       nullValues = "NULL")
   void readAndOrdinaryWriteMatrix(String reason, String header, boolean canRead, boolean canWrite)
-      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
-          SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     lock(reason);
     declaration(header);
     if (canRead) {
@@ -168,8 +169,8 @@ class LockEvaluationServiceTest {
     "rename,true"
   })
   void systemOnlyReplacementAndRenameRequireDeclaration(String operation, boolean enabled)
-      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
-          SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     lock("SYSTEM_ONLY");
     declaration(enabled ? "SYSTEM" : null);
     if (enabled) {
@@ -190,7 +191,7 @@ class LockEvaluationServiceTest {
   @ParameterizedTest
   @ValueSource(strings = {"SYSTEM", "USER"})
   void systemOnlyDetailsNeverPrecedeReadOrWriteAuthorization(String actionType)
-      throws HistoricPartitionColumnRemovedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     lock("SYSTEM_ONLY");
     declaration(actionType);
     permissions.remove(Privileges.GET_TABLE_METADATA);
@@ -206,8 +207,8 @@ class LockEvaluationServiceTest {
 
   @Test
   void systemOnlySystemActionRequiresDataPermissionsNotLockAdmin()
-      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
-          SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     lock("SYSTEM_ONLY");
     declaration("SYSTEM");
     permissions.remove(Privileges.LOCK_ADMIN);
@@ -219,7 +220,7 @@ class LockEvaluationServiceTest {
 
   @Test
   void legacyDeclarationKeepsLockAdminReadsAndPreAuthorizationWriteDenials()
-      throws HistoricPartitionColumnRemovedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     lock("LEGACY");
     declaration("SYSTEM");
     permissions.remove(Privileges.LOCK_ADMIN);
@@ -252,7 +253,8 @@ class LockEvaluationServiceTest {
 
   @Test
   void handlerMakesTheFinalSystemOnlyDecision()
-      throws HistoricPartitionColumnRemovedException, SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          SystemOnlyLockAccessDeniedException {
     current = current.toBuilder().tableCreator("creator").build();
     lock("SYSTEM_ONLY");
     declaration("system");
@@ -325,8 +327,8 @@ class LockEvaluationServiceTest {
 
   @Test
   void messageDoesNotChooseTheLockReasonAndInactiveLocksDoNotBlock()
-      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
-          SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     current =
         current
             .toBuilder()
@@ -392,7 +394,8 @@ class LockEvaluationServiceTest {
   }
 
   private void snapshotWrite(boolean replace)
-      throws HistoricPartitionColumnRemovedException, SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          SystemOnlyLockAccessDeniedException {
     snapshots.putIcebergSnapshots(
         "db",
         "table",
@@ -404,8 +407,8 @@ class LockEvaluationServiceTest {
   }
 
   private void write(String operation)
-      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
-          SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     switch (operation) {
       case "tableReplace":
         tables.putTable(request().toBuilder().stageReplace(true).build(), "owner", true);
@@ -421,7 +424,8 @@ class LockEvaluationServiceTest {
     }
   }
 
-  private void assertSavedLocks(int count) throws HistoricPartitionColumnRemovedException {
+  private void assertSavedLocks(int count)
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     ArgumentCaptor<TableDto> saved = ArgumentCaptor.forClass(TableDto.class);
     verify(repository, times(count)).save(saved.capture());
     for (TableDto dto : saved.getAllValues()) {

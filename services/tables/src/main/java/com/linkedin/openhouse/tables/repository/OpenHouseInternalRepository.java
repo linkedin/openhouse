@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.repository;
 
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
+import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
 import com.linkedin.openhouse.tables.model.TableDto;
@@ -18,7 +19,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface OpenHouseInternalRepository {
 
-  TableDto save(TableDto tableDto) throws HistoricPartitionColumnRemovedException;
+  TableDto save(TableDto tableDto)
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException;
 
   Optional<TableDto> findById(TableDtoPrimaryKey tableDtoPrimaryKey);
 

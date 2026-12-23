@@ -125,7 +125,8 @@ public class BaseIcebergSchemaValidator implements SchemaValidator {
         "OpenHouse Server Schema validation Validation", newSchema, oldSchema, true, false);
   }
 
-  private void enforceDeleteColumnFailure(Schema oldSchema, Schema newSchema, String tableUri) {
+  private void enforceDeleteColumnFailure(Schema oldSchema, Schema newSchema, String tableUri)
+      throws InvalidSchemaEvolutionException {
     // if old schema couldn't find a key in the new schema map, it should fail
     MapDifference<Integer, String> diff =
         Maps.difference(oldSchema.idToName(), newSchema.idToName());
@@ -156,7 +157,8 @@ public class BaseIcebergSchemaValidator implements SchemaValidator {
    * @param newSchema user-provided schema that may contain evolution
    * @param tableUri tableUri
    */
-  protected void validateFields(Schema oldSchema, Schema newSchema, String tableUri) {
+  protected void validateFields(Schema oldSchema, Schema newSchema, String tableUri)
+      throws InvalidSchemaEvolutionException {
     for (Types.NestedField field : oldSchema.columns()) {
       Types.NestedField columnInNewSchema = newSchema.findField(field.name());
       if (columnInNewSchema == null) {

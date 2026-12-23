@@ -12,6 +12,7 @@ import com.linkedin.openhouse.cluster.storage.selector.StorageSelector;
 import com.linkedin.openhouse.common.api.validator.ValidatorConstants;
 import com.linkedin.openhouse.common.audit.AuditHandler;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
+import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.security.DummyTokenInterceptor;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
@@ -745,7 +746,8 @@ public class ViewsServiceH2IntegrationTest {
         .andExpect(jsonPath("$.results[2].viewId").value("view_e"));
   }
 
-  private void ensureDatabaseExists() throws HistoricPartitionColumnRemovedException {
+  private void ensureDatabaseExists()
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     TableDto anchor =
         TableModelConstants.TABLE_DTO
             .toBuilder()

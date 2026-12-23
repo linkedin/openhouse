@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
+import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
@@ -98,7 +99,8 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void rejectsCreateAtLimitWithoutPersisting() throws HistoricPartitionColumnRemovedException {
+  void rejectsCreateAtLimitWithoutPersisting()
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     String db = newDatabase("at_limit");
     createTables(db, LIMIT);
 
@@ -123,7 +125,7 @@ public class TableCountLimitTest {
 
   @Test
   void restoreIsRefusedAtLimitAndSucceedsAfterDrop()
-      throws HistoricPartitionColumnRemovedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     String db = newDatabase("restore");
     createTables(db, LIMIT);
     String restored = "t_seed_0";
@@ -150,7 +152,8 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void rejectsStagedCreateAtLimit() throws HistoricPartitionColumnRemovedException {
+  void rejectsStagedCreateAtLimit()
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     String db = newDatabase("staged");
     createTables(db, LIMIT);
     TableDto staged = STAGED_TABLE_DTO.toBuilder().databaseId(db).tableId("t_staged").build();
@@ -162,7 +165,7 @@ public class TableCountLimitTest {
 
   @Test
   void allowsCreateOverLimitWithActiveBypassToggle()
-      throws HistoricPartitionColumnRemovedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     String db = newDatabase("bypass");
     createTables(db, LIMIT);
 
@@ -173,7 +176,8 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void requestPropertyCannotSelfExempt() throws HistoricPartitionColumnRemovedException {
+  void requestPropertyCannotSelfExempt()
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     String db = newDatabase("prop_bypass");
     createTables(db, LIMIT);
     TableDto bypass =
@@ -188,7 +192,8 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void countsAreIsolatedPerDatabase() throws HistoricPartitionColumnRemovedException {
+  void countsAreIsolatedPerDatabase()
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     String full = newDatabase("full");
     String other = newDatabase("other");
     createTables(full, LIMIT);
@@ -201,7 +206,8 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void viewsAndSoftDeletedTablesDoNotCount() throws HistoricPartitionColumnRemovedException {
+  void viewsAndSoftDeletedTablesDoNotCount()
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     String db = newDatabase("not_counted");
     createTables(db, 1);
     HouseTablePrimaryKey viewKey =
@@ -232,7 +238,7 @@ public class TableCountLimitTest {
 
   @Test
   void dropFreesCapacityAndUpdateStillWorksAtLimit()
-      throws HistoricPartitionColumnRemovedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     String db = newDatabase("drop_update");
     List<TableDto> created = createTables(db, LIMIT);
     TableDto first = created.get(0);
@@ -322,7 +328,7 @@ public class TableCountLimitTest {
 
   /** Creates {@code count} tables below the limit, so setup itself never needs a bypass. */
   private List<TableDto> createTables(String db, int count)
-      throws HistoricPartitionColumnRemovedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     List<TableDto> created = new ArrayList<>();
     for (int i = 0; i < count; i++) {
       created.add(openHouseInternalRepository.save(dto(db, "t_seed_" + i, false)));

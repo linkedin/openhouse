@@ -6,6 +6,7 @@ import com.linkedin.openhouse.common.api.spec.TableUri;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
+import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
@@ -132,8 +133,8 @@ public class TablesServiceImpl implements TablesService {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdater,
       Boolean failOnExist)
-      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException,
-          SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     String databaseId = createUpdateTableRequestBody.getDatabaseId();
     String tableId = createUpdateTableRequestBody.getTableId();
 
@@ -208,7 +209,8 @@ public class TablesServiceImpl implements TablesService {
   }
 
   private Pair<TableDto, Boolean> saveTableDto(TableDto tableDtoToSave, Optional<TableDto> tableDto)
-      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException {
     try {
       return Pair.of(openHouseInternalRepository.save(tableDtoToSave), !tableDto.isPresent());
     } catch (BadRequestException e) {
@@ -385,8 +387,8 @@ public class TablesServiceImpl implements TablesService {
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdater)
-      throws HistoricPartitionColumnRemovedException, LockConflictException,
-          OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -471,8 +473,8 @@ public class TablesServiceImpl implements TablesService {
    */
   @Override
   public void deleteLock(String databaseId, String tableId, String actingPrincipal)
-      throws HistoricPartitionColumnRemovedException, LockConflictException,
-          OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -490,7 +492,8 @@ public class TablesServiceImpl implements TablesService {
   }
 
   private void removeLock(TableDto tableDto)
-      throws HistoricPartitionColumnRemovedException, OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException {
     Policies policies = tableDto.getPolicies();
     if (policies != null && policies.getLockState() != null && policies.getLockState().isLocked()) {
       Policies policiesToSave;
@@ -517,8 +520,8 @@ public class TablesServiceImpl implements TablesService {
   @Override
   public void deleteLock(
       String databaseId, String tableId, LockReason reason, String actingPrincipal)
-      throws HistoricPartitionColumnRemovedException, LockConflictException,
-          OpenHouseCommitStateUnknownException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())

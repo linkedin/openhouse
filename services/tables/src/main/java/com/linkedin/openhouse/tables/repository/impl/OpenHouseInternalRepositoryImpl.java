@@ -133,7 +133,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
   @WithSpan("InternalRepository.save")
   @Timed(metricKey = MetricsConstant.REPO_TABLE_SAVE_TIME)
   @Override
-  public TableDto save(TableDto tableDto) throws HistoricPartitionColumnRemovedException {
+  public TableDto save(TableDto tableDto)
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     long startTime = System.currentTimeMillis();
     TableIdentifier tableIdentifier =
         TableIdentifier.of(tableDto.getDatabaseId(), tableDto.getTableId());
@@ -812,10 +813,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
 
   /** @return Whether there are any schema-updates actually materialized. */
   private boolean doUpdateSchemaIfNeeded(
-      Schema writeSchema,
-      Schema tableSchema,
-      TableDto tableDto,
-      UpdateProperties updateProperties) {
+      Schema writeSchema, Schema tableSchema, TableDto tableDto, UpdateProperties updateProperties)
+      throws InvalidSchemaEvolutionException {
     // Normalize top-level column names in writeSchema to use the casing already present in
     // tableSchema (matched by Iceberg field ID). This enables case-insensitive writes: a writer
     // that submits "id" for a table column named "ID" will have its schema normalized to "ID"

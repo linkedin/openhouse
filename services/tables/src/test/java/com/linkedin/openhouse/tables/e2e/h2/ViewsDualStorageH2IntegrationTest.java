@@ -8,6 +8,7 @@ import com.linkedin.openhouse.cluster.storage.StorageManager;
 import com.linkedin.openhouse.cluster.storage.StorageType;
 import com.linkedin.openhouse.common.api.validator.ValidatorConstants;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
+import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.security.DummyTokenInterceptor;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.HouseTablePrimaryKey;
@@ -162,7 +163,7 @@ public class ViewsDualStorageH2IntegrationTest {
   }
 
   private void ensureDatabaseExists(String databaseId)
-      throws HistoricPartitionColumnRemovedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     TableDto anchor =
         TableModelConstants.TABLE_DTO
             .toBuilder()
