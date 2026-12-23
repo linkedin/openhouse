@@ -21,7 +21,7 @@ public abstract class BaseTableSparkApp extends BaseSparkApp {
   }
 
   @Override
-  protected void runValidations(Operations ops) {
+  protected void runValidations(Operations ops) throws TableValidationException {
     String className = this.getClass().getSimpleName();
     try {
       log.info("Starting post job validations for OH table {}", fqtn);
