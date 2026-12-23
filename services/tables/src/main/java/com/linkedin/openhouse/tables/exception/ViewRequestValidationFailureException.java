@@ -2,7 +2,6 @@ package com.linkedin.openhouse.tables.exception;
 
 import java.util.List;
 import java.util.Objects;
-import org.springframework.http.HttpStatus;
 
 /**
  * Structural validation failure of a /v1 views request. Accumulated reasons are joined with {@code
@@ -16,30 +15,18 @@ import org.springframework.http.HttpStatus;
  * representable and rejected at runtime. {@link #getErrorCode()} still reports the corresponding
  * {@link ViewErrorCode}, so status selection is unchanged.
  */
-public final class ViewRequestValidationFailureException extends Exception {
+public final class ViewRequestValidationFailureException extends ViewApiException {
 
   private static final String ERROR_CODE_REQUIRED =
       "ViewRequestValidationFailureException requires a non-null ViewValidationErrorCode";
 
-  private final ViewErrorCode errorCode;
-
   public ViewRequestValidationFailureException(
       ViewValidationErrorCode errorCode, List<String> reasons) {
-    super(String.join("; ", reasons));
-    this.errorCode = viewErrorCode(errorCode);
+    super(viewErrorCode(errorCode), String.join("; ", reasons));
   }
 
   public ViewRequestValidationFailureException(ViewValidationErrorCode errorCode, String message) {
-    super(message);
-    this.errorCode = viewErrorCode(errorCode);
-  }
-
-  public ViewErrorCode getErrorCode() {
-    return errorCode;
-  }
-
-  public HttpStatus getHttpStatus() {
-    return errorCode.getHttpStatus();
+    super(viewErrorCode(errorCode), message);
   }
 
   private static ViewErrorCode viewErrorCode(ViewValidationErrorCode errorCode) {

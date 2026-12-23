@@ -118,7 +118,8 @@ public class ViewsServiceImpl implements ViewsService {
   }
 
   @Override
-  public ViewDto getView(String databaseId, String viewId, String actingPrincipal) {
+  public ViewDto getView(String databaseId, String viewId, String actingPrincipal)
+      throws ViewApiException {
     try {
       requireEnabled(databaseId);
       HouseTable viewRow =
@@ -127,8 +128,6 @@ public class ViewsServiceImpl implements ViewsService {
               .orElseThrow(() -> noSuchView(databaseId, viewId));
       requireCompletePersistedPointer(viewRow);
       return withClusterId(toPointerDto(viewRow));
-    } catch (ViewApiException e) {
-      throw e;
     } catch (RuntimeException e) {
       throw ViewFailureTranslator.translateReadFailureTo(e);
     }
@@ -136,12 +135,11 @@ public class ViewsServiceImpl implements ViewsService {
 
   @Override
   public ViewListResult getAllViews(
-      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal) {
+      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal)
+      throws ViewApiException {
     try {
       requireEnabled(databaseId);
       return paginationAdapter.list(databaseId, pageToken, size, sortBy);
-    } catch (ViewApiException e) {
-      throw e;
     } catch (RuntimeException e) {
       throw ViewFailureTranslator.translateReadFailureTo(e);
     }
@@ -149,7 +147,8 @@ public class ViewsServiceImpl implements ViewsService {
 
   @Override
   public Pair<ViewDto, Boolean> putView(
-      CreateUpdateViewRequestBody requestBody, String actingPrincipal, boolean failOnExist) {
+      CreateUpdateViewRequestBody requestBody, String actingPrincipal, boolean failOnExist)
+      throws ViewApiException {
     String databaseId = requestBody.getDatabaseId();
     String viewId = requestBody.getViewId();
     try {
@@ -201,7 +200,8 @@ public class ViewsServiceImpl implements ViewsService {
   }
 
   @Override
-  public void deleteView(String databaseId, String viewId, String actingPrincipal) {
+  public void deleteView(String databaseId, String viewId, String actingPrincipal)
+      throws ViewApiException {
     try {
       requireEnabled(databaseId);
 
@@ -236,7 +236,7 @@ public class ViewsServiceImpl implements ViewsService {
         .build();
   }
 
-  private void deleteCapturedView(String databaseId, String viewId) {
+  private void deleteCapturedView(String databaseId, String viewId) throws ViewApiException {
     boolean dropped;
     try {
       dropped = houseTableRepository.deleteViewById(primaryKey(databaseId, viewId));
@@ -308,7 +308,8 @@ public class ViewsServiceImpl implements ViewsService {
       String viewId,
       String baseToken,
       PreparedViewOperation prepared,
-      boolean viewAlreadyExists) {
+      boolean viewAlreadyExists)
+      throws ViewApiException {
     if (!viewAlreadyExists) {
       if (!ValidatorConstants.INITIAL_TABLE_VERSION.equals(baseToken)) {
         throw new ViewApiException(
@@ -325,7 +326,7 @@ public class ViewsServiceImpl implements ViewsService {
     }
   }
 
-  private void requireEnabled(String databaseId) {
+  private void requireEnabled(String databaseId) throws ViewApiException {
     if (!featureGate.isEnabled(databaseId)) {
       throw new ViewApiException(ViewErrorCode.VIEWS_DISABLED, VIEWS_DISABLED_MESSAGE);
     }
@@ -337,7 +338,7 @@ public class ViewsServiceImpl implements ViewsService {
    * route database is probed: {@code defaultNamespace} is SQL-resolution metadata with no linkage
    * inside OpenHouse, so it is passed through unchecked.
    */
-  private void requireDatabaseExists(String databaseId) {
+  private void requireDatabaseExists(String databaseId) throws ViewApiException {
     if (houseTableRepository.findAllByDatabaseId(databaseId, SINGLE_ROW).hasContent()
         || houseTableRepository.findAllViewsByDatabaseId(databaseId, SINGLE_ROW).hasContent()) {
       return;

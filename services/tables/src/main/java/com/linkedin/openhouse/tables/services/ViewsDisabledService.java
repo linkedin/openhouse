@@ -28,24 +28,28 @@ public class ViewsDisabledService implements ViewsService {
   static final String VIEWS_DISABLED_MESSAGE = "Views are disabled";
 
   @Override
-  public ViewDto getView(String databaseId, String viewId, String actingPrincipal) {
+  public ViewDto getView(String databaseId, String viewId, String actingPrincipal)
+      throws ViewApiException {
     throw viewsDisabled();
   }
 
   @Override
   public ViewListResult getAllViews(
-      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal) {
+      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal)
+      throws ViewApiException {
     throw viewsDisabled();
   }
 
   @Override
   public Pair<ViewDto, Boolean> putView(
-      CreateUpdateViewRequestBody requestBody, String actingPrincipal, boolean failOnExist) {
+      CreateUpdateViewRequestBody requestBody, String actingPrincipal, boolean failOnExist)
+      throws ViewApiException {
     throw viewsDisabled();
   }
 
   @Override
-  public void deleteView(String databaseId, String viewId, String actingPrincipal) {
+  public void deleteView(String databaseId, String viewId, String actingPrincipal)
+      throws ViewApiException {
     throw viewsDisabled();
   }
 

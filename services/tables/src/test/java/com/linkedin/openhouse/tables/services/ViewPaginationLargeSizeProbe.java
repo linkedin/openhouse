@@ -17,7 +17,7 @@ public final class ViewPaginationLargeSizeProbe {
 
   private ViewPaginationLargeSizeProbe() {}
 
-  public static void main(String[] args) {
+  public static void main(String[] args) throws Exception {
     ViewPaginationAdapter adapter =
         new ViewPaginationAdapter(
             (databaseId, pageable) -> new PageImpl<ViewDto>(Collections.emptyList(), pageable, 0),

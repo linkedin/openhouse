@@ -272,7 +272,8 @@ public class ViewsServiceImplTest {
   }
 
   @Test
-  public void missingDatabaseListReturnsEmptyPageWithoutDatabaseEnumeration() {
+  public void missingDatabaseListReturnsEmptyPageWithoutDatabaseEnumeration()
+      throws ViewApiException {
     when(featureGate.isEnabled(ViewModelConstants.DATABASE_ID)).thenReturn(true);
     Pageable requested =
         PageRequest.of(0, ViewPaginationAdapter.DEFAULT_SOURCE_PAGE_SIZE, Sort.by("tableId"));
@@ -291,7 +292,7 @@ public class ViewsServiceImplTest {
   }
 
   @Test
-  public void getViewPerformsNoAuthorizationAndPopulatesServerClusterId() {
+  public void getViewPerformsNoAuthorizationAndPopulatesServerClusterId() throws ViewApiException {
     existingEnabledDatabase();
     captureForDelete(Optional.of(capturedViewRow()));
     when(clusterProperties.getClusterName()).thenReturn("server-cluster");
@@ -310,7 +311,8 @@ public class ViewsServiceImplTest {
    * from the metadata file it points to: HTS persists neither field.
    */
   @Test
-  public void getViewMapsThePointerRowAndReadsCreatorAndModifiedTimeFromItsMetadata() {
+  public void getViewMapsThePointerRowAndReadsCreatorAndModifiedTimeFromItsMetadata()
+      throws ViewApiException {
     existingEnabledDatabase();
     captureForDelete(Optional.of(capturedViewRow()));
 
@@ -365,7 +367,7 @@ public class ViewsServiceImplTest {
   }
 
   @Test
-  public void createAuthorizesAtDatabaseLevelBeforeAllocationAndCommit() {
+  public void createAuthorizesAtDatabaseLevelBeforeAllocationAndCommit() throws ViewApiException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -412,7 +414,7 @@ public class ViewsServiceImplTest {
   }
 
   @Test
-  public void createReturnsTheMappedDtoAfterOneNeutralCapture() {
+  public void createReturnsTheMappedDtoAfterOneNeutralCapture() throws ViewApiException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -436,7 +438,8 @@ public class ViewsServiceImplTest {
    * the default), and forwards the caller's whole definition.
    */
   @Test
-  public void createAllocatesFromTheSelectedStorageAndForwardsUuidRootAndTypeToTheEngine() {
+  public void createAllocatesFromTheSelectedStorageAndForwardsUuidRootAndTypeToTheEngine()
+      throws ViewApiException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -485,8 +488,8 @@ public class ViewsServiceImplTest {
 
   @ParameterizedTest
   @EnumSource(WritePath.class)
-  public void writesExtractSourceDialectAndForwardRemainingPropertiesWithoutMutation(
-      WritePath path) {
+  public void writesExtractSourceDialectAndForwardRemainingPropertiesWithoutMutation(WritePath path)
+      throws ViewApiException {
     Map<String, String> requested = new LinkedHashMap<>();
     requested.put("owner", "openhouse");
     requested.put("OpenHouse.View.SourceDialect", "trino");
@@ -552,7 +555,8 @@ public class ViewsServiceImplTest {
    * engine.
    */
   @Test
-  public void createWithoutViewPropertiesForwardsNoSourceDialectAndNoUserProperties() {
+  public void createWithoutViewPropertiesForwardsNoSourceDialectAndNoUserProperties()
+      throws ViewApiException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -594,7 +598,8 @@ public class ViewsServiceImplTest {
   }
 
   @Test
-  public void absentPutCreatesOnlyWithInitialVersionAndRejectsStaleTokensBeforeCommit() {
+  public void absentPutCreatesOnlyWithInitialVersionAndRejectsStaleTokensBeforeCommit()
+      throws ViewApiException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forPut(false)).thenReturn(Privileges.CREATE_TABLE);
@@ -651,7 +656,7 @@ public class ViewsServiceImplTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   public void replacementIsAuthorizedOnTheCapturedViewObjectWithoutDatabaseUpdatePrivilege(
-      boolean metadataChanged) {
+      boolean metadataChanged) throws ViewApiException {
     existingEnabledDatabase();
     HouseTable captured = allocatedViewRow();
     captureForWrite(Optional.of(captured));
@@ -736,7 +741,8 @@ public class ViewsServiceImplTest {
    * no storage selection, allocation, or new UUID. Its creator is the one the engine kept.
    */
   @Test
-  public void replaceCommitsTheExactCapturedRowOnceWithoutRefreshOrAllocation() {
+  public void replaceCommitsTheExactCapturedRowOnceWithoutRefreshOrAllocation()
+      throws ViewApiException {
     existingEnabledDatabase();
     HouseTable captured = capturedViewRow();
     when(houseTableRepository.findEntityById(viewKey()))
@@ -777,7 +783,8 @@ public class ViewsServiceImplTest {
    * is no second read and no replacement copy.
    */
   @Test
-  public void replaceTakesCreatorAndNewPointerFromTheEngineWithoutRefreshingTheManagedRow() {
+  public void replaceTakesCreatorAndNewPointerFromTheEngineWithoutRefreshingTheManagedRow()
+      throws ViewApiException {
     existingEnabledDatabase();
     AtomicReference<String> location = new AtomicReference<>(CAPTURED_POINTER);
     HouseTable managed = mock(HouseTable.class);
@@ -819,7 +826,8 @@ public class ViewsServiceImplTest {
    * to the commit intent unchanged.
    */
   @Test
-  public void nonlocalDefaultNamespaceIsPassedThroughWithoutDatabaseProbes() {
+  public void nonlocalDefaultNamespaceIsPassedThroughWithoutDatabaseProbes()
+      throws ViewApiException {
     existingEnabledDatabase();
     List<String> nonlocal = Arrays.asList("Other_Catalog_Db", "nested_level");
     HouseTable captured = capturedViewRow();
@@ -859,7 +867,7 @@ public class ViewsServiceImplTest {
 
   /** The table probe answers nearly every database, so the view probe runs only on its miss. */
   @Test
-  public void databaseHoldingATableSkipsTheViewProbe() {
+  public void databaseHoldingATableSkipsTheViewProbe() throws ViewApiException {
     existingEnabledDatabase();
     captureForWrite(Optional.empty());
     when(privilegeMapper.forCreate()).thenReturn(Privileges.CREATE_TABLE);
@@ -875,7 +883,7 @@ public class ViewsServiceImplTest {
 
   /** A database holding only views exists: the view probe answers once the table probe misses. */
   @Test
-  public void databaseHoldingOnlyViewsAllowsTheWrite() {
+  public void databaseHoldingOnlyViewsAllowsTheWrite() throws ViewApiException {
     when(featureGate.isEnabled(ViewModelConstants.DATABASE_ID)).thenReturn(true);
     databaseHoldingOnlyViews(ViewModelConstants.DATABASE_ID);
     captureForWrite(Optional.empty());
@@ -974,7 +982,8 @@ public class ViewsServiceImplTest {
    * no reread, metadata read, generic/table delete overload, purge, engine, or storage work.
    */
   @Test
-  public void dropIsAuthorizedOnTheCapturedViewObjectWithoutDatabaseDeletePrivilege() {
+  public void dropIsAuthorizedOnTheCapturedViewObjectWithoutDatabaseDeletePrivilege()
+      throws ViewApiException {
     existingEnabledDatabase();
     HouseTable row = allocatedViewRow();
     captureForDelete(Optional.of(row));
@@ -1284,7 +1293,7 @@ public class ViewsServiceImplTest {
   @ParameterizedTest
   @MethodSource("missingUuidAuthorizationCases")
   public void viewWithoutAPersistedUuidIsAuthorizedOnItsCapturedObjectAsIs(
-      String uuid, boolean authorized) {
+      String uuid, boolean authorized) throws ViewApiException {
     existingEnabledDatabase();
     HouseTable captured = capturedViewRow().toBuilder().tableUUID(uuid).build();
     captureForWrite(Optional.of(captured));
@@ -1443,7 +1452,8 @@ public class ViewsServiceImplTest {
   }
 
   @Test
-  public void noOpReplacementReturnsSnapshotPointerWithoutRefreshingCapturedState() {
+  public void noOpReplacementReturnsSnapshotPointerWithoutRefreshingCapturedState()
+      throws ViewApiException {
     existingEnabledDatabase();
     HouseTable captured = capturedViewRow();
     when(houseTableRepository.findEntityById(viewKey()))
@@ -1671,7 +1681,8 @@ public class ViewsServiceImplTest {
    * own pageable would claim more pages. Entries stay identifier-only, in source order.
    */
   @Test
-  public void listFramesTypedHtsPagesByTheRequestedPageableAndMapsIdentifiersOnlyInSourceOrder() {
+  public void listFramesTypedHtsPagesByTheRequestedPageableAndMapsIdentifiersOnlyInSourceOrder()
+      throws ViewApiException {
     existingEnabledDatabase();
     Pageable requested =
         PageRequest.of(2, ViewPaginationAdapter.DEFAULT_SOURCE_PAGE_SIZE, Sort.by("tableId"));
@@ -1708,7 +1719,7 @@ public class ViewsServiceImplTest {
   }
 
   @Test
-  public void listDefaultPageSizeUsesOneHtsFetchForOneHundredViews() {
+  public void listDefaultPageSizeUsesOneHtsFetchForOneHundredViews() throws ViewApiException {
     existingEnabledDatabase();
     Pageable requested = PageRequest.of(0, 100, Sort.by("tableId"));
     List<HouseTable> rows =
@@ -1733,7 +1744,8 @@ public class ViewsServiceImplTest {
 
   /** Short and empty nonterminal pages keep their reported totals; only the terminal page ends. */
   @Test
-  public void listKeepsShortAndEmptyNonterminalPagesDistinctFromTheTerminalPage() {
+  public void listKeepsShortAndEmptyNonterminalPagesDistinctFromTheTerminalPage()
+      throws ViewApiException {
     existingEnabledDatabase();
     Pageable shortNonterminal =
         PageRequest.of(0, ViewPaginationAdapter.DEFAULT_SOURCE_PAGE_SIZE, Sort.by("tableId"));
@@ -1815,7 +1827,8 @@ public class ViewsServiceImplTest {
    * a failed replace and a drop at the same requested key still complete as typed outcomes.
    */
   @Test
-  public void acknowledgedWriteResponsesUseRequestedIdsForACaseDifferentStoredRow() {
+  public void acknowledgedWriteResponsesUseRequestedIdsForACaseDifferentStoredRow()
+      throws ViewApiException {
     String requestedDatabaseId = "My_Database";
     String requestedViewId = "My_View";
     HouseTablePrimaryKey requestedKey = primaryKey(requestedDatabaseId, requestedViewId);

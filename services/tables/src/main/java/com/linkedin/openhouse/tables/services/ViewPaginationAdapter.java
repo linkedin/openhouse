@@ -50,7 +50,8 @@ public class ViewPaginationAdapter {
     this.sourcePageSize = sourcePageSize;
   }
 
-  public ViewListResult list(String databaseId, String pageToken, int size, String sortBy) {
+  public ViewListResult list(String databaseId, String pageToken, int size, String sortBy)
+      throws ViewApiException {
     String canonicalSort = normalizeSort(sortBy);
     ViewPageCursor cursor =
         pageToken == null
@@ -109,14 +110,14 @@ public class ViewPaginationAdapter {
     }
   }
 
-  private int nextPageIndex(int pageIndex) {
+  private int nextPageIndex(int pageIndex) throws ViewApiException {
     if (pageIndex == Integer.MAX_VALUE) {
       throw badRequest("pageToken : source page index overflow");
     }
     return pageIndex + 1;
   }
 
-  private String normalizeSort(String sortBy) {
+  private String normalizeSort(String sortBy) throws ViewApiException {
     if (sortBy == null || sortBy.trim().isEmpty()) {
       return CANONICAL_SORT;
     }
@@ -128,7 +129,7 @@ public class ViewPaginationAdapter {
   }
 
   private ViewPageCursor decodeAndValidate(
-      String pageToken, String databaseId, String canonicalSort) {
+      String pageToken, String databaseId, String canonicalSort) throws ViewApiException {
     ViewPageCursor cursor;
     try {
       cursor = codec.decode(pageToken);

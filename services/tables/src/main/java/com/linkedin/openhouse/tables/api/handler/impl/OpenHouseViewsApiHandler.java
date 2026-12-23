@@ -7,7 +7,7 @@ import com.linkedin.openhouse.tables.api.spec.v0.response.GetAllViewsResponseBod
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetViewResponseBody;
 import com.linkedin.openhouse.tables.api.validator.ViewsApiValidator;
 import com.linkedin.openhouse.tables.dto.mapper.ViewsMapper;
-import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
+import com.linkedin.openhouse.tables.exception.ViewApiException;
 import com.linkedin.openhouse.tables.model.ViewDto;
 import com.linkedin.openhouse.tables.model.ViewListResult;
 import com.linkedin.openhouse.tables.services.ViewsService;
@@ -32,8 +32,7 @@ public class OpenHouseViewsApiHandler implements ViewsApiHandler {
 
   @Override
   public ApiResponse<GetViewResponseBody> getView(
-      String databaseId, String viewId, String actingPrincipal)
-      throws ViewRequestValidationFailureException {
+      String databaseId, String viewId, String actingPrincipal) throws ViewApiException {
     viewsApiValidator.validateGetView(databaseId, viewId);
     ViewDto viewDto = viewsService.getView(databaseId, viewId, actingPrincipal);
     return ApiResponse.<GetViewResponseBody>builder()
@@ -45,7 +44,7 @@ public class OpenHouseViewsApiHandler implements ViewsApiHandler {
   @Override
   public ApiResponse<GetAllViewsResponseBody> getAllViews(
       String databaseId, String pageToken, int size, String sortBy, String actingPrincipal)
-      throws ViewRequestValidationFailureException {
+      throws ViewApiException {
     viewsApiValidator.validateGetAllViews(databaseId, pageToken, size, sortBy);
     ViewListResult listResult =
         viewsService.getAllViews(databaseId, pageToken, size, sortBy, actingPrincipal);
@@ -57,8 +56,7 @@ public class OpenHouseViewsApiHandler implements ViewsApiHandler {
 
   @Override
   public ApiResponse<GetViewResponseBody> createView(
-      CreateUpdateViewRequestBody requestBody, String actingPrincipal)
-      throws ViewRequestValidationFailureException {
+      CreateUpdateViewRequestBody requestBody, String actingPrincipal) throws ViewApiException {
     viewsApiValidator.validateCreateView(requestBody);
     Pair<ViewDto, Boolean> putResult = viewsService.putView(requestBody, actingPrincipal, true);
     return ApiResponse.<GetViewResponseBody>builder()
@@ -69,8 +67,7 @@ public class OpenHouseViewsApiHandler implements ViewsApiHandler {
 
   @Override
   public ApiResponse<GetViewResponseBody> updateView(
-      CreateUpdateViewRequestBody requestBody, String actingPrincipal)
-      throws ViewRequestValidationFailureException {
+      CreateUpdateViewRequestBody requestBody, String actingPrincipal) throws ViewApiException {
     viewsApiValidator.validateUpdateView(requestBody);
     Pair<ViewDto, Boolean> putResult = viewsService.putView(requestBody, actingPrincipal, false);
     HttpStatus httpStatus = putResult.getSecond() ? HttpStatus.CREATED : HttpStatus.OK;
@@ -82,7 +79,7 @@ public class OpenHouseViewsApiHandler implements ViewsApiHandler {
 
   @Override
   public ApiResponse<Void> deleteView(String databaseId, String viewId, String actingPrincipal)
-      throws ViewRequestValidationFailureException {
+      throws ViewApiException {
     viewsApiValidator.validateDeleteView(databaseId, viewId);
     viewsService.deleteView(databaseId, viewId, actingPrincipal);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

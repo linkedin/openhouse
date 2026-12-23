@@ -36,7 +36,6 @@ import com.linkedin.openhouse.tables.authorization.Privileges;
 import com.linkedin.openhouse.tables.controller.ViewsController;
 import com.linkedin.openhouse.tables.exception.ViewApiException;
 import com.linkedin.openhouse.tables.exception.ViewExceptionHandler;
-import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
 import com.linkedin.openhouse.tables.model.DatabaseDto;
 import com.linkedin.openhouse.tables.model.ReservedViewProperties;
 import com.linkedin.openhouse.tables.model.TableDto;
@@ -425,7 +424,6 @@ public class ViewsManagedFailureAuditTest {
         handled.containsAll(
             Arrays.asList(
                 ViewApiException.class,
-                ViewRequestValidationFailureException.class,
                 AccessDeniedException.class,
                 AuthorizationServiceException.class,
                 HttpMessageNotReadableException.class,

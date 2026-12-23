@@ -16,6 +16,7 @@ import com.linkedin.openhouse.common.security.DummyTokenInterceptor;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateViewRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.ViewRepresentation;
 import com.linkedin.openhouse.tables.controller.ViewsController;
+import com.linkedin.openhouse.tables.exception.ViewApiException;
 import com.linkedin.openhouse.tables.exception.ViewErrorCode;
 import com.linkedin.openhouse.tables.exception.ViewExceptionHandler;
 import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
@@ -289,7 +290,7 @@ public class ViewsControllerTest {
         "viewId : provided %s, doesn't match with the RequestBody %s", pathValue, bodyValue);
   }
 
-  private void assertWriteRoutesNeverReachedTheHandler() {
+  private void assertWriteRoutesNeverReachedTheHandler() throws ViewApiException {
     Mockito.verify(viewsApiHandler, Mockito.never()).createView(Mockito.any(), Mockito.any());
     Mockito.verify(viewsApiHandler, Mockito.never()).updateView(Mockito.any(), Mockito.any());
   }
@@ -594,7 +595,7 @@ public class ViewsControllerTest {
   /** The principal {@link DummyTokenInterceptor} establishes for these requests. */
   private static final String ACTING_PRINCIPAL = "DUMMY_ANONYMOUS_USER";
 
-  private void assertListRouteNeverReachedTheHandler() {
+  private void assertListRouteNeverReachedTheHandler() throws ViewApiException {
     Mockito.verify(viewsApiHandler, Mockito.never())
         .getAllViews(Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.any(), Mockito.any());
   }

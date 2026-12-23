@@ -94,6 +94,6 @@ public class ViewsDisabledServiceTest {
   /** Invokes one {@link ViewsService} method; needed because the four have different shapes. */
   @FunctionalInterface
   interface ServiceOperation {
-    void run(ViewsService service);
+    void run(ViewsService service) throws ViewApiException;
   }
 }

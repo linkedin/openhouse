@@ -1,8 +1,8 @@
 package com.linkedin.openhouse.tables.exception;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableNotFoundException;
 import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableRepositoryStateUnknownException;
@@ -45,21 +45,25 @@ public class ViewFailureTranslatorTest {
   @MethodSource("writeFailures")
   public void writeFailuresMapToTypedCodesAndKeepTheCause(
       RuntimeException failure, ViewErrorCode expected) {
-    ViewApiException translated =
-        assertInstanceOf(
-            ViewApiException.class, ViewFailureTranslator.translateWriteFailureTo(failure));
+    ViewApiException translated = ViewFailureTranslator.translateWriteFailureTo(failure);
     assertEquals(expected, translated.getErrorCode());
     assertSame(failure, translated.getCause());
   }
 
   @Test
-  public void writePassesThroughTypedAndAuthorizationFailures() {
-    RuntimeException typed = new ViewApiException(ViewErrorCode.NO_SUCH_VIEW, "x");
-    RuntimeException denied = new AccessDeniedException("x");
-    RuntimeException authUnavailable = new AuthorizationServiceException("x");
-    assertSame(typed, ViewFailureTranslator.translateWriteFailureTo(typed));
-    assertSame(denied, ViewFailureTranslator.translateWriteFailureTo(denied));
-    assertSame(authUnavailable, ViewFailureTranslator.translateWriteFailureTo(authUnavailable));
+  public void writePassesThroughAuthorizationFailures() {
+    AccessDeniedException denied = new AccessDeniedException("x");
+    AuthorizationServiceException authUnavailable = new AuthorizationServiceException("x");
+    assertSame(
+        denied,
+        assertThrows(
+            AccessDeniedException.class,
+            () -> ViewFailureTranslator.translateWriteFailureTo(denied)));
+    assertSame(
+        authUnavailable,
+        assertThrows(
+            AuthorizationServiceException.class,
+            () -> ViewFailureTranslator.translateWriteFailureTo(authUnavailable)));
   }
 
   static Stream<Arguments> readFailures() {

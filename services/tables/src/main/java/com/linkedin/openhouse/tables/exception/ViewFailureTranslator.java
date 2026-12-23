@@ -17,18 +17,16 @@ public final class ViewFailureTranslator {
 
   /**
    * Write-failure dispatch: an ambiguous commit becomes {@link ViewErrorCode#COMMIT_STATE_UNKNOWN};
-   * any other failure is rethrown as a {@link ViewApiException}, except authorization failures,
-   * which keep their own type for the dedicated advice.
+   * authorization failures are rethrown directly to keep their own type for the dedicated advice;
+   * any other runtime failure is translated into a {@link ViewApiException}.
    */
-  public static RuntimeException translateWriteFailureTo(RuntimeException e) {
+  public static ViewApiException translateWriteFailureTo(RuntimeException e) {
     if (e instanceof CommitStateUnknownException) {
       return new ViewApiException(
           ViewErrorCode.COMMIT_STATE_UNKNOWN, "View commit outcome unknown", e);
     }
-    if (e instanceof ViewApiException
-        || e instanceof AccessDeniedException
-        || e instanceof AuthorizationServiceException) {
-      return e;
+    if (e instanceof AccessDeniedException || e instanceof AuthorizationServiceException) {
+      throw e;
     }
     if (e instanceof ViewSourceDialectMismatchException) {
       return new ViewApiException(

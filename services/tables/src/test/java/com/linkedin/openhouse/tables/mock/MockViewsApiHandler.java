@@ -84,7 +84,7 @@ public class MockViewsApiHandler implements ViewsApiHandler {
     return "derr_" + errorCode.name();
   }
 
-  private static void throwIfErrorDatabaseId(String databaseId) {
+  private static void throwIfErrorDatabaseId(String databaseId) throws ViewApiException {
     if (ACCESS_DENIED_DATABASE_ID.equals(databaseId)) {
       throw new AccessDeniedException(ACCESS_DENIED_MESSAGE);
     }
@@ -99,7 +99,7 @@ public class MockViewsApiHandler implements ViewsApiHandler {
 
   @Override
   public ApiResponse<GetViewResponseBody> getView(
-      String databaseId, String viewId, String actingPrincipal) {
+      String databaseId, String viewId, String actingPrincipal) throws ViewApiException {
     throwIfErrorDatabaseId(databaseId);
     return ApiResponse.<GetViewResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -109,7 +109,8 @@ public class MockViewsApiHandler implements ViewsApiHandler {
 
   @Override
   public ApiResponse<GetAllViewsResponseBody> getAllViews(
-      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal) {
+      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal)
+      throws ViewApiException {
     throwIfErrorDatabaseId(databaseId);
     return ApiResponse.<GetAllViewsResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -119,7 +120,7 @@ public class MockViewsApiHandler implements ViewsApiHandler {
 
   @Override
   public ApiResponse<GetViewResponseBody> createView(
-      CreateUpdateViewRequestBody requestBody, String actingPrincipal) {
+      CreateUpdateViewRequestBody requestBody, String actingPrincipal) throws ViewApiException {
     throwIfErrorDatabaseId(requestBody.getDatabaseId());
     return ApiResponse.<GetViewResponseBody>builder()
         .httpStatus(HttpStatus.CREATED)
@@ -129,7 +130,7 @@ public class MockViewsApiHandler implements ViewsApiHandler {
 
   @Override
   public ApiResponse<GetViewResponseBody> updateView(
-      CreateUpdateViewRequestBody requestBody, String actingPrincipal) {
+      CreateUpdateViewRequestBody requestBody, String actingPrincipal) throws ViewApiException {
     throwIfErrorDatabaseId(requestBody.getDatabaseId());
     HttpStatus httpStatus =
         PUT_CREATES_VIEW_ID.equals(requestBody.getViewId()) ? HttpStatus.CREATED : HttpStatus.OK;
@@ -140,7 +141,8 @@ public class MockViewsApiHandler implements ViewsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> deleteView(String databaseId, String viewId, String actingPrincipal) {
+  public ApiResponse<Void> deleteView(String databaseId, String viewId, String actingPrincipal)
+      throws ViewApiException {
     throwIfErrorDatabaseId(databaseId);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
   }
