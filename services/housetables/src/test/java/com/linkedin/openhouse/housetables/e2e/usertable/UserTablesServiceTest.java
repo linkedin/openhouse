@@ -624,6 +624,32 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
             .isPresent());
   }
 
+  /** The live store allows ids up to 255 characters, so the copy of such a table must fit too. */
+  @Test
+  public void testHardDeleteWithArchiveKeepsACopyOfATableWithALongId() {
+    setArchiveEveryDelete(true);
+    String databaseId = "d".repeat(255);
+    String tableId = "t".repeat(255);
+    userTableRawSeeder.seedLegacyRow(
+        TEST_TUPLE_1_0
+            .get_userTableRow()
+            .toBuilder()
+            .databaseId(databaseId)
+            .tableId(tableId)
+            .build());
+
+    long deletedAtMs = userTablesService.deleteUserTable(databaseId, tableId, false).get();
+
+    Assertions.assertThrows(
+        NoSuchUserTableException.class, () -> userTablesService.getUserTable(databaseId, tableId));
+    SoftDeletedUserTableRow copy =
+        softDeletedHtsJdbcRepository
+            .findByDatabaseIdTableIdDeletedAt(databaseId, tableId, deletedAtMs)
+            .get();
+    Assertions.assertEquals(tableId, copy.getTableId());
+    Assertions.assertEquals(deletedAtMs, copy.getPurgeAfterMs());
+  }
+
   @Test
   public void testHardDeleteWithArchiveRejectsAConcurrentCommit() {
     setArchiveEveryDelete(true);
