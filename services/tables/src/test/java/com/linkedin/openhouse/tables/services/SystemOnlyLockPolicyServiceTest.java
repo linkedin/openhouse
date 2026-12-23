@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
@@ -155,9 +156,9 @@ class SystemOnlyLockPolicyServiceTest {
   })
   void systemActionWritesPreserveTheExistingLock(String operation, String omitted)
       throws AlreadyExistsException, ClientCapabilityMissingException,
-          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     enableSystemAction();
     Policies policies;
     switch (omitted) {
@@ -181,9 +182,9 @@ class SystemOnlyLockPolicyServiceTest {
   @ValueSource(strings = {"update", "snapshot"})
   void inactiveSystemOnlyDoesNotAddPolicyPreservationRules(String operation)
       throws AlreadyExistsException, ClientCapabilityMissingException,
-          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     systemOnly = LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build();
     current =
         current
@@ -213,9 +214,9 @@ class SystemOnlyLockPolicyServiceTest {
 
   private void write(String operation, CreateUpdateTableRequestBody request)
       throws AlreadyExistsException, ClientCapabilityMissingException,
-          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     switch (operation) {
       case "update":
         tables.putTable(request, "owner", false);

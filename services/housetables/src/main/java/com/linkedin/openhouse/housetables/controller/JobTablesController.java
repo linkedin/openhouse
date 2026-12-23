@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.controller;
 
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.housetables.api.handler.JobTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.api.spec.model.JobKey;
@@ -118,7 +119,8 @@ public class JobTablesController {
               description = "Request containing details of the User Table to be created/updated",
               required = true)
           @RequestBody
-          CreateUpdateEntityRequestBody<Job> createUpdateJobRequestBody) {
+          CreateUpdateEntityRequestBody<Job> createUpdateJobRequestBody)
+      throws EntityConcurrentModificationException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<Job>> apiResponse =
         jobTableHtsApiHandler.putEntity(createUpdateJobRequestBody.getEntity());
     return new ResponseEntity<>(

@@ -389,7 +389,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableUpdate() throws AlreadyExistsException {
+  public void testUserTableUpdate()
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     // testTuple1_0 is one of the table that is created from setup method.
     String modifiedLocation = TEST_TUPLE_1_0.get_userTableRow().getMetadataLocation() + "/new";
     String atVersion = TEST_TUPLE_1_0.get_userTableRow().getMetadataLocation();
@@ -475,7 +476,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    */
   @Test
   public void testRestoreStampsTheColumnRatherThanWritingNull()
-      throws AlreadyExistsException, NoSuchUserTableException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          NoSuchUserTableException {
     seedLegacyRow(ENTITY_TYPE_DB, "restore_stamps");
     assertThat(readRawEntityType(ENTITY_TYPE_DB, "restore_stamps")).isEmpty();
 
@@ -567,7 +569,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testSoftDeleteReturnsTheDeletedAtMsOfTheCopy() throws NoSuchUserTableException {
+  public void testSoftDeleteReturnsTheDeletedAtMsOfTheCopy()
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
 
@@ -582,7 +585,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   @Test
   public void testHardDeleteKeepsNoCopyWhenArchiveEveryDeleteIsOff()
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
 
@@ -596,7 +599,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   @Test
   public void testHardDeleteKeepsAnExpiredCopyWhenArchiveEveryDeleteIsOn()
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -669,7 +672,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   @Test
   public void testSoftDeleteKeepsItsTimeToLiveWhenArchiveEveryDeleteIsOn()
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -717,7 +720,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    */
   @Test
   public void testDeletesOfOneNameInTheSameMillisecondKeepEveryCopy()
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -763,7 +766,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * The copy is refused by its marker, purgeAfterMs <= deletedAtMs, and not by the clock.
    */
   @Test
-  public void testRestoreRefusesAHardDeleteCopyWhateverTheClock() throws NoSuchUserTableException {
+  public void testRestoreRefusesAHardDeleteCopyWhateverTheClock()
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     UserTableRow original = TEST_TUPLE_1_0.get_userTableRow();
@@ -799,7 +803,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * that a purge job still has to clean its files.
    */
   @Test
-  public void testCutoffPurgeKeepsHardDeleteCopies() throws NoSuchUserTableException {
+  public void testCutoffPurgeKeepsHardDeleteCopies()
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -995,7 +1000,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    */
   @Test
   public void testUserTableRestoreRejectsAConcurrentCreate()
-      throws AlreadyExistsException, NoSuchUserTableException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -1027,7 +1033,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    */
   @Test
   public void testUserTableRestoreDoesNotReportAnotherIntegrityFailureAsAConflict()
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -1053,7 +1059,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableRestoreRejectsAnExpiredVersion() throws NoSuchUserTableException {
+  public void testUserTableRestoreRejectsAnExpiredVersion()
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -1089,7 +1096,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * return what restore saw before the purge.
    */
   @Test
-  public void testUserTableRestoreLosesTheClaimToPurge() throws NoSuchUserTableException {
+  public void testUserTableRestoreLosesTheClaimToPurge()
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -1875,7 +1883,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   /** A view must never be copied into a store with no column to record what it was. */
   @Test
   public void testSoftDeleteReadsItsArchiveSourceThroughTheTableFinder()
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     userTablesService.deleteUserTable(
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 
@@ -2011,7 +2019,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @ParameterizedTest
   @ValueSource(strings = {"v0_Metadata.json", "v0_métadata.json"})
   public void testStaleUpdateCannotOverwriteRecreatedTableWithReusedRowVersion(String filename)
-      throws AlreadyExistsException, NoSuchUserTableException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          NoSuchUserTableException {
     String tableId = "recreated_lock_target";
     seedTypedRow(ENTITY_TYPE_DB, tableId, EntityType.TABLE);
     UserTableRow original = findRow(ENTITY_TYPE_DB, tableId);
@@ -2058,7 +2067,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    */
   @Test
   public void testConcurrentCrossTypeFirstCreatesLeaveOneWinnerAndA409Loser()
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     Pair<UserTableDto, Boolean> winner =
         userTablesService.putUserTable(
             UserTable.builder()
@@ -2145,7 +2154,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @NullSource
   @ValueSource(strings = {"VIEW", "view", "TABLE", "TaBlE", "UNKNOWN"})
   public void testPutUserViewAlwaysPersistsViewWhateverTheTransportSays(String declared)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     Pair<UserTableDto, Boolean> created =
         userTablesService.putUserView(
             UserTable.builder()
@@ -2166,7 +2175,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @NullSource
   @ValueSource(strings = {"TABLE", "table", "VIEW", "ViEw", "UNKNOWN"})
   public void testPutUserTableAlwaysPersistsTableWhateverTheTransportSays(String declared)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     Pair<UserTableDto, Boolean> created =
         userTablesService.putUserTable(
             UserTable.builder()
@@ -2184,7 +2193,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   /** Regression guard: the cross-type guard must not over-fire and swallow version semantics. */
   @Test
-  public void testSameTypePutStillRunsVersionLogic() throws AlreadyExistsException {
+  public void testSameTypePutStillRunsVersionLogic()
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     seedTypedRow(ENTITY_TYPE_DB, "same_type", EntityType.TABLE);
     UserTableRow before = findRow(ENTITY_TYPE_DB, "same_type");
 
@@ -2235,7 +2245,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   /** The soft-deleted store has no discriminator, so the restore must reconstruct one. */
   @Test
   public void testRestoreReconstructsTableType()
-      throws AlreadyExistsException, NoSuchUserTableException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          NoSuchUserTableException {
     userTablesService.deleteUserTable(
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 
@@ -2267,7 +2278,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * see a VIEW at the destination as free and clobber it — the drop → CREATE VIEW → restore case.
    */
   @Test
-  public void testRestoreDoesNotOverwriteAViewOccupyingTheKey() throws NoSuchUserTableException {
+  public void testRestoreDoesNotOverwriteAViewOccupyingTheKey()
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     userTablesService.deleteUserTable(
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 

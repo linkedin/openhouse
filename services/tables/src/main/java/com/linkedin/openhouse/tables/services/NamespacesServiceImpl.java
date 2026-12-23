@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.services;
 
 import com.linkedin.openhouse.common.api.validator.NamespacePropertyLimits;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
@@ -54,7 +55,8 @@ public class NamespacesServiceImpl implements NamespacesService {
   @AuditNamespaceOperation(OperationType.UPDATE)
   public NamespacePropertyUpdate updateNamespaceProperties(
       String namespace, Map<String, String> updates, Set<String> removals, String principal)
-      throws NotFoundException, InvalidPropertyUpdateException, RequestValidationFailureException {
+      throws EntityConcurrentModificationException, NotFoundException,
+          InvalidPropertyUpdateException, RequestValidationFailureException {
     authorizeNamespace(namespace, principal, Privileges.SYSTEM_ADMIN);
     if (!Collections.disjoint(updates.keySet(), removals)) {
       throw new InvalidPropertyUpdateException("Updates and removals must use disjoint keys");
@@ -87,7 +89,8 @@ public class NamespacesServiceImpl implements NamespacesService {
 
   @Override
   @AuditNamespaceOperation(OperationType.DELETE)
-  public void dropNamespace(String namespace, String principal) throws NotFoundException {
+  public void dropNamespace(String namespace, String principal)
+      throws EntityConcurrentModificationException, NotFoundException {
     authorizeNamespace(namespace, principal, Privileges.SYSTEM_ADMIN);
     namespaceRepository.delete(namespace);
   }

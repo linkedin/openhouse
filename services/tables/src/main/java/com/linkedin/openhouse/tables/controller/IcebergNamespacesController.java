@@ -3,6 +3,7 @@ package com.linkedin.openhouse.tables.controller;
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.extractAuthenticatedUserPrincipal;
 
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.internal.catalog.model.NamespaceMetadata;
 import com.linkedin.openhouse.internal.catalog.model.NamespacePropertyUpdate;
@@ -117,7 +118,8 @@ public class IcebergNamespacesController {
       @PathVariable String prefix,
       @PathVariable @NamespaceName String namespace,
       @Valid @RequestBody UpdateNamespacePropertiesRequest request)
-      throws NotFoundException, InvalidPropertyUpdateException {
+      throws EntityConcurrentModificationException, NotFoundException,
+          InvalidPropertyUpdateException {
     NamespacePropertyUpdate result =
         namespacesService.updateNamespaceProperties(
             namespace,
@@ -140,7 +142,7 @@ public class IcebergNamespacesController {
   @Secured(Privileges.Privilege.SYSTEM_ADMIN)
   public ResponseEntity<Void> dropNamespace(
       @PathVariable String prefix, @PathVariable @NamespaceName String namespace)
-      throws NotFoundException {
+      throws EntityConcurrentModificationException, NotFoundException {
     namespacesService.dropNamespace(namespace, extractAuthenticatedUserPrincipal());
     return ResponseEntity.noContent().build();
   }

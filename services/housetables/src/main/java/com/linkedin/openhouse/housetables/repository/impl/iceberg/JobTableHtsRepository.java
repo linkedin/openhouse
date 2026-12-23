@@ -1,6 +1,5 @@
 package com.linkedin.openhouse.housetables.repository.impl.iceberg;
 
-import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.housetables.dto.mapper.JobMapper;
 import com.linkedin.openhouse.housetables.model.JobRow;
@@ -12,7 +11,6 @@ import com.linkedin.openhouse.hts.catalog.repository.IcebergHtsRepository;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.commons.compress.utils.Lists;
-import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -31,12 +29,7 @@ public class JobTableHtsRepository implements HtsRepository<JobRow, JobRowPrimar
 
   @Override
   public JobRow save(JobRow entity) {
-    try {
-      return jobMapper.toJobRow(icebergHtsRepository.save(jobMapper.toJobIcebergRow(entity)));
-    } catch (CommitFailedException commitFailedException) {
-      throw new EntityConcurrentModificationException(
-          jobMapper.toJobRowPrimaryKey(entity).toString(), commitFailedException);
-    }
+    return jobMapper.toJobRow(icebergHtsRepository.save(jobMapper.toJobIcebergRow(entity)));
   }
 
   @Override

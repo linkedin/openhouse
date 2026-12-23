@@ -2,6 +2,7 @@ package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
@@ -81,7 +82,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> deleteEntity(UserTableKey userTableKey) throws NoSuchUserTableException {
+  public ApiResponse<Void> deleteEntity(UserTableKey userTableKey)
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
     return deleted(
         userTableService.deleteUserTable(
@@ -90,7 +92,7 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<Void> deleteEntity(UserTableKey userTableKey, boolean isSoftDelete)
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
     return deleted(
         userTableService.deleteUserTable(
@@ -108,7 +110,7 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<EntityResponseBody<UserTable>> putEntity(UserTable userTable)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     userTablesHtsApiValidator.validatePutEntity(userTable);
     return put(userTableService.putUserTable(userTable));
   }
@@ -161,7 +163,7 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<EntityResponseBody<UserTable>> putView(UserTable userView)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     userTablesHtsApiValidator.validatePutEntity(userView);
     return put(userTableService.putUserView(userView));
   }

@@ -32,7 +32,8 @@ public interface NamespacesApiHandler {
    * @throws NotFoundException if the namespace does not exist
    * @throws EntityConcurrentModificationException if a concurrent write wins
    */
-  ApiResponse<Void> deleteNamespace(String namespaceName) throws NotFoundException;
+  ApiResponse<Void> deleteNamespace(String namespaceName)
+      throws EntityConcurrentModificationException, NotFoundException;
 
   /**
    * Replaces a namespace if its identity and revision still match the stored namespace.
@@ -42,5 +43,6 @@ public interface NamespacesApiHandler {
    *     wins
    */
   ApiResponse<NamespaceMetadataResponse> updateNamespace(
-      String namespaceName, UpdateNamespaceRequestBody request) throws NotFoundException;
+      String namespaceName, UpdateNamespaceRequestBody request)
+      throws EntityConcurrentModificationException, NotFoundException;
 }

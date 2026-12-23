@@ -2,6 +2,7 @@ package com.linkedin.openhouse.housetables.dto.mapper;
 
 import static com.linkedin.openhouse.common.api.validator.ValidatorConstants.ENTITY_TYPE_ERROR_MSG;
 
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTableKey;
@@ -52,7 +53,8 @@ public interface UserTablesMapper {
   @Mapping(target = "storageType", source = "userTable.storageType", defaultValue = DEFAULT_STORAGE)
   @Mapping(target = "creationTime", source = "userTable.creationTime")
   UserTableRow toUserTableRow(
-      UserTable userTable, @Context Optional<UserTableRow> existingUserTableRow);
+      UserTable userTable, @Context Optional<UserTableRow> existingUserTableRow)
+      throws EntityConcurrentModificationException;
 
   /**
    * From a source Table Metadata from House Table, prepare a User Table DTO object.

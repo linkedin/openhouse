@@ -17,7 +17,7 @@ public class UserTableVersionMapperTest extends HtsDatabaseTestBase {
   @Autowired UserTableVersionMapper versionMapper;
 
   @Test
-  void testToVersionWithNoExistingRow() {
+  void testToVersionWithNoExistingRow() throws EntityConcurrentModificationException {
     Assertions.assertEquals(
         null,
         versionMapper.toVersion(TestHouseTableModelConstants.TEST_USER_TABLE, Optional.empty()));
@@ -34,7 +34,8 @@ public class UserTableVersionMapperTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  void testToVersionWithExistingRowAndCorrectMetadataLocation() {
+  void testToVersionWithExistingRowAndCorrectMetadataLocation()
+      throws EntityConcurrentModificationException {
     UserTableRow testUserTableRow =
         new TestHouseTableModelConstants.TestTuple(0).get_userTableRow();
     Assertions.assertEquals(

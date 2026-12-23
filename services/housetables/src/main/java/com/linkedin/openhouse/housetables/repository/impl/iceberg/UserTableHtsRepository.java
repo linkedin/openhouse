@@ -1,6 +1,5 @@
 package com.linkedin.openhouse.housetables.repository.impl.iceberg;
 
-import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.housetables.dto.mapper.UserTablesMapper;
 import com.linkedin.openhouse.housetables.model.UserTableRow;
 import com.linkedin.openhouse.housetables.model.UserTableRowPrimaryKey;
@@ -11,7 +10,6 @@ import com.linkedin.openhouse.hts.catalog.repository.IcebergHtsRepository;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.commons.compress.utils.Lists;
-import org.apache.iceberg.exceptions.CommitFailedException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -29,13 +27,8 @@ public class UserTableHtsRepository implements HtsRepository<UserTableRow, UserT
 
   @Override
   public UserTableRow save(UserTableRow entity) {
-    try {
-      return userTablesMapper.toUserTableRow(
-          icebergHtsRepository.save(userTablesMapper.toUserTableIcebergRow(entity)));
-    } catch (CommitFailedException commitFailedException) {
-      throw new EntityConcurrentModificationException(
-          userTablesMapper.fromUserTableRowToRowKey(entity).toString(), commitFailedException);
-    }
+    return userTablesMapper.toUserTableRow(
+        icebergHtsRepository.save(userTablesMapper.toUserTableIcebergRow(entity)));
   }
 
   @Override

@@ -2,13 +2,13 @@ package com.linkedin.openhouse.housetables.e2e.job;
 
 import static org.assertj.core.api.Assertions.*;
 
-import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.housetables.dto.mapper.JobMapper;
 import com.linkedin.openhouse.housetables.e2e.HtsDatabaseTestBase;
 import com.linkedin.openhouse.housetables.model.JobRow;
 import com.linkedin.openhouse.housetables.model.JobRowPrimaryKey;
 import com.linkedin.openhouse.housetables.repository.HtsRepository;
+import org.apache.iceberg.exceptions.CommitFailedException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -80,7 +80,7 @@ public class JobRepositoryTest extends HtsDatabaseTestBase {
             () -> htsRepository.save(testJobRow.toBuilder().version(100L).build()));
     Assertions.assertTrue(
         exception instanceof ObjectOptimisticLockingFailureException
-            | exception instanceof EntityConcurrentModificationException);
+            | exception instanceof CommitFailedException);
 
     // test update at correct version
     Assertions.assertNotEquals(
@@ -93,7 +93,7 @@ public class JobRepositoryTest extends HtsDatabaseTestBase {
     exception = Assertions.assertThrows(Exception.class, () -> htsRepository.save(testJobRow));
     Assertions.assertTrue(
         exception instanceof ObjectOptimisticLockingFailureException
-            | exception instanceof EntityConcurrentModificationException);
+            | exception instanceof CommitFailedException);
 
     htsRepository.deleteById(JobRowPrimaryKey.builder().jobId(testJobRow.getJobId()).build());
   }

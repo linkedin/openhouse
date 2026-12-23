@@ -61,7 +61,7 @@ public class JobsServiceImpl implements JobsService {
   }
 
   @Override
-  public Pair<JobDto, Boolean> putJob(Job job) {
+  public Pair<JobDto, Boolean> putJob(Job job) throws EntityConcurrentModificationException {
     JobRowPrimaryKey key = jobMapper.toJobRowPrimaryKey(job);
     boolean existed = htsRepository.existsById(key);
 

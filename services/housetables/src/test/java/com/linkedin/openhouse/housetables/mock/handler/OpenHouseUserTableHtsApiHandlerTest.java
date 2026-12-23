@@ -12,6 +12,7 @@ import static org.mockito.Mockito.doThrow;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
@@ -377,7 +378,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
    * A first write is 201 and an overwrite is 200, on the view route exactly as on the table one.
    */
   @Test
-  public void testViewPutSelects201OnCreateAnd200OnUpdate() throws AlreadyExistsException {
+  public void testViewPutSelects201OnCreateAnd200OnUpdate()
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     UserTable submitted =
         UserTable.builder()
             .databaseId(DB)
@@ -401,7 +403,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   }
 
   @Test
-  public void testViewPutCallsTheViewWriteAndTableWriteIsUntouched() throws AlreadyExistsException {
+  public void testViewPutCallsTheViewWriteAndTableWriteIsUntouched()
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     UserTable submitted =
         UserTable.builder()
             .databaseId(DB)
@@ -422,7 +425,8 @@ public class OpenHouseUserTableHtsApiHandlerTest {
 
   /** Regression: the table route still calls the table write and is validated the same way. */
   @Test
-  public void testTablePutStillCallsTheTableWrite() throws AlreadyExistsException {
+  public void testTablePutStillCallsTheTableWrite()
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     UserTable submitted =
         UserTable.builder()
             .databaseId(DB)

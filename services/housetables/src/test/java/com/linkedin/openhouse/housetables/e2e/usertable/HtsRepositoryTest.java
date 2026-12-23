@@ -4,7 +4,6 @@ import static com.linkedin.openhouse.housetables.model.TestHouseTableModelConsta
 import static org.assertj.core.api.Assertions.*;
 
 import com.google.common.collect.Lists;
-import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.housetables.e2e.HtsDatabaseTestBase;
 import com.linkedin.openhouse.housetables.e2e.fixture.UserTableRawSeeder;
@@ -20,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
+import org.apache.iceberg.exceptions.CommitFailedException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -310,7 +310,7 @@ public class HtsRepositoryTest extends HtsDatabaseTestBase {
             () -> htsRepository.save(testUserTableRow.toBuilder().version(100L).build()));
     Assertions.assertTrue(
         exception instanceof ObjectOptimisticLockingFailureException
-            | exception instanceof EntityConcurrentModificationException);
+            | exception instanceof CommitFailedException);
 
     // test update at correct version
     Assertions.assertNotEquals(
@@ -329,7 +329,7 @@ public class HtsRepositoryTest extends HtsDatabaseTestBase {
         Assertions.assertThrows(Exception.class, () -> htsRepository.save(testUserTableRow));
     Assertions.assertTrue(
         exception instanceof ObjectOptimisticLockingFailureException
-            | exception instanceof EntityConcurrentModificationException);
+            | exception instanceof CommitFailedException);
 
     assertThat(htsRepository.deleteTableById(key(TEST_DB_ID, TEST_TABLE_ID))).isEqualTo(1);
   }
