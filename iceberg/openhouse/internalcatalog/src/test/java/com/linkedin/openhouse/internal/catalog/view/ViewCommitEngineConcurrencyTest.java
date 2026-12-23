@@ -273,7 +273,7 @@ public class ViewCommitEngineConcurrencyTest {
   /** No pre-write compare any more: the loser writes its candidate, then loses at the swap. */
   @Test
   void aFailedSwapAfterTheCandidateWriteLeavesThatFileUnreachable()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureBase();
     Set<Path> filesBeforeLosingAttempt = new HashSet<>(harness.metadataFiles());
@@ -297,7 +297,8 @@ public class ViewCommitEngineConcurrencyTest {
             () -> {
               try {
                 interloper.set(harness.getViewCommitEngine().commit(interloperIntent));
-              } catch (ViewSourceDialectMismatchException e) {
+              } catch (ViewSourceDialectMismatchException
+                  | ViewSystemPropertiesMismatchException e) {
                 Assertions.fail(e);
               }
               pointerAfterInterloper.set(
@@ -422,7 +423,7 @@ public class ViewCommitEngineConcurrencyTest {
   /** A stale captured base whose row was deleted before entry loses at the swap. */
   @Test
   void aStaleCapturedReplaceLosesWhenItsBaseWasDeletedBeforeEntry()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureBase();
     ViewCommitIntent loser = changedReplaceIntentOf(base);
@@ -448,7 +449,7 @@ public class ViewCommitEngineConcurrencyTest {
   /** A stale captured base deleted and recreated as a distinct C before entry loses at the swap. */
   @Test
   void aStaleCapturedReplaceLosesWhenItsBaseWasDeletedAndRecreatedBeforeEntry()
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureBase();
     ViewCommitIntent loser = changedReplaceIntentOf(base);

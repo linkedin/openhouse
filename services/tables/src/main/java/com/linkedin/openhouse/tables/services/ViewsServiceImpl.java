@@ -18,6 +18,7 @@ import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableRe
 import com.linkedin.openhouse.internal.catalog.view.ViewCommitEngine;
 import com.linkedin.openhouse.internal.catalog.view.ViewMetadataCodec;
 import com.linkedin.openhouse.internal.catalog.view.ViewSourceDialectMismatchException;
+import com.linkedin.openhouse.internal.catalog.view.ViewSystemPropertiesMismatchException;
 import com.linkedin.openhouse.internal.catalog.view.model.SqlViewRepresentationIntent;
 import com.linkedin.openhouse.internal.catalog.view.model.ViewCommitIntent;
 import com.linkedin.openhouse.internal.catalog.view.model.ViewCommitResult;
@@ -198,6 +199,8 @@ public class ViewsServiceImpl implements ViewsService {
       return Pair.of(withClusterId(dto), result.isCreated());
     } catch (ViewSourceDialectMismatchException e) {
       throw ViewFailureTranslator.translateWriteFailureTo(e);
+    } catch (ViewSystemPropertiesMismatchException e) {
+      throw ViewFailureTranslator.translateWriteFailureTo(e);
     } catch (RuntimeException e) {
       throw ViewFailureTranslator.translateWriteFailureTo(e);
     }
@@ -257,7 +260,7 @@ public class ViewsServiceImpl implements ViewsService {
       PreparedViewOperation prepared,
       String actingPrincipal,
       boolean isCreate)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     Map<String, String> requestProperties = requestBody.getViewProperties();
     String sourceDialect = ReservedViewProperties.sourceDialect(requestProperties);
     Map<String, String> properties = new LinkedHashMap<>();

@@ -25,8 +25,6 @@ public class ViewFailureTranslatorTest {
   static Stream<Arguments> writeFailures() {
     return Stream.of(
         Arguments.of(
-            new ViewSystemPropertiesMismatchException(), ViewErrorCode.INVALID_VIEW_DEFINITION),
-        Arguments.of(
             new CommitStateUnknownException(new RuntimeException("x")),
             ViewErrorCode.COMMIT_STATE_UNKNOWN),
         Arguments.of(new AlreadyExistsException("x"), ViewErrorCode.VIEW_ALREADY_EXISTS),
@@ -55,6 +53,16 @@ public class ViewFailureTranslatorTest {
     ViewApiException translated = ViewFailureTranslator.translateWriteFailureTo(failure);
     assertEquals(ViewErrorCode.INVALID_VIEW_DEFINITION, translated.getErrorCode());
     assertEquals("sourceDialect must match the current view", translated.getMessage());
+    assertSame(failure, translated.getCause());
+  }
+
+  @Test
+  public void systemPropertiesMismatchMapsToInvalidViewDefinitionAndKeepsTheCause() {
+    ViewSystemPropertiesMismatchException failure = new ViewSystemPropertiesMismatchException();
+    ViewApiException translated = ViewFailureTranslator.translateWriteFailureTo(failure);
+    assertEquals(ViewErrorCode.INVALID_VIEW_DEFINITION, translated.getErrorCode());
+    assertEquals(
+        "System view properties cannot be added, changed or removed", translated.getMessage());
     assertSame(failure, translated.getCause());
   }
 

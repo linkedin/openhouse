@@ -118,7 +118,8 @@ class ViewCommitEngineMetricsTest {
   }
 
   @Test
-  void createTimesWriteAndPublicationWithoutReading() throws ViewSourceDialectMismatchException {
+  void createTimesWriteAndPublicationWithoutReading()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     ViewCommitResult result = engine.commit(ViewTestFixtures.createIntent(root, null));
     assertEquals(storedRow.getTableLocation(), result.getPointer().getMetadataLocation());
     assertTimer("commit_latency", 1, 21);
@@ -135,7 +136,7 @@ class ViewCommitEngineMetricsTest {
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void replacementsTimeSingleCapturedReadAndWriteOnlyWhenChanged(boolean changed)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     createAndReset();
     HouseTable captured = storedRow;
     ViewCommitResult result =
@@ -167,7 +168,8 @@ class ViewCommitEngineMetricsTest {
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void replacementReadFailureRecordsCommitAndReadWithoutWritingOrPublishing(
-      boolean failInFileCreation) throws ViewSourceDialectMismatchException {
+      boolean failInFileCreation)
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     createAndReset();
     IllegalStateException failure = new IllegalStateException("read failed");
     if (failInFileCreation) {
@@ -236,7 +238,7 @@ class ViewCommitEngineMetricsTest {
   @ParameterizedTest
   @CsvSource({"false,false", "false,true", "true,false", "true,true"})
   void publicationFailuresRetainTranslationAndSingleAttempt(boolean unknown, boolean create)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     createAndReset();
     RuntimeException failure =
         unknown
@@ -289,7 +291,8 @@ class ViewCommitEngineMetricsTest {
     verifyNoInteractions(repository, fileIOManager, codec);
   }
 
-  private void createAndReset() throws ViewSourceDialectMismatchException {
+  private void createAndReset()
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     engine.commit(ViewTestFixtures.createIntent(root, null));
     registry.clear();
     clearInvocations(repository, fileIOManager, fileIO, codec);

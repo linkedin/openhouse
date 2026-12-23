@@ -77,12 +77,12 @@ public class ViewCommitEngineImpl implements ViewCommitEngine {
 
   @Override
   public ViewCommitResult commit(ViewCommitIntent intent)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     return metricsReporter.executeWithStats(() -> commitInternal(intent), VIEW_COMMIT_LATENCY);
   }
 
   private ViewCommitResult commitInternal(ViewCommitIntent intent)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     requireCreateFlag(intent);
     // Create rejects supplied system fields; updates must echo them unchanged.
     if (intent.getIsCreate()) {
@@ -232,7 +232,7 @@ public class ViewCommitEngineImpl implements ViewCommitEngine {
   }
 
   private ViewCommitResult replace(ViewCommitIntent intent)
-      throws ViewSourceDialectMismatchException {
+      throws ViewSourceDialectMismatchException, ViewSystemPropertiesMismatchException {
     HouseTable row = intent.getBaseRow();
     if (row == null || !isView(row.getEntityType())) {
       throw new NoSuchViewException(
@@ -430,26 +430,27 @@ public class ViewCommitEngineImpl implements ViewCommitEngine {
     return intent.getViewProperties() == null ? Collections.emptyMap() : intent.getViewProperties();
   }
 
-  private static void checkSystemPropertiesUnchanged(
-      ViewCommitIntent intent, ViewMetadata current) {
+  private static void checkSystemPropertiesUnchanged(ViewCommitIntent intent, ViewMetadata current)
+      throws ViewSystemPropertiesMismatchException {
     if (!systemProperties(current.properties())
         .equals(systemProperties(getPropertiesOrEmpty(intent)))) {
       throw new ViewSystemPropertiesMismatchException();
     }
   }
 
-  private static Map<String, String> systemProperties(Map<String, String> properties) {
+  private static Map<String, String> systemProperties(Map<String, String> properties)
+      throws ViewSystemPropertiesMismatchException {
     Map<String, String> result = new LinkedHashMap<>();
-    properties.forEach(
-        (key, value) -> {
-          if (isSystemProperty(key)) {
-            String normalized = key.toLowerCase(Locale.ROOT);
-            if (result.containsKey(normalized)) {
-              throw new ViewSystemPropertiesMismatchException();
-            }
-            result.put(normalized, value);
-          }
-        });
+    for (Map.Entry<String, String> entry : properties.entrySet()) {
+      String key = entry.getKey();
+      if (isSystemProperty(key)) {
+        String normalized = key.toLowerCase(Locale.ROOT);
+        if (result.containsKey(normalized)) {
+          throw new ViewSystemPropertiesMismatchException();
+        }
+        result.put(normalized, entry.getValue());
+      }
+    }
     return result;
   }
 
