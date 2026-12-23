@@ -13,6 +13,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.InvalidTableMetadataException;
 import com.linkedin.openhouse.common.exception.JobEngineException;
 import com.linkedin.openhouse.common.exception.JobStateConflictException;
+import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.MetadataRefreshFailureContext;
 import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.common.exception.NoSuchJobException;
@@ -105,6 +106,21 @@ public class OpenHouseExceptionHandler extends ResponseEntityExceptionHandler {
             .message(resourceGatedByToggledOnFeatureException.getMessage())
             .stacktrace(getAbbreviatedStackTrace(resourceGatedByToggledOnFeatureException))
             .cause(getExceptionCause(resourceGatedByToggledOnFeatureException))
+            .build();
+    return buildResponseEntity(errorResponseBody);
+  }
+
+  @Hidden
+  @ExceptionHandler(LockConflictException.class)
+  protected ResponseEntity<ErrorResponseBody> handleLockConflict(
+      LockConflictException lockConflictException) {
+    ErrorResponseBody errorResponseBody =
+        ErrorResponseBody.builder()
+            .status(HttpStatus.CONFLICT)
+            .error(HttpStatus.CONFLICT.getReasonPhrase())
+            .message(lockConflictException.getMessage())
+            .stacktrace(getAbbreviatedStackTrace(lockConflictException))
+            .cause(getExceptionCause(lockConflictException))
             .build();
     return buildResponseEntity(errorResponseBody);
   }
