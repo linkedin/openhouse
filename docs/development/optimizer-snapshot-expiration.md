@@ -24,10 +24,8 @@ again only after its previous attempt reports an outcome or passes `stale-timeou
 
 ## How a table is covered
 
-1. The catalog publishes every commit to a table in a published database. The published databases
-   are the set the deployment passes to `CommitStatsPublishOperation` (`*` for all databases). A
-   table that sets `optimizer.commitStatsCollectionEnabled` overrides its database: `true`
-   publishes the table and any other value leaves it out.
+1. The catalog publishes every commit of a table that sets
+   `optimizer.commitStatsCollectionEnabled=true`. Those are the tables the optimizer sees.
 2. The optimizer evaluates a table as soon as it receives the table's commit.
 3. The analyzer app runs a full scan hourly and evaluates every table. The scan queues a table
    whose last successful run is at least `backstop-hours` old, so a table without commits still
@@ -71,10 +69,9 @@ table each time it evaluates it, after each commit and in each hourly scan, unti
 
 ## Rollout
 
-1. Start with one database. Add it to the catalog's published databases and to
-   `snapshot-expiration.databases`. Enable `analyzer.snapshot-expiration.enabled` on the service
+1. Start with one database. Add it to `snapshot-expiration.databases`. Enable `analyzer.snapshot-expiration.enabled` on the service
    and the analyzer app. On the scheduler, enable `optimizer.scheduler.snapshot-expiration.enabled`
    and set `launch-account`. The legacy daily job keeps running SE on the database.
 2. Add one database at a time the same way.
-3. To turn SE off for a database, remove it from `snapshot-expiration.databases` and from the
-   published databases. The legacy daily job covers it as before.
+3. To turn SE off for a database, remove it from `snapshot-expiration.databases`. The legacy daily
+   job covers it as before.
