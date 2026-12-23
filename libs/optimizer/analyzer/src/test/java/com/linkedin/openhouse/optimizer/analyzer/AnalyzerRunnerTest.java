@@ -18,6 +18,7 @@ import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
@@ -634,6 +635,70 @@ class AnalyzerRunnerTest {
     verify(operationsRepo).save(any());
     // A supplied database filter short-circuits the all-databases resolution.
     verify(statsRepo, never()).findDistinctDatabaseNames();
+  }
+
+  @Test
+  void databaseScanForSnapshotExpiration_queuesTableCommittedSinceTheLastSuccess()
+      throws InvalidSnapshotExpirationConfigException {
+    SnapshotExpirationAnalyzer snapshotExpiration =
+        new SnapshotExpirationAnalyzer(
+            java.util.Set.of(DB),
+            Duration.ofHours(60),
+            Duration.ofHours(72),
+            Duration.ofHours(12),
+            Duration.ofHours(1),
+            3,
+            Duration.ofHours(6),
+            Duration.ofHours(12));
+    AnalyzerRunner snapshotExpirationRunner =
+        new AnalyzerRunner(List.of(snapshotExpiration), statsRepo, operationsRepo, historyRepo);
+    Instant now = Instant.now();
+    com.linkedin.openhouse.optimizer.db.OperationType snapshotExpirationDb =
+        com.linkedin.openhouse.optimizer.db.OperationType.SNAPSHOT_EXPIRATION;
+    TableStatsRow statsEntity =
+        TableStatsRow.builder()
+            .tableUuid("uuid-1")
+            .databaseName(DB)
+            .tableName("tbl1")
+            .updatedAt(now.minus(Duration.ofHours(1)))
+            .build();
+    when(statsRepo.find(eq(Optional.of(DB)), eq(Optional.empty()), eq(Optional.empty()), any()))
+        .thenReturn(List.of(statsEntity));
+    when(operationsRepo.find(
+            eq(Optional.of(snapshotExpirationDb)),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            eq(Optional.of(DB)),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            eq(Optional.empty()),
+            any()))
+        .thenReturn(Collections.emptyList());
+    when(historyRepo.findLatest(eq(snapshotExpirationDb), any()))
+        .thenReturn(
+            List.of(
+                TableOperationsHistoryRow.builder()
+                    .id("prior-op")
+                    .tableUuid("uuid-1")
+                    .databaseName(DB)
+                    .tableName("tbl1")
+                    .operationType(snapshotExpirationDb)
+                    .completedAt(now.minus(Duration.ofHours(13)))
+                    .status(com.linkedin.openhouse.optimizer.db.HistoryStatus.SUCCESS)
+                    .build()));
+
+    snapshotExpirationRunner.analyze(
+        AnalyzeRequest.builder()
+            .operationTypes(java.util.Set.of(OperationTypeDto.SNAPSHOT_EXPIRATION))
+            .build());
+
+    ArgumentCaptor<TableOperationsRow> captor = ArgumentCaptor.forClass(TableOperationsRow.class);
+    verify(operationsRepo).save(captor.capture());
+    TableOperationsRow saved = captor.getValue();
+    assertThat(saved.getTableUuid()).isEqualTo("uuid-1");
+    assertThat(saved.getOperationType()).isEqualTo(snapshotExpirationDb);
+    assertThat(saved.getStatus())
+        .isEqualTo(com.linkedin.openhouse.optimizer.db.OperationStatus.PENDING);
   }
 
   private void stubOpsFind(List<TableOperationsRow> rows) {

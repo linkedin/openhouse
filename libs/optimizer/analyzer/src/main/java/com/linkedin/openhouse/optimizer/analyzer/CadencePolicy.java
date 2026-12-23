@@ -146,7 +146,7 @@ public class CadencePolicy {
         // off instead of rescheduling immediately.
         return !Instant.now().isBefore(nextEligibleAt);
       }
-      if (isBlockingActiveOp(currentOp.get()).orElse(true)) {
+      if (isInFlight(currentOp.get())) {
         return false;
       }
     }
@@ -165,25 +165,27 @@ public class CadencePolicy {
   }
 
   /**
-   * Whether an existing operation row should keep the analyzer from issuing a new recommendation,
-   * or {@link Optional#empty()} when the row's status is not one this policy classifies. CANCELED
-   * never blocks; PENDING always blocks (waiting for the scheduler to claim it); a
-   * SCHEDULING/SCHEDULED row blocks only until it passes {@link #activeOpStaleTimeout}, after which
-   * it is treated as a dead job eligible for rescheduling. The caller decides how to treat an
-   * unclassified status; {@link #shouldSchedule} conservatively treats it as blocking so we never
-   * schedule over an op we cannot reason about.
+   * Whether the operation is a live attempt that keeps the analyzer from issuing a new
+   * recommendation. A PENDING row is in flight while it waits for the scheduler to claim it. A
+   * SCHEDULING or SCHEDULED row is in flight until it passes {@link #activeOpStaleTimeout}; after
+   * that the policy treats it as a dead job eligible for rescheduling. A row with a recorded
+   * outcome ({@code nextEligibleAt} set) and a CANCELED row are not in flight. Any other status
+   * counts as in flight, so the analyzer never schedules over an op it cannot reason about.
    */
-  private Optional<Boolean> isBlockingActiveOp(TableOperationDto op) {
+  boolean isInFlight(TableOperationDto op) {
+    if (op.getNextEligibleAt() != null) {
+      return false;
+    }
     switch (op.getStatus()) {
       case CANCELED:
-        return Optional.of(false);
+        return false;
       case PENDING:
-        return Optional.of(true);
+        return true;
       case SCHEDULING:
       case SCHEDULED:
-        return Optional.of(!isSubmissionTimedOut(op));
+        return !isSubmissionTimedOut(op);
       default:
-        return Optional.empty();
+        return true;
     }
   }
 
