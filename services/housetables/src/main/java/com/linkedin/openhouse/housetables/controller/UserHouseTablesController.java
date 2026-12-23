@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.controller;
 
+import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseSoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
@@ -316,7 +317,8 @@ public class UserHouseTablesController {
       produces = {"application/json"})
   public ResponseEntity<EntityResponseBody<UserTable>> getEntity(
       @RequestParam(value = "databaseId") String databaseId,
-      @RequestParam(value = "tableId") String tableId) {
+      @RequestParam(value = "tableId") String tableId)
+      throws NoSuchEntityException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.getNeutralEntity(
             UserTableKey.builder().databaseId(databaseId).tableId(tableId).build());
@@ -340,7 +342,8 @@ public class UserHouseTablesController {
       produces = {"application/json"})
   public ResponseEntity<EntityResponseBody<UserTable>> getUserView(
       @RequestParam(value = "databaseId") String databaseId,
-      @RequestParam(value = "tableId") String tableId) {
+      @RequestParam(value = "tableId") String tableId)
+      throws NoSuchEntityException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.getViewEntity(
             UserTableKey.builder().databaseId(databaseId).tableId(tableId).build());
@@ -421,7 +424,8 @@ public class UserHouseTablesController {
   @DeleteMapping(value = HTS_VIEWS_GENERAL_ENDPOINT)
   public ResponseEntity<Void> deleteView(
       @RequestParam(value = "databaseId") String databaseId,
-      @RequestParam(value = "tableId") String tableId) {
+      @RequestParam(value = "tableId") String tableId)
+      throws NoSuchEntityException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tableHtsApiHandler.deleteView(
             UserTableKey.builder().tableId(tableId).databaseId(databaseId).build());

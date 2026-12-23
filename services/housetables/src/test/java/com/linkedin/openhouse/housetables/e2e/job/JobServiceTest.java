@@ -59,7 +59,7 @@ public class JobServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testJobGet() {
+  public void testJobGet() throws NoSuchEntityException {
     Assertions.assertEquals(
         withoutVersion(jobMapper.toJobDto(testJobRow)),
         withoutVersion(jobsService.getJob(testJobRow.getJobId())));
@@ -96,7 +96,7 @@ public class JobServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testJobUpdate() {
+  public void testJobUpdate() throws NoSuchEntityException {
     String atVersion = jobsService.getJob(testJobRow.getJobId()).getVersion();
 
     Job updatedJob =

@@ -121,7 +121,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<EntityResponseBody<UserTable>> getNeutralEntity(UserTableKey userTableKey) {
+  public ApiResponse<EntityResponseBody<UserTable>> getNeutralEntity(UserTableKey userTableKey)
+      throws NoSuchEntityException {
     userTablesHtsApiValidator.validateGetEntity(userTableKey);
     return okEntity(
         userTableService
@@ -130,7 +131,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<EntityResponseBody<UserTable>> getViewEntity(UserTableKey userTableKey) {
+  public ApiResponse<EntityResponseBody<UserTable>> getViewEntity(UserTableKey userTableKey)
+      throws NoSuchEntityException {
     userTablesHtsApiValidator.validateGetEntity(userTableKey);
     return okEntity(
         userTableService
@@ -161,7 +163,7 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> deleteView(UserTableKey userTableKey) {
+  public ApiResponse<Void> deleteView(UserTableKey userTableKey) throws NoSuchEntityException {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
     if (!userTableService.deleteUserView(userTableKey.getDatabaseId(), userTableKey.getTableId())) {
       throw notFound("View", userTableKey);

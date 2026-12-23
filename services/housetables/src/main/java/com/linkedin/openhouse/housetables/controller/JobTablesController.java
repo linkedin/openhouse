@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.controller;
 
+import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.housetables.api.handler.JobTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.api.spec.model.JobKey;
@@ -48,8 +49,8 @@ public class JobTablesController {
   @GetMapping(
       value = HTS_JOBS_GENERAL_ENDPOINT,
       produces = {"application/json"})
-  public ResponseEntity<EntityResponseBody<Job>> getJob(
-      @RequestParam(value = "jobId") String jobId) {
+  public ResponseEntity<EntityResponseBody<Job>> getJob(@RequestParam(value = "jobId") String jobId)
+      throws NoSuchEntityException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<Job>> apiResponse =
         jobTableHtsApiHandler.getEntity(JobKey.builder().jobId(jobId).build());
@@ -87,7 +88,8 @@ public class JobTablesController {
         @ApiResponse(responseCode = "404", description = "Job DELETE: NOT_FOUND")
       })
   @DeleteMapping(value = HTS_JOBS_GENERAL_ENDPOINT)
-  public ResponseEntity<Void> deleteJob(@RequestParam(value = "jobId") String jobId) {
+  public ResponseEntity<Void> deleteJob(@RequestParam(value = "jobId") String jobId)
+      throws NoSuchEntityException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse = jobTableHtsApiHandler.deleteEntity(JobKey.builder().jobId(jobId).build());
     return new ResponseEntity<>(

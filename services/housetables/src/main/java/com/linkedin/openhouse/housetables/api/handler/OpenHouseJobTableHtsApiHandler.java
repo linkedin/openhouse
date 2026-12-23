@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.api.spec.model.JobKey;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
@@ -25,7 +26,7 @@ public class OpenHouseJobTableHtsApiHandler implements JobTableHtsApiHandler {
   @Autowired private JobMapper jobMapper;
 
   @Override
-  public ApiResponse<EntityResponseBody<Job>> getEntity(JobKey key) {
+  public ApiResponse<EntityResponseBody<Job>> getEntity(JobKey key) throws NoSuchEntityException {
     jobsHTSApiValidator.validateGetEntity(key);
     return ApiResponse.<EntityResponseBody<Job>>builder()
         .httpStatus(HttpStatus.OK)
@@ -58,7 +59,7 @@ public class OpenHouseJobTableHtsApiHandler implements JobTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> deleteEntity(JobKey key) {
+  public ApiResponse<Void> deleteEntity(JobKey key) throws NoSuchEntityException {
     jobsHTSApiValidator.validateDeleteEntity(key);
     jobsService.deleteJob(key.getJobId());
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

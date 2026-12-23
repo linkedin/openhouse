@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
 import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponseBody;
@@ -20,7 +21,7 @@ public interface HouseTablesApiHandler<K, V> {
    * @param key The key object to identify the row to obtain.
    * @return the row as part of response body that would be returned to the client.
    */
-  ApiResponse<EntityResponseBody<V>> getEntity(K key);
+  ApiResponse<EntityResponseBody<V>> getEntity(K key) throws NoSuchEntityException;
 
   // TODO: Generalize this to share among all house tables?
 
@@ -49,7 +50,7 @@ public interface HouseTablesApiHandler<K, V> {
    * @param key The key object to identify the row to delete.
    * @return the row as part of response body that would be returned to the client.
    */
-  ApiResponse<Void> deleteEntity(K key) throws UnprocessableEntityException;
+  ApiResponse<Void> deleteEntity(K key) throws NoSuchEntityException, UnprocessableEntityException;
 
   /**
    * Function to update or insert a row in a House Table.

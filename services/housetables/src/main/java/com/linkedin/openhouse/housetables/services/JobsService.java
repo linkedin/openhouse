@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.services;
 
+import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.dto.model.JobDto;
 import java.util.List;
@@ -12,7 +13,7 @@ public interface JobsService {
    * @return {@link JobDto}. Avoid using {@link Job} directly for decoupling between service and
    *     transport layer.
    */
-  JobDto getJob(String jobId);
+  JobDto getJob(String jobId) throws NoSuchEntityException;
 
   /**
    * Given a partially filled {@link Job} object, prepare list of {@link JobDto}s that matches with
@@ -25,7 +26,7 @@ public interface JobsService {
   List<JobDto> getAllJobs(Job job);
 
   /** Given a jobId, delete the entry from the Table. */
-  void deleteJob(String jobId);
+  void deleteJob(String jobId) throws NoSuchEntityException;
 
   /**
    * Create or update a {@link Job} row in House table.
