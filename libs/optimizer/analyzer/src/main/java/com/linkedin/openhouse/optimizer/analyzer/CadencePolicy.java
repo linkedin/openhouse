@@ -166,11 +166,11 @@ public class CadencePolicy {
 
   /**
    * Whether the operation is a live attempt that keeps the analyzer from issuing a new
-   * recommendation. A row with a recorded outcome ({@code nextEligibleAt} set) and a CANCELED row
-   * are not in flight; a PENDING row is, waiting for the scheduler to claim it; a
-   * SCHEDULING/SCHEDULED row is until it passes {@link #activeOpStaleTimeout}, after which it is
-   * treated as a dead job eligible for rescheduling. A status this policy does not classify counts
-   * as in flight, so the analyzer never schedules over an op it cannot reason about.
+   * recommendation. A PENDING row is in flight while it waits for the scheduler to claim it. A
+   * SCHEDULING or SCHEDULED row is in flight until it passes {@link #activeOpStaleTimeout}; after
+   * that the policy treats it as a dead job eligible for rescheduling. A row with a recorded
+   * outcome ({@code nextEligibleAt} set) and a CANCELED row are not in flight. Any other status
+   * counts as in flight, so the analyzer never schedules over an op it cannot reason about.
    */
   boolean isInFlight(TableOperationDto op) {
     if (op.getNextEligibleAt() != null) {
