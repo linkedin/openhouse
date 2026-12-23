@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.scheduler.config;
 
 import com.linkedin.openhouse.optimizer.binpack.FirstFitDecreasingBinPacker;
+import com.linkedin.openhouse.optimizer.binpack.TableSizeBinItem;
 import com.linkedin.openhouse.optimizer.binpack.TotalFilesBinItem;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
@@ -9,10 +10,12 @@ import com.linkedin.openhouse.optimizer.scheduler.SchedulerRunner;
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.account.DummyAccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.client.JobsServiceClient;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.StringUtils;
 import org.springframework.web.reactive.function.client.WebClient;
 
 /**
@@ -22,6 +25,11 @@ import org.springframework.web.reactive.function.client.WebClient;
  */
 @Configuration
 public class SchedulerConfig {
+
+  private static final long BYTES_PER_TERABYTE = 1_000_000_000_000L;
+
+  /** Most tables one batched snapshot expiration job accepts at launch. */
+  private static final int SNAPSHOT_EXPIRATION_MAX_TABLES_PER_JOB = 200;
 
   @Value("${optimizer.scheduler.jobs.base-uri}")
   private String jobsBaseUri;
@@ -56,6 +64,15 @@ public class SchedulerConfig {
    * scales with file count, not table byte size (a few huge files are cheap; millions of tiny files
    * are expensive). Many low-file tables share one job (up to {@code max-tables-per-bin}, default
    * 25), while any table with more than {@code max-files-per-bin} files lands in a job of its own.
+   *
+   * <p>Snapshot expiration, when enabled: a {@link FirstFitDecreasingBinPacker} over {@link
+   * TableSizeBinItem}, packing tables by current data size up to {@code max-terabytes-per-bin}
+   * (decimal terabytes, default 10) and {@code max-tables-per-bin}. A table at or above the cap, or
+   * of unknown size, runs alone. Every job launches under {@code launch-account}, so a table
+   * without {@code openhouse.tableCreator} is still scheduled.
+   *
+   * @throws InvalidSchedulerConfigException when snapshot expiration is enabled without a launch
+   *     account, or with {@code max-tables-per-bin} above the 200 tables one job accepts
    */
   @Bean
   public SchedulerRunner schedulerRunner(
@@ -67,22 +84,57 @@ public class SchedulerConfig {
       @Value("${optimizer.scheduler.ofd.max-files-per-bin}") long ofdMaxFilesPerBin,
       @Value("${optimizer.scheduler.ofd.max-tables-per-bin}") int ofdMaxTablesPerBin,
       @Value("${optimizer.scheduler.stats.max-files-per-bin}") long statsMaxFilesPerBin,
-      @Value("${optimizer.scheduler.stats.max-tables-per-bin}") int statsMaxTablesPerBin) {
-    return new SchedulerRunner(
-            operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint)
-        .registerOperation(
-            OperationTypeDto.ORPHAN_FILES_DELETION,
-            FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
-                .binItemSupplier(TotalFilesBinItem::new)
-                .maxWeightPerBin(ofdMaxFilesPerBin)
-                .maxItemsPerBin(ofdMaxTablesPerBin)
-                .build())
-        .registerOperation(
-            OperationTypeDto.TABLE_STATS_COLLECTION,
-            FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
-                .binItemSupplier(TotalFilesBinItem::new)
-                .maxWeightPerBin(statsMaxFilesPerBin)
-                .maxItemsPerBin(statsMaxTablesPerBin)
-                .build());
+      @Value("${optimizer.scheduler.stats.max-tables-per-bin}") int statsMaxTablesPerBin,
+      @Value("${optimizer.scheduler.snapshot-expiration.enabled:false}")
+          boolean snapshotExpirationEnabled,
+      @Value("${optimizer.scheduler.snapshot-expiration.max-terabytes-per-bin:10}")
+          long snapshotExpirationMaxTerabytesPerBin,
+      @Value("${optimizer.scheduler.snapshot-expiration.max-tables-per-bin:50}")
+          int snapshotExpirationMaxTablesPerBin,
+      @Value("${optimizer.scheduler.snapshot-expiration.launch-account:}")
+          String snapshotExpirationLaunchAccount)
+      throws InvalidSchedulerConfigException {
+    SchedulerRunner runner =
+        new SchedulerRunner(operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint)
+            .registerOperation(
+                OperationTypeDto.ORPHAN_FILES_DELETION,
+                FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
+                    .binItemSupplier(TotalFilesBinItem::new)
+                    .maxWeightPerBin(ofdMaxFilesPerBin)
+                    .maxItemsPerBin(ofdMaxTablesPerBin)
+                    .build(),
+                Optional.empty())
+            .registerOperation(
+                OperationTypeDto.TABLE_STATS_COLLECTION,
+                FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
+                    .binItemSupplier(TotalFilesBinItem::new)
+                    .maxWeightPerBin(statsMaxFilesPerBin)
+                    .maxItemsPerBin(statsMaxTablesPerBin)
+                    .build(),
+                Optional.empty());
+    if (!snapshotExpirationEnabled) {
+      return runner;
+    }
+    if (!StringUtils.hasText(snapshotExpirationLaunchAccount)) {
+      throw new InvalidSchedulerConfigException(
+          "optimizer.scheduler.snapshot-expiration.launch-account is required when snapshot"
+              + " expiration is enabled");
+    }
+    if (snapshotExpirationMaxTablesPerBin > SNAPSHOT_EXPIRATION_MAX_TABLES_PER_JOB) {
+      throw new InvalidSchedulerConfigException(
+          String.format(
+              "optimizer.scheduler.snapshot-expiration.max-tables-per-bin is %d, above the %d"
+                  + " tables one snapshot expiration job accepts",
+              snapshotExpirationMaxTablesPerBin, SNAPSHOT_EXPIRATION_MAX_TABLES_PER_JOB));
+    }
+    long maxBytesPerBin = snapshotExpirationMaxTerabytesPerBin * BYTES_PER_TERABYTE;
+    return runner.registerOperation(
+        OperationTypeDto.SNAPSHOT_EXPIRATION,
+        FirstFitDecreasingBinPacker.<TableSizeBinItem>builder()
+            .binItemSupplier(() -> new TableSizeBinItem(maxBytesPerBin))
+            .maxWeightPerBin(maxBytesPerBin)
+            .maxItemsPerBin(snapshotExpirationMaxTablesPerBin)
+            .build(),
+        Optional.of(snapshotExpirationLaunchAccount));
   }
 }

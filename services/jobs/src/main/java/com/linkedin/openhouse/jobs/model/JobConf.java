@@ -34,6 +34,12 @@ public class JobConf {
      */
     ORPHAN_FILES_DELETION_BATCH,
     SNAPSHOTS_EXPIRATION,
+    /**
+     * Multi-table snapshot expiration. One Spark job expires snapshots for a list of tables that
+     * the optimizer scheduler bin-packed (by table size) into a single batch. See {@code
+     * BatchedSnapshotExpirationSparkApp}.
+     */
+    SNAPSHOT_EXPIRATION_BATCH,
     STAGED_FILES_DELETION,
     DATA_COMPACTION,
     ORPHAN_DIRECTORY_DELETION,

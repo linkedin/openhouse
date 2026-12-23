@@ -14,7 +14,6 @@ import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.client.JobsServiceClient;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
@@ -47,7 +47,10 @@ import org.springframework.util.StringUtils;
  * </ol>
  *
  * <p>The runner is operation-agnostic. All IO and the claim/launch/mark lifecycle live here; the
- * only per-operation knowledge in the module is the {@link BinPacker} the caller registers.
+ * per-operation knowledge in the module is what the caller registers with each type: the {@link
+ * BinPacker}, and optionally a launch account. A type registered with a launch account launches
+ * every job under that account; any other type launches under the account resolved from each
+ * table's {@value #TABLE_CREATOR_PROPERTY}.
  */
 @Slf4j
 public class SchedulerRunner {
@@ -61,13 +64,26 @@ public class SchedulerRunner {
   private final String resultsEndpoint;
   private final Map<OperationTypeDto, BinPacker> registry;
 
+  /**
+   * Operation types whose jobs launch under one fixed account instead of the table creator's, so a
+   * table without {@value #TABLE_CREATOR_PROPERTY} is still scheduled.
+   */
+  private final Map<OperationTypeDto, String> launchAccounts;
+
   public SchedulerRunner(
       TableOperationsRepository operationsRepo,
       TableStatsRepository statsRepo,
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
       String resultsEndpoint) {
-    this(operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint, Map.of());
+    this(
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        Map.of(),
+        Map.of());
   }
 
   private SchedulerRunner(
@@ -76,25 +92,38 @@ public class SchedulerRunner {
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
       String resultsEndpoint,
-      Map<OperationTypeDto, BinPacker> registry) {
+      Map<OperationTypeDto, BinPacker> registry,
+      Map<OperationTypeDto, String> launchAccounts) {
     this.operationsRepo = operationsRepo;
     this.statsRepo = statsRepo;
     this.jobsClient = jobsClient;
     this.accountResolver = accountResolver;
     this.resultsEndpoint = resultsEndpoint;
     this.registry = registry;
+    this.launchAccounts = launchAccounts;
   }
 
   /**
    * Return a new {@link SchedulerRunner} whose registry is this one's plus {@code (type, packer)}.
-   * If {@code type} was already registered, the new entry replaces the prior one. Pure: the
-   * receiver is unchanged.
+   * When {@code launchAccount} is present, every job of {@code type} launches under it rather than
+   * the account resolved from each table's creator. If {@code type} was already registered, the new
+   * entry replaces the prior one. Pure: the receiver is unchanged.
    */
-  public SchedulerRunner registerOperation(OperationTypeDto type, BinPacker packer) {
+  public SchedulerRunner registerOperation(
+      OperationTypeDto type, BinPacker packer, Optional<String> launchAccount) {
     HashMap<OperationTypeDto, BinPacker> next = new HashMap<>(registry);
     next.put(type, packer);
+    HashMap<OperationTypeDto, String> nextAccounts = new HashMap<>(launchAccounts);
+    launchAccount.ifPresentOrElse(
+        account -> nextAccounts.put(type, account), () -> nextAccounts.remove(type));
     return new SchedulerRunner(
-        operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint, Map.copyOf(next));
+        operationsRepo,
+        statsRepo,
+        jobsClient,
+        accountResolver,
+        resultsEndpoint,
+        Map.copyOf(next),
+        Map.copyOf(nextAccounts));
   }
 
   public Set<OperationTypeDto> getRegisteredOperationTypes() {
@@ -156,7 +185,8 @@ public class SchedulerRunner {
                       .map(rows -> rows.stream().min(oldestFirst).orElseThrow())
                       .map(TableOperationDto::fromRow)
                       .collect(Collectors.toList());
-              groupOperations(operations, statsByTableUuid)
+              groupOperations(
+                      operations, statsByTableUuid, Optional.ofNullable(launchAccounts.get(type)))
                   .forEach(
                       (group, groupedOperations) ->
                           packer
@@ -166,31 +196,43 @@ public class SchedulerRunner {
   }
 
   private Map<SchedulingGroup, List<TableOperationDto>> groupOperations(
-      List<TableOperationDto> operations, Map<String, TableStatsDto> statsByTableUuid) {
-    Map<SchedulingGroup, List<TableOperationDto>> groups = new HashMap<>();
-    for (TableOperationDto operation : operations) {
-      TableStatsDto stats = statsByTableUuid.get(operation.getTableUuid());
-      if (stats == null) {
-        log.warn("Skipping operation {}: missing table stats", operation.getId());
-        continue;
-      }
-      String creator = stats.getTableProperties().get(TABLE_CREATOR_PROPERTY);
-      if (!StringUtils.hasText(creator)) {
-        log.warn("Skipping operation {}: missing {}", operation.getId(), TABLE_CREATOR_PROPERTY);
-        continue;
-      }
-      String account = accountResolver.resolve(creator);
-      if (!StringUtils.hasText(account)) {
-        log.warn("Skipping operation {}: creator resolved to an empty account", operation.getId());
-        continue;
-      }
-      groups
-          .computeIfAbsent(
-              new SchedulingGroup(operation.getDatabaseName(), account),
-              ignored -> new ArrayList<>())
-          .add(operation);
+      List<TableOperationDto> operations,
+      Map<String, TableStatsDto> statsByTableUuid,
+      Optional<String> launchAccount) {
+    return operations.stream()
+        .flatMap(
+            operation -> {
+              Optional<TableStatsDto> stats =
+                  Optional.ofNullable(statsByTableUuid.get(operation.getTableUuid()));
+              if (stats.isEmpty()) {
+                log.warn("Skipping operation {}: missing table stats", operation.getId());
+                return Stream.empty();
+              }
+              return launchAccount.or(() -> creatorAccount(operation, stats.get()))
+                  .map(
+                      account ->
+                          Map.entry(
+                              new SchedulingGroup(operation.getDatabaseName(), account), operation))
+                  .stream();
+            })
+        .collect(
+            Collectors.groupingBy(
+                Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+  }
+
+  /** The account resolved from the table's creator; empty, with a log line, when there is none. */
+  private Optional<String> creatorAccount(TableOperationDto operation, TableStatsDto stats) {
+    String creator = stats.getTableProperties().get(TABLE_CREATOR_PROPERTY);
+    if (!StringUtils.hasText(creator)) {
+      log.warn("Skipping operation {}: missing {}", operation.getId(), TABLE_CREATOR_PROPERTY);
+      return Optional.empty();
     }
-    return groups;
+    String account = accountResolver.resolve(creator);
+    if (!StringUtils.hasText(account)) {
+      log.warn("Skipping operation {}: creator resolved to an empty account", operation.getId());
+      return Optional.empty();
+    }
+    return Optional.of(account);
   }
 
   @Value

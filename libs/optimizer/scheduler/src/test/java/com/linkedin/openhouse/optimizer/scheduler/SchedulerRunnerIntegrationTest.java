@@ -28,6 +28,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +48,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class SchedulerRunnerIntegrationTest {
   private static final String RESULTS_ENDPOINT = "http://optimizer/operations";
+  private static final long TERABYTE = 1_000_000_000_000L;
 
   @Configuration
   @EnableAutoConfiguration
@@ -73,17 +75,16 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // The operation types SchedulerConfig registers.
+  // These types launch under the account resolved from the table creator.
   @EnumSource(
       value = OperationTypeDto.class,
-      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"},
-      mode = EnumSource.Mode.INCLUDE)
+      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"})
   void schedule_groupsByDatabaseAndAccount_andCommitsEachJob(OperationTypeDto type) {
-    TableOperationsRow a = seed(type, "db1", "a", "alice", 600_000L);
-    TableOperationsRow b = seed(type, "db1", "b", "alice", 500_000L);
-    TableOperationsRow c = seed(type, "db1", "c", "alice", 400_000L);
-    TableOperationsRow d = seed(type, "db1", "d", "headless", 10L);
-    TableOperationsRow e = seed(type, "db2", "e", "alice", 10L);
+    TableOperationsRow a = seed(type, "db1", "a", "alice", 600_000L, 1_000L);
+    TableOperationsRow b = seed(type, "db1", "b", "alice", 500_000L, 1_000L);
+    TableOperationsRow c = seed(type, "db1", "c", "alice", 400_000L, 1_000L);
+    TableOperationsRow d = seed(type, "db1", "d", "headless", 10L, 1_000L);
+    TableOperationsRow e = seed(type, "db2", "e", "alice", 10L, 1_000L);
     TableOperationsRow duplicate =
         operationsRepo.save(
             a.toBuilder()
@@ -107,14 +108,13 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // The operation types SchedulerConfig registers.
+  // These types launch under the account resolved from the table creator.
   @EnumSource(
       value = OperationTypeDto.class,
-      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"},
-      mode = EnumSource.Mode.INCLUDE)
+      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"})
   void schedule_missingCreator_leavesOperationUnclaimed(OperationTypeDto type) {
-    TableOperationsRow missing = seed(type, "db1", "missing", null, 10L);
-    TableOperationsRow valid = seed(type, "db1", "valid", "alice", 10L);
+    TableOperationsRow missing = seed(type, "db1", "missing", null, 10L, 1_000L);
+    TableOperationsRow valid = seed(type, "db1", "valid", "alice", 10L, 1_000L);
     stubSuccessfulLaunch();
 
     runner.schedule(type);
@@ -128,13 +128,12 @@ class SchedulerRunnerIntegrationTest {
   }
 
   @ParameterizedTest
-  // The operation types SchedulerConfig registers.
+  // These types launch under the account resolved from the table creator.
   @EnumSource(
       value = OperationTypeDto.class,
-      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"},
-      mode = EnumSource.Mode.INCLUDE)
+      names = {"ORPHAN_FILES_DELETION", "TABLE_STATS_COLLECTION"})
   void schedule_failedLaunch_releasesClaimForRetry(OperationTypeDto type) {
-    TableOperationsRow row = seed(type, "db1", "a", "alice", 10L);
+    TableOperationsRow row = seed(type, "db1", "a", "alice", 10L, 1_000L);
     doAnswer(
             invocation -> {
               assertClaimed(invocation.getArgument(4));
@@ -163,6 +162,21 @@ class SchedulerRunnerIntegrationTest {
     runner.schedule(type);
 
     assertSubmitted(type, "alice", row);
+    verifyNoMoreInteractions(jobsClient);
+  }
+
+  @Test
+  void schedule_snapshotExpiration_packsBySizeUnderTheLaunchAccount() {
+    OperationTypeDto type = OperationTypeDto.SNAPSHOT_EXPIRATION;
+    TableOperationsRow noCreator = seed(type, "db1", "a", null, 1L, TERABYTE);
+    TableOperationsRow small = seed(type, "db1", "b", "alice", 1L, 2 * TERABYTE);
+    TableOperationsRow atCap = seed(type, "db1", "c", "alice", 1L, 10 * TERABYTE);
+    stubSuccessfulLaunch();
+
+    runner.schedule(type);
+
+    assertSubmitted(type, "svc-openhouse", small, noCreator);
+    assertSubmitted(type, "svc-openhouse", atCap);
     verifyNoMoreInteractions(jobsClient);
   }
 
@@ -220,7 +234,12 @@ class SchedulerRunnerIntegrationTest {
   }
 
   private TableOperationsRow seed(
-      OperationTypeDto type, String database, String table, String creator, long files) {
+      OperationTypeDto type,
+      String database,
+      String table,
+      String creator,
+      long files,
+      long sizeBytes) {
     String tableUuid = UUID.randomUUID().toString();
     Instant now = Instant.now();
     statsRepo.save(
@@ -228,7 +247,8 @@ class SchedulerRunnerIntegrationTest {
             .tableUuid(tableUuid)
             .databaseName(database)
             .tableName(table)
-            .snapshot(SnapshotMetrics.builder().numCurrentFiles(files).build())
+            .snapshot(
+                SnapshotMetrics.builder().numCurrentFiles(files).tableSizeBytes(sizeBytes).build())
             .tableProperties(creator == null ? Map.of() : Map.of("openhouse.tableCreator", creator))
             .updatedAt(now)
             .build());
