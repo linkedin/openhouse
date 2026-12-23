@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.services;
 
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
@@ -68,7 +69,7 @@ public interface UserTablesService {
    * @return the deletedAtMs of the soft-deleted copy, or empty if no copy was kept
    */
   Optional<Long> deleteUserTable(String databaseId, String tableId, boolean isSoftDelete)
-      throws NoSuchUserTableException;
+      throws EntityConcurrentModificationException, NoSuchUserTableException;
 
   /**
    * Views cannot be soft-deleted by design.
@@ -85,7 +86,8 @@ public interface UserTablesService {
    *     boolean is set to true if overwritten occurred. This is to differentiate between creation
    *     and update of {@link UserTableDto}.
    */
-  Pair<UserTableDto, Boolean> putUserTable(UserTable userTable) throws AlreadyExistsException;
+  Pair<UserTableDto, Boolean> putUserTable(UserTable userTable)
+      throws AlreadyExistsException, EntityConcurrentModificationException;
 
   /**
    * Create or update a view row in House table. The method, not the payload, is the authority on
@@ -93,7 +95,8 @@ public interface UserTablesService {
    *
    * @return the saved DTO, and true when an existing view was overwritten rather than created
    */
-  Pair<UserTableDto, Boolean> putUserView(UserTable userView) throws AlreadyExistsException;
+  Pair<UserTableDto, Boolean> putUserView(UserTable userView)
+      throws AlreadyExistsException, EntityConcurrentModificationException;
 
   /**
    * Rename a {@link UserTable} row in House table.

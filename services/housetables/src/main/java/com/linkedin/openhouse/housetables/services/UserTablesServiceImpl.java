@@ -111,7 +111,8 @@ public class UserTablesServiceImpl implements UserTablesService {
   }
 
   @Override
-  public Pair<UserTableDto, Boolean> putUserView(UserTable userView) throws AlreadyExistsException {
+  public Pair<UserTableDto, Boolean> putUserView(UserTable userView)
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     if (userView.getExpectedMetadataLocation() != null) {
       throw new RequestValidationFailureException(
           "expectedMetadataLocation is only supported for table updates");
@@ -156,7 +157,7 @@ public class UserTablesServiceImpl implements UserTablesService {
 
   @Override
   public Pair<UserTableDto, Boolean> putUserTable(UserTable userTable)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     if (userTable.getExpectedMetadataLocation() != null) {
       if (userTable.getTableVersion() != null) {
         throw new RequestValidationFailureException(
@@ -188,7 +189,7 @@ public class UserTablesServiceImpl implements UserTablesService {
    * invariant.
    */
   private Pair<UserTableDto, Boolean> persistTypedEntity(UserTable userTable, EntityType entityType)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     Optional<UserTableRow> existingUserTableRow =
         htsJdbcRepository.findByDatabaseIdIgnoreCaseAndTableIdIgnoreCase(
             userTable.getDatabaseId(), userTable.getTableId());
@@ -281,9 +282,10 @@ public class UserTablesServiceImpl implements UserTablesService {
   boolean archiveEveryDelete;
 
   @Override
-  @Transactional(rollbackFor = NoSuchUserTableException.class)
+  @Transactional(
+      rollbackFor = {NoSuchUserTableException.class, EntityConcurrentModificationException.class})
   public Optional<Long> deleteUserTable(String databaseId, String tableId, boolean isSoftDelete)
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     UserTableRowPrimaryKey key =
         UserTableRowPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build();
     if (!isSoftDelete && !archiveEveryDelete) {

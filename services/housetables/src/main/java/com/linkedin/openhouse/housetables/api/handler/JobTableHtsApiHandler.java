@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.api.spec.model.JobKey;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
@@ -17,7 +18,8 @@ public interface JobTableHtsApiHandler extends HouseTablesApiHandler<JobKey, Job
   ApiResponse<Void> deleteEntity(JobKey key);
 
   @Override
-  ApiResponse<EntityResponseBody<Job>> putEntity(Job entity);
+  ApiResponse<EntityResponseBody<Job>> putEntity(Job entity)
+      throws EntityConcurrentModificationException;
 
   @Override
   ApiResponse<Void> renameEntity(Job fromEntity, Job toEntity);

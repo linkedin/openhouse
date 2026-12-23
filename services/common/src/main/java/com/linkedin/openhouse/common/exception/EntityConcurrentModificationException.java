@@ -4,7 +4,7 @@ import lombok.Getter;
 
 /** An exception thrown to surface concurrent modification for the user table. */
 @Getter
-public class EntityConcurrentModificationException extends RuntimeException {
+public class EntityConcurrentModificationException extends Exception {
   private String entityId;
 
   private Throwable cause;

@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.services;
 
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
@@ -20,6 +21,7 @@ public interface IcebergSnapshotsService {
       IcebergSnapshotsRequestBody icebergSnapshotRequestBody,
       String tableCreator)
       throws AlreadyExistsException, ClientCapabilityMissingException,
-          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 }

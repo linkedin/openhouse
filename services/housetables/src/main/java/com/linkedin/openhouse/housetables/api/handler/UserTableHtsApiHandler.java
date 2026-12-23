@@ -2,6 +2,7 @@ package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTableKey;
@@ -21,7 +22,7 @@ public interface UserTableHtsApiHandler extends HouseTablesApiHandler<UserTableK
 
   /** The soft-delete flag is table-only; views cannot be soft-deleted by design. */
   ApiResponse<Void> deleteEntity(UserTableKey key, boolean isSoftDelete)
-      throws NoSuchUserTableException;
+      throws EntityConcurrentModificationException, NoSuchUserTableException;
 
   /** Reads whatever occupies the key, of either type, for collision detection. */
   ApiResponse<EntityResponseBody<UserTable>> getNeutralEntity(UserTableKey key);
@@ -32,7 +33,7 @@ public interface UserTableHtsApiHandler extends HouseTablesApiHandler<UserTableK
       UserTable userView, int page, int size, String sortBy);
 
   ApiResponse<EntityResponseBody<UserTable>> putView(UserTable userView)
-      throws AlreadyExistsException;
+      throws AlreadyExistsException, EntityConcurrentModificationException;
 
   ApiResponse<Void> deleteView(UserTableKey key);
 

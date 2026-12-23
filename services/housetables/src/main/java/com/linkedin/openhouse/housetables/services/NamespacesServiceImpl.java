@@ -91,7 +91,8 @@ public class NamespacesServiceImpl implements NamespacesService {
   }
 
   @Override
-  public void deleteNamespace(String namespaceName) throws NotFoundException {
+  public void deleteNamespace(String namespaceName)
+      throws EntityConcurrentModificationException, NotFoundException {
     requireJdbcBackend();
     boolean deleted;
     try {
@@ -108,7 +109,10 @@ public class NamespacesServiceImpl implements NamespacesService {
                           })
                       .orElse(false));
     } catch (RuntimeException exception) {
-      throw translateConflict(namespaceName, exception);
+      if (isOptimisticLockFailure(exception)) {
+        throw new EntityConcurrentModificationException(namespaceName, exception);
+      }
+      throw exception;
     }
     if (!deleted) {
       throw new NotFoundException("Namespace not found: " + namespaceName);
@@ -118,56 +122,59 @@ public class NamespacesServiceImpl implements NamespacesService {
   @Override
   public NamespaceMetadata updateNamespace(
       String namespaceName, NamespaceMetadata namespaceMetadata)
-      throws NotFoundException, RequestValidationFailureException {
+      throws EntityConcurrentModificationException, NotFoundException,
+          RequestValidationFailureException {
     requireJdbcBackend();
+    UpdateOutcome outcome;
     try {
-      NamespaceMetadata updated =
-          transactions
-              .execute(
-                  status ->
-                      repository
-                          .findByNamespaceName(namespaceName)
-                          .map(
-                              namespace -> {
-                                if (!namespace
-                                        .getNamespaceUuid()
-                                        .equals(namespaceMetadata.getNamespaceUuid())
-                                    || !Long.toString(namespace.getVersion())
-                                        .equals(namespaceMetadata.getRevision())) {
-                                  throw new EntityConcurrentModificationException(
-                                      namespaceName, null);
-                                }
-                                if (!namespace
-                                        .getNamespaceName()
-                                        .equals(namespaceMetadata.getNamespaceName())
-                                    || namespaceMetadata.getProperties() == null) {
-                                  throw new InvalidNamespaceDocumentException();
-                                }
-                                NamespacePropertyLimits.validate(namespaceMetadata.getProperties());
-                                long version;
-                                if (namespace
-                                    .getProperties()
-                                    .equals(namespaceMetadata.getProperties())) {
-                                  entityManager.lock(
-                                      namespace, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
-                                  version = namespace.getVersion() + 1;
-                                } else {
-                                  namespace.replaceProperties(namespaceMetadata.getProperties());
-                                  repository.flush();
-                                  version = namespace.getVersion();
-                                }
-                                return metadata(namespace, version);
-                              }))
-              .orElseThrow(() -> new NotFoundException("Namespace not found: " + namespaceName));
-      log.info(
-          "Updated namespace {} (UUID {}) to revision {}",
-          updated.getNamespaceName(),
-          updated.getNamespaceUuid(),
-          updated.getRevision());
-      return updated;
+      outcome =
+          transactions.execute(
+              status -> {
+                Optional<NamespaceRow> existing = repository.findByNamespaceName(namespaceName);
+                if (!existing.isPresent()) {
+                  return UpdateOutcome.notFound();
+                }
+                NamespaceRow namespace = existing.get();
+                if (!namespace.getNamespaceUuid().equals(namespaceMetadata.getNamespaceUuid())
+                    || !Long.toString(namespace.getVersion())
+                        .equals(namespaceMetadata.getRevision())) {
+                  status.setRollbackOnly();
+                  return UpdateOutcome.conflict();
+                }
+                if (!namespace.getNamespaceName().equals(namespaceMetadata.getNamespaceName())
+                    || namespaceMetadata.getProperties() == null) {
+                  throw new InvalidNamespaceDocumentException();
+                }
+                NamespacePropertyLimits.validate(namespaceMetadata.getProperties());
+                long version;
+                if (namespace.getProperties().equals(namespaceMetadata.getProperties())) {
+                  entityManager.lock(namespace, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
+                  version = namespace.getVersion() + 1;
+                } else {
+                  namespace.replaceProperties(namespaceMetadata.getProperties());
+                  repository.flush();
+                  version = namespace.getVersion();
+                }
+                return UpdateOutcome.updated(metadata(namespace, version));
+              });
     } catch (RuntimeException exception) {
-      throw translateConflict(namespaceName, exception);
+      if (isOptimisticLockFailure(exception)) {
+        throw new EntityConcurrentModificationException(namespaceName, exception);
+      }
+      throw exception;
     }
+    if (outcome.status == UpdateStatus.CONFLICT) {
+      throw new EntityConcurrentModificationException(namespaceName, null);
+    }
+    NamespaceMetadata updated =
+        outcome.metadata.orElseThrow(
+            () -> new NotFoundException("Namespace not found: " + namespaceName));
+    log.info(
+        "Updated namespace {} (UUID {}) to revision {}",
+        updated.getNamespaceName(),
+        updated.getNamespaceUuid(),
+        updated.getRevision());
+    return updated;
   }
 
   private void requireJdbcBackend() {
@@ -187,14 +194,42 @@ public class NamespacesServiceImpl implements NamespacesService {
         .build();
   }
 
-  private RuntimeException translateConflict(String namespaceName, RuntimeException exception) {
+  private boolean isOptimisticLockFailure(RuntimeException exception) {
     for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
       if (cause instanceof OptimisticLockingFailureException
           || cause instanceof OptimisticLockException
           || cause instanceof StaleStateException) {
-        return new EntityConcurrentModificationException(namespaceName, exception);
+        return true;
       }
     }
-    return exception;
+    return false;
+  }
+
+  private enum UpdateStatus {
+    UPDATED,
+    NOT_FOUND,
+    CONFLICT
+  }
+
+  private static final class UpdateOutcome {
+    private final UpdateStatus status;
+    private final Optional<NamespaceMetadata> metadata;
+
+    private UpdateOutcome(UpdateStatus status, Optional<NamespaceMetadata> metadata) {
+      this.status = status;
+      this.metadata = metadata;
+    }
+
+    private static UpdateOutcome updated(NamespaceMetadata metadata) {
+      return new UpdateOutcome(UpdateStatus.UPDATED, Optional.of(metadata));
+    }
+
+    private static UpdateOutcome notFound() {
+      return new UpdateOutcome(UpdateStatus.NOT_FOUND, Optional.empty());
+    }
+
+    private static UpdateOutcome conflict() {
+      return new UpdateOutcome(UpdateStatus.CONFLICT, Optional.empty());
+    }
   }
 }

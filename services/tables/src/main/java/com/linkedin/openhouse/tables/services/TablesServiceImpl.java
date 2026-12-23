@@ -137,9 +137,9 @@ public class TablesServiceImpl implements TablesService {
       String tableCreatorUpdater,
       Boolean failOnExist)
       throws AlreadyExistsException, ClientCapabilityMissingException,
-          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+          EntityConcurrentModificationException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String databaseId = createUpdateTableRequestBody.getDatabaseId();
     String tableId = createUpdateTableRequestBody.getTableId();
 
@@ -214,9 +214,10 @@ public class TablesServiceImpl implements TablesService {
   }
 
   private Pair<TableDto, Boolean> saveTableDto(TableDto tableDtoToSave, Optional<TableDto> tableDto)
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     try {
       return Pair.of(openHouseInternalRepository.save(tableDtoToSave), !tableDto.isPresent());
     } catch (BadRequestException e) {
@@ -397,10 +398,10 @@ public class TablesServiceImpl implements TablesService {
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdater)
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -454,7 +455,8 @@ public class TablesServiceImpl implements TablesService {
     }
   }
 
-  private static void checkLockPreconditions(TableDto table, CreateUpdateLockRequestBody request) {
+  private static void checkLockPreconditions(TableDto table, CreateUpdateLockRequestBody request)
+      throws EntityConcurrentModificationException {
     String expectedUUID = request.getExpectedTableUUID();
     Long expectedCreationTime = request.getExpectedCreationTime();
     if (expectedCreationTime != null && expectedCreationTime <= 0) {
@@ -485,10 +487,10 @@ public class TablesServiceImpl implements TablesService {
    */
   @Override
   public void deleteLock(String databaseId, String tableId, String actingPrincipal)
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -506,9 +508,10 @@ public class TablesServiceImpl implements TablesService {
   }
 
   private void removeLock(TableDto tableDto)
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     Policies policies = tableDto.getPolicies();
     if (policies != null && policies.getLockState() != null && policies.getLockState().isLocked()) {
       Policies policiesToSave;
@@ -535,10 +538,10 @@ public class TablesServiceImpl implements TablesService {
   @Override
   public void deleteLock(
       String databaseId, String tableId, LockReason reason, String actingPrincipal)
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())

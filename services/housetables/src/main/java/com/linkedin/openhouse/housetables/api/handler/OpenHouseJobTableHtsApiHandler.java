@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.api.spec.model.JobKey;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
@@ -65,7 +66,8 @@ public class OpenHouseJobTableHtsApiHandler implements JobTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<EntityResponseBody<Job>> putEntity(Job entity) {
+  public ApiResponse<EntityResponseBody<Job>> putEntity(Job entity)
+      throws EntityConcurrentModificationException {
     jobsHTSApiValidator.validatePutEntity(entity);
     Pair<JobDto, Boolean> putResult = jobsService.putJob(entity);
     HttpStatus statusCode = putResult.getSecond() ? HttpStatus.OK : HttpStatus.CREATED;

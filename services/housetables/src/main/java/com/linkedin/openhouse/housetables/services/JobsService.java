@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.services;
 
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.dto.model.JobDto;
 import java.util.List;
@@ -35,5 +36,5 @@ public interface JobsService {
    *     boolean is set to true if overwritten occurred. This is to differentiate between creation
    *     and update of {@link JobDto}
    */
-  Pair<JobDto, Boolean> putJob(Job job);
+  Pair<JobDto, Boolean> putJob(Job job) throws EntityConcurrentModificationException;
 }

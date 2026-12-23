@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.e2e.job;
 
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.housetables.api.spec.model.Job;
 import com.linkedin.openhouse.housetables.dto.mapper.JobMapper;
@@ -96,7 +97,7 @@ public class JobServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testJobUpdate() {
+  public void testJobUpdate() throws EntityConcurrentModificationException {
     String atVersion = jobsService.getJob(testJobRow.getJobId()).getVersion();
 
     Job updatedJob =

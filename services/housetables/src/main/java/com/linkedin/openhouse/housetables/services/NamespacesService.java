@@ -19,7 +19,8 @@ public interface NamespacesService {
    * @throws EntityConcurrentModificationException if a concurrent write changes the row after the
    *     delete transaction reads it
    */
-  void deleteNamespace(String namespaceName) throws NotFoundException;
+  void deleteNamespace(String namespaceName)
+      throws EntityConcurrentModificationException, NotFoundException;
 
   /**
    * Replaces the property document at the supplied namespace UUID and revision.
@@ -28,5 +29,6 @@ public interface NamespacesService {
    *     write wins before commit
    */
   NamespaceMetadata updateNamespace(String namespaceName, NamespaceMetadata document)
-      throws NotFoundException, RequestValidationFailureException;
+      throws EntityConcurrentModificationException, NotFoundException,
+          RequestValidationFailureException;
 }

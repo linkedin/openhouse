@@ -59,7 +59,8 @@ public class HouseNamespaceRepositoryImpl implements HouseNamespaceRepository {
   }
 
   @Override
-  public void delete(String namespaceName) throws NotFoundException {
+  public void delete(String namespaceName)
+      throws EntityConcurrentModificationException, NotFoundException {
     try {
       execute(() -> namespaceApi.deleteNamespace(namespaceName), WRITE_TIMEOUT);
     } catch (WebClientResponseException.NotFound exception) {
@@ -71,7 +72,7 @@ public class HouseNamespaceRepositoryImpl implements HouseNamespaceRepository {
 
   @Override
   public NamespaceMetadata update(String namespaceName, NamespaceMetadata document)
-      throws NotFoundException {
+      throws EntityConcurrentModificationException, NotFoundException {
     NamespaceMetadataResponse result;
     try {
       result =

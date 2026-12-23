@@ -90,10 +90,10 @@ class TablesLockServiceTest {
 
   @Test
   void systemOnlyUsesExistingLockAuthorizationAndMetadataVersion()
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     TableDto saved = savedTable();
     assertEquals(LockReason.SYSTEM_ONLY, saved.getPolicies().getLockState().getReason());
@@ -106,10 +106,10 @@ class TablesLockServiceTest {
   @ParameterizedTest
   @CsvSource({"original-uuid,", ",123", "original-uuid,123"})
   void conditionalLockUsesTheCheckedMetadataVersion(String uuid, Long created)
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     service.createLock("db", "table", conditionalRequest(uuid, created), OWNER);
     TableDto saved = savedTable();
     assertEquals("metadata-v1", saved.getTableVersion());
@@ -159,10 +159,10 @@ class TablesLockServiceTest {
 
   @Test
   void matchingSystemOnlyCreationIsIdempotent()
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     verify(service.authorizationUtils).checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
@@ -194,10 +194,10 @@ class TablesLockServiceTest {
 
   @Test
   void legacyStillUpdatesLegacy()
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.createLock("db", "table", legacyRequest(), OWNER);
     LockState lock = savedTable().getPolicies().getLockState();
@@ -221,10 +221,10 @@ class TablesLockServiceTest {
 
   @Test
   void legacyDeleteStillRemovesNullReasonLock()
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.deleteLock("db", "table", OWNER);
     assertNull(savedTable().getPolicies().getLockState());
@@ -268,10 +268,10 @@ class TablesLockServiceTest {
 
   @Test
   void reasonTargetedUnlockIsANoOpWhenInactive()
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, OWNER);
     verify(service.openHouseInternalRepository, never()).save(any());
@@ -279,10 +279,10 @@ class TablesLockServiceTest {
 
   @Test
   void reasonTargetedUnlockUsesExistingAuthorizationAndMetadataVersion()
-      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, EntityConcurrentModificationException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, "another-admin");
     TableDto saved = savedTable();

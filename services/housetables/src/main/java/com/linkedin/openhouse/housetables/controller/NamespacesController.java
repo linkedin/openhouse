@@ -109,7 +109,7 @@ public class NamespacesController {
   })
   @DeleteMapping("/{namespaceName}")
   public ResponseEntity<Void> deleteNamespace(@PathVariable("namespaceName") String namespaceName)
-      throws NotFoundException {
+      throws EntityConcurrentModificationException, NotFoundException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> response =
         namespacesApiHandler.deleteNamespace(namespaceName);
     return new ResponseEntity<>(
@@ -139,7 +139,7 @@ public class NamespacesController {
   public ResponseEntity<NamespaceMetadataResponse> updateNamespace(
       @PathVariable("namespaceName") String namespaceName,
       @Valid @RequestBody UpdateNamespaceRequestBody request)
-      throws NotFoundException {
+      throws EntityConcurrentModificationException, NotFoundException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<NamespaceMetadataResponse> response =
         namespacesApiHandler.updateNamespace(namespaceName, request);
     return new ResponseEntity<>(

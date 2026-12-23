@@ -18,7 +18,8 @@ import org.mapstruct.Named;
 public class UserTableVersionMapper {
 
   @Named("toVersion")
-  public Long toVersion(UserTable userTable, @Context Optional<UserTableRow> existingUserTableRow) {
+  public Long toVersion(UserTable userTable, @Context Optional<UserTableRow> existingUserTableRow)
+      throws EntityConcurrentModificationException {
     if (!existingUserTableRow.isPresent()) {
       if (!userTable.getTableVersion().equals(ValidatorConstants.INITIAL_TABLE_VERSION)) {
         throw new EntityConcurrentModificationException(

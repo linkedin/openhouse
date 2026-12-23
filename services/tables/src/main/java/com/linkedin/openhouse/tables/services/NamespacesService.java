@@ -26,7 +26,8 @@ public interface NamespacesService {
    */
   NamespacePropertyUpdate updateNamespaceProperties(
       String namespace, Map<String, String> updates, Set<String> removals, String principal)
-      throws NotFoundException, InvalidPropertyUpdateException, RequestValidationFailureException;
+      throws EntityConcurrentModificationException, NotFoundException,
+          InvalidPropertyUpdateException, RequestValidationFailureException;
 
   /**
    * Deletes namespace metadata by name without deleting tables.
@@ -34,5 +35,6 @@ public interface NamespacesService {
    * @throws EntityConcurrentModificationException if HouseTables detects a concurrent write during
    *     deletion
    */
-  void dropNamespace(String namespace, String principal) throws NotFoundException;
+  void dropNamespace(String namespace, String principal)
+      throws EntityConcurrentModificationException, NotFoundException;
 }

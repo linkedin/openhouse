@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.controller;
 
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseSoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
@@ -189,7 +190,7 @@ public class UserHouseTablesController {
   public ResponseEntity<Void> deleteTable(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId)
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse =
         tableHtsApiHandler.deleteEntity(
@@ -227,7 +228,7 @@ public class UserHouseTablesController {
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
       @RequestParam(value = "isSoftDelete") boolean isSoftDelete)
-      throws NoSuchUserTableException {
+      throws EntityConcurrentModificationException, NoSuchUserTableException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse =
         tableHtsApiHandler.deleteEntity(
@@ -260,7 +261,7 @@ public class UserHouseTablesController {
               required = true)
           @RequestBody
           CreateUpdateEntityRequestBody<UserTable> createUpdateTableRequestBody)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.putEntity(
             htsEntityTypeValidator.normalize(
@@ -404,7 +405,7 @@ public class UserHouseTablesController {
               required = true)
           @RequestBody
           CreateUpdateEntityRequestBody<UserTable> createUpdateViewRequestBody)
-      throws AlreadyExistsException {
+      throws AlreadyExistsException, EntityConcurrentModificationException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.putView(
             htsEntityTypeValidator.normalize(

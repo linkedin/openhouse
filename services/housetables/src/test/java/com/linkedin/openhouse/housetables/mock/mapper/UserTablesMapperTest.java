@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.mock.mapper;
 
+import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.mapper.UserTablesMapper;
@@ -43,7 +44,7 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  void toUserTableRowNullStorageType() {
+  void toUserTableRowNullStorageType() throws EntityConcurrentModificationException {
     UserTableRow testUserTableRow =
         new TestHouseTableModelConstants.TestTuple(0).get_userTableRow();
     Assertions.assertEquals(
@@ -54,7 +55,7 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  void toUserTableRowCustomStorageType() {
+  void toUserTableRowCustomStorageType() throws EntityConcurrentModificationException {
     UserTableRow testUserTableRow =
         new TestHouseTableModelConstants.TestTuple(0).get_userTableRow();
     Assertions.assertEquals(
@@ -77,7 +78,8 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
    * table row.
    */
   @Test
-  void entityTypeRoundTripsAcrossUserTableRowDtoAndApi() {
+  void entityTypeRoundTripsAcrossUserTableRowDtoAndApi()
+      throws EntityConcurrentModificationException {
     UserTable viewUserTable =
         TestHouseTableModelConstants.TEST_USER_TABLE.toBuilder().entityType("VIEW").build();
 
@@ -109,7 +111,8 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
    * the wire.
    */
   @Test
-  void entityTypeSpellingsNormalizeToTheCanonicalConstant() {
+  void entityTypeSpellingsNormalizeToTheCanonicalConstant()
+      throws EntityConcurrentModificationException {
     Map<String, EntityType> spellings = new HashMap<>();
     spellings.put("VIEW", EntityType.VIEW);
     spellings.put("view", EntityType.VIEW);
@@ -161,7 +164,8 @@ public class UserTablesMapperTest extends HtsDatabaseTestBase {
    * the row is ever handed to storage.
    */
   @Test
-  void nullEntityTypeRemainsNullAcrossLegacyMappings() {
+  void nullEntityTypeRemainsNullAcrossLegacyMappings()
+      throws EntityConcurrentModificationException {
     UserTable legacyUserTable = TestHouseTableModelConstants.TEST_USER_TABLE;
     Assertions.assertNull(legacyUserTable.getEntityType());
 

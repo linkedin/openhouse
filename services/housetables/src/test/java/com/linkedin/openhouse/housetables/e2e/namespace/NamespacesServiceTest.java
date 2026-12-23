@@ -378,10 +378,10 @@ class NamespacesServiceTest extends HtsDatabaseTestBase {
         .when(repository)
         .findByNamespaceName("namespace_foo");
     ExecutorService executor = Executors.newFixedThreadPool(2);
-    Optional<Class<? extends RuntimeException>> firstOutcome;
-    Optional<Class<? extends RuntimeException>> secondOutcome;
+    Optional<Class<? extends Exception>> firstOutcome;
+    Optional<Class<? extends Exception>> secondOutcome;
     try {
-      List<Callable<Optional<Class<? extends RuntimeException>>>> mutations =
+      List<Callable<Optional<Class<? extends Exception>>>> mutations =
           Arrays.asList(
               () -> {
                 try {
@@ -409,7 +409,7 @@ class NamespacesServiceTest extends HtsDatabaseTestBase {
                   return Optional.of(exception.getClass());
                 }
               });
-      List<Future<Optional<Class<? extends RuntimeException>>>> results =
+      List<Future<Optional<Class<? extends Exception>>>> results =
           executor.invokeAll(mutations, 20, TimeUnit.SECONDS);
       firstOutcome = results.get(0).get();
       secondOutcome = results.get(1).get();
