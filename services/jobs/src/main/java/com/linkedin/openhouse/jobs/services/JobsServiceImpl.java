@@ -14,6 +14,7 @@ import com.linkedin.openhouse.jobs.model.JobDtoPrimaryKey;
 import com.linkedin.openhouse.jobs.repository.JobsInternalRepository;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsTableCallerException;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
@@ -33,7 +34,7 @@ public class JobsServiceImpl implements JobsService {
   @Override
   public JobDto get(String jobId)
       throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.GET);
     return repository
@@ -44,7 +45,7 @@ public class JobsServiceImpl implements JobsService {
   @Override
   public JobDto create(CreateJobRequestBody createJobRequestBody)
       throws JobEngineException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.CREATE);
     String jobId = generateJobId(createJobRequestBody.getJobName());
@@ -75,7 +76,8 @@ public class JobsServiceImpl implements JobsService {
   @Override
   public void cancel(String jobId)
       throws JobStateConflictException, NoSuchJobException, JobEngineException,
-          JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
+          JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
+          JobsTableCallerException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.CANCEL);
     JobDto job =

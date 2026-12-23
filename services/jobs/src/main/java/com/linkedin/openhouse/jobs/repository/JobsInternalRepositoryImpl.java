@@ -70,7 +70,8 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
 
   @Override
   public JobDto save(JobDto entity)
-      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
+          JobsTableCallerException {
     CreateUpdateEntityRequestBodyJob createUpdateEntityRequestBodyJob =
         new CreateUpdateEntityRequestBodyJob();
     createUpdateEntityRequestBodyJob.setEntity(
@@ -89,7 +90,8 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
 
   @Override
   public Optional<JobDto> findById(JobDtoPrimaryKey jobDtoPrimaryKey)
-      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
+          JobsTableCallerException {
     return executeWithRetry(
         () ->
             jobApi
@@ -103,7 +105,8 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
 
   @Override
   public Iterable<JobDto> findAll()
-      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
+          JobsTableCallerException {
     return executeWithRetry(
             () ->
                 jobApi
@@ -118,7 +121,8 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
   }
 
   private <T> T executeWithRetry(Supplier<T> htsCall)
-      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
+          JobsTableCallerException {
     RetryCallback<T, Exception> retryCallback =
         context -> {
           try {
@@ -133,6 +137,7 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
       return getHtsRetryTemplate().execute(retryCallback);
     } catch (JobsInternalRepositoryTimeoutException
         | JobsInternalRepositoryUnavailableException
+        | JobsTableCallerException
         | RuntimeException e) {
       throw e;
     } catch (Exception e) {
@@ -158,14 +163,15 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
    * exceptions compatible in the context of {@link JobsInternalRepository} actions
    */
   private RuntimeException handleHtsHttpError(Throwable e)
-      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException,
+          JobsTableCallerException {
     if (e instanceof WebClientResponseException.Conflict) {
       return new JobsTableConcurrentUpdateException(e.getMessage(), e);
     } else if (e instanceof WebClientResponseException.BadRequest
         || e instanceof WebClientResponseException.Forbidden
         || e instanceof WebClientResponseException.Unauthorized
         || e instanceof WebClientResponseException.TooManyRequests) {
-      return new JobsTableCallerException(
+      throw new JobsTableCallerException(
           "[Client side failure]Error status code for HTS:"
               + ((WebClientResponseException) e).getStatusCode(),
           e);

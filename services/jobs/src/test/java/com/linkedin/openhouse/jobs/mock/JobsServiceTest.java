@@ -10,6 +10,7 @@ import com.linkedin.openhouse.jobs.model.JobDtoPrimaryKey;
 import com.linkedin.openhouse.jobs.repository.JobsInternalRepository;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsTableCallerException;
 import com.linkedin.openhouse.jobs.services.HouseJobHandle;
 import com.linkedin.openhouse.jobs.services.JobInfo;
 import com.linkedin.openhouse.jobs.services.JobsCoordinatorManager;
@@ -42,7 +43,7 @@ public class JobsServiceTest {
   @Test
   void testCreate()
       throws JobEngineException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
     JobDto job = JobModelConstants.JOB_DTO;
     CreateJobRequestBody requestBody =
         CreateJobRequestBody.builder()
@@ -62,7 +63,7 @@ public class JobsServiceTest {
   @Test
   void testCreateWithSparkMemory()
       throws JobEngineException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
     Map<String, String> executionConf = new HashMap<>();
     executionConf.put("memory", "4G");
     JobDto job =
@@ -95,7 +96,7 @@ public class JobsServiceTest {
   @Test
   void testGet()
       throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
     JobDto job = JobModelConstants.JOB_DTO;
     JobDtoPrimaryKey key = JobDtoPrimaryKey.builder().jobId(job.getJobId()).build();
     Mockito.when(repository.findById(key)).thenReturn(Optional.of(job));
@@ -105,7 +106,7 @@ public class JobsServiceTest {
   @Test
   void testCancel()
       throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
-          JobsInternalRepositoryUnavailableException {
+          JobsInternalRepositoryUnavailableException, JobsTableCallerException {
     JobDto job = JobModelConstants.JOB_DTO;
     JobDtoPrimaryKey key = JobDtoPrimaryKey.builder().jobId(job.getJobId()).build();
     Mockito.when(repository.findById(key)).thenReturn(Optional.of(job));
