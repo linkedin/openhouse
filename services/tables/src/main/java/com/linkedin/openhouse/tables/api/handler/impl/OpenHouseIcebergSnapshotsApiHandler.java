@@ -4,7 +4,7 @@ import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
-import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
+import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.handler.IcebergSnapshotsApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetTableResponseBody;
@@ -35,7 +35,7 @@ public class OpenHouseIcebergSnapshotsApiHandler implements IcebergSnapshotsApiH
       IcebergSnapshotsRequestBody icebergSnapshotRequestBody,
       String tableCreator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          SystemOnlyLockAccessDeniedException {
+          UnsupportedClientOperationException {
 
     icebergSnapshotsApiValidator.validatePutSnapshots(
         clusterProperties.getClusterName(), databaseId, tableId, icebergSnapshotRequestBody);

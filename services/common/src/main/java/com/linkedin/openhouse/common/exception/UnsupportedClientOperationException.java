@@ -7,7 +7,7 @@ package com.linkedin.openhouse.common.exception;
  * 400 server error. Use this error to only indicate an invalid operation done by the client (for
  * example: partition evolution). Avoid using this exception for internal server errors.
  */
-public class UnsupportedClientOperationException extends RuntimeException {
+public class UnsupportedClientOperationException extends Exception {
 
   public UnsupportedClientOperationException(Operation operation, String message) {
     super(message);

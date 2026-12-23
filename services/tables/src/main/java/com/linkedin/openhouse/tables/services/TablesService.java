@@ -5,6 +5,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
+import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -91,7 +92,7 @@ public interface TablesService {
       String tableCreatorUpdater,
       Boolean failOnExist)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException;
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException;
 
   /**
    * Delete a table represented by databaseId and tableId if actingPrincipal has the right privilege
@@ -118,7 +119,7 @@ public interface TablesService {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws SystemOnlyLockAccessDeniedException;
+      throws UnsupportedClientOperationException;
 
   /**
    * Update aclPolicy on a table represented by databaseId and tableId if actingPrincipal has the
@@ -133,7 +134,8 @@ public interface TablesService {
       String databaseId,
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
-      String actingPrincipal);
+      String actingPrincipal)
+      throws UnsupportedClientOperationException;
 
   /**
    * Given a databaseId and a tableId list all the aclPolicies on the table if actingPrincipal has
@@ -171,7 +173,8 @@ public interface TablesService {
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException;
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException;
 
   /**
    * Delete a table lock represented by databaseId and tableId if actingPrincipal has the right
@@ -183,7 +186,8 @@ public interface TablesService {
    */
   void deleteLock(String databaseId, String tableId, String actingPrincipal)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException;
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException;
 
   /**
    * Remove a lock only when its reason matches, using existing lock authorization. An inactive lock
@@ -196,7 +200,8 @@ public interface TablesService {
    */
   void deleteLock(String databaseId, String tableId, LockReason reason, String actingPrincipal)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException;
+          LockConflictException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException;
 
   /**
    * Given a databaseId, return a paginated list of soft deleted {@link TableDto}s.

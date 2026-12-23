@@ -22,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.linkedin.openhouse.common.api.validator.ValidatorConstants;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
+import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.common.security.DummyTokenInterceptor;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.internal.catalog.model.HouseTable;
@@ -345,7 +346,8 @@ abstract class ViewsManagedAuthMatrixBase {
   }
 
   void ensureDatabaseExists()
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          UnsupportedClientOperationException {
     TableDto anchor =
         TableModelConstants.TABLE_DTO
             .toBuilder()

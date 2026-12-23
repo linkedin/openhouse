@@ -8,7 +8,7 @@ import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedExc
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
-import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
+import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
@@ -124,7 +124,8 @@ class SystemOnlyLockPolicyServiceTest {
     "stagedReplace,locked"
   })
   void systemActionCannotChangeSystemOnlyLockFlagOrReason(String operation, String field)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          UnsupportedClientOperationException {
     enableSystemAction();
     LockState changed =
         "reason".equals(field)
@@ -150,7 +151,7 @@ class SystemOnlyLockPolicyServiceTest {
   })
   void systemActionWritesPreserveTheExistingLock(String operation, String omitted)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     enableSystemAction();
     Policies policies;
     switch (omitted) {
@@ -174,7 +175,7 @@ class SystemOnlyLockPolicyServiceTest {
   @ValueSource(strings = {"update", "snapshot"})
   void inactiveSystemOnlyDoesNotAddPolicyPreservationRules(String operation)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     systemOnly = LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build();
     current =
         current
@@ -204,7 +205,7 @@ class SystemOnlyLockPolicyServiceTest {
 
   private void write(String operation, CreateUpdateTableRequestBody request)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
+          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
     switch (operation) {
       case "update":
         tables.putTable(request, "owner", false);
@@ -226,7 +227,8 @@ class SystemOnlyLockPolicyServiceTest {
   }
 
   private TableDto saved()
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          UnsupportedClientOperationException {
     ArgumentCaptor<TableDto> captor = ArgumentCaptor.forClass(TableDto.class);
     verify(repository).save(captor.capture());
     return captor.getValue();

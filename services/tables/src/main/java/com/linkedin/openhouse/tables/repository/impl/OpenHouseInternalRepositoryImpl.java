@@ -134,7 +134,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
   @Timed(metricKey = MetricsConstant.REPO_TABLE_SAVE_TIME)
   @Override
   public TableDto save(TableDto tableDto)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          UnsupportedClientOperationException {
     long startTime = System.currentTimeMillis();
     TableIdentifier tableIdentifier =
         TableIdentifier.of(tableDto.getDatabaseId(), tableDto.getTableId());
@@ -424,7 +425,7 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    * @param writeSchema replacement schema
    */
   protected void validateReplaceTable(TableIdentifier tableIdentifier, Schema writeSchema)
-      throws HistoricPartitionColumnRemovedException {
+      throws HistoricPartitionColumnRemovedException, UnsupportedClientOperationException {
     // A replace is only permitted when RTAS is enabled on the table.
     Table table = catalog.loadTable(tableIdentifier);
     Map<String, String> existingProperties = table.properties();
@@ -591,7 +592,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    * {@link com.linkedin.openhouse.common.exception.handler.OpenHouseExceptionHandler} to deal with
    */
   @WithSpan("InternalRepository.updateEligibilityCheck")
-  protected void updateEligibilityCheck(Table existingTable, TableDto tableDto) {
+  protected void updateEligibilityCheck(Table existingTable, TableDto tableDto)
+      throws UnsupportedClientOperationException {
     if (!skipEligibilityCheck(existingTable.properties(), tableDto.getTableProperties())) {
       // eligibility check is relaxed for request from replication flow since preserved properties
       // & tableType will differ in tableDto and existing table.
@@ -640,7 +642,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    * @param tableDto Container of provided table metadata
    * @param table Container of existing table metadata
    */
-  private void checkIfPreservedTblPropsModified(TableDto tableDto, Table table) {
+  private void checkIfPreservedTblPropsModified(TableDto tableDto, Table table)
+      throws UnsupportedClientOperationException {
     Map<String, String> existingTableProps = table == null ? Maps.newHashMap() : table.properties();
     Map<String, String> providedTableProps =
         tableDto.getTableProperties() == null ? Maps.newHashMap() : tableDto.getTableProperties();
@@ -661,7 +664,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
     }
   }
 
-  private void checkIfTableTypeModified(TableDto tableDto, Table table) {
+  private void checkIfTableTypeModified(TableDto tableDto, Table table)
+      throws UnsupportedClientOperationException {
     Map<String, String> existingTableProps = table == null ? Maps.newHashMap() : table.properties();
     if (existingTableProps.containsKey(getCanonicalFieldName(TABLE_TYPE_KEY))
         && !existingTableProps
@@ -799,7 +803,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
    * Helper method to encapsulate the check for partitionSpec's evolution, mainly for readability of
    * main {@link #save(TableDto)} method.
    */
-  private void checkPartitionSpecEvolution(PartitionSpec newSpec, PartitionSpec oldSpec) {
+  private void checkPartitionSpecEvolution(PartitionSpec newSpec, PartitionSpec oldSpec)
+      throws UnsupportedClientOperationException {
     if (!arePartitionColumnNamesSame(newSpec, oldSpec)) {
       meterRegistry
           .counter(MetricsConstant.REPO_TABLE_UNSUPPORTED_PARTITIONSPEC_EVOLUTION)
