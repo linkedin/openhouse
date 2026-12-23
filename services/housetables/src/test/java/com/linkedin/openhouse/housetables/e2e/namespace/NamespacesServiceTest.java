@@ -12,6 +12,7 @@ import com.linkedin.openhouse.common.exception.EntityConcurrentModificationExcep
 import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.housetables.e2e.HtsDatabaseTestBase;
+import com.linkedin.openhouse.housetables.model.InvalidNamespaceDocumentException;
 import com.linkedin.openhouse.housetables.model.NamespaceMetadata;
 import com.linkedin.openhouse.housetables.model.NamespaceRow;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.NamespaceHtsJdbcRepository;
@@ -129,6 +130,31 @@ class NamespacesServiceTest extends HtsDatabaseTestBase {
     assertThatThrownBy(() -> namespacesService.updateNamespace("namespace_foo", created))
         .isInstanceOf(EntityConcurrentModificationException.class);
     assertThat(namespacesService.getNamespace("namespace_foo")).isEqualTo(response);
+  }
+
+  @Test
+  void testInvalidNamespaceDocumentRejectsUpdateAndPreservesMetadata() throws Exception {
+    NamespaceMetadata created =
+        namespacesService.createNamespace("Namespace_Foo", Map.of("foo", "one"));
+    NamespaceMetadata mismatchedName =
+        NamespaceMetadata.builder()
+            .namespaceUuid(created.getNamespaceUuid())
+            .namespaceName("namespace_foo")
+            .revision(created.getRevision())
+            .properties(Map.of("foo", "two"))
+            .build();
+    assertThatThrownBy(() -> namespacesService.updateNamespace("namespace_foo", mismatchedName))
+        .isInstanceOf(InvalidNamespaceDocumentException.class);
+    NamespaceMetadata missingProperties =
+        NamespaceMetadata.builder()
+            .namespaceUuid(created.getNamespaceUuid())
+            .namespaceName(created.getNamespaceName())
+            .revision(created.getRevision())
+            .properties(null)
+            .build();
+    assertThatThrownBy(() -> namespacesService.updateNamespace("namespace_foo", missingProperties))
+        .isInstanceOf(InvalidNamespaceDocumentException.class);
+    assertThat(namespacesService.getNamespace("namespace_foo")).isEqualTo(created);
   }
 
   @Test

@@ -13,6 +13,7 @@ import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.api.handler.NamespacesApiHandler;
 import com.linkedin.openhouse.housetables.api.spec.response.NamespaceMetadataResponse;
 import com.linkedin.openhouse.housetables.controller.NamespacesController;
+import com.linkedin.openhouse.housetables.model.InvalidNamespaceDocumentException;
 import java.util.Collections;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -106,6 +107,26 @@ class NamespacesControllerFailureTest {
         .andExpect(status().isInternalServerError())
         .andExpect(jsonPath("$.type").value("NamespaceException"))
         .andExpect(jsonPath("$.message").value("Namespace metadata operation failed."))
+        .andExpect(jsonPath("$.cause").doesNotExist());
+  }
+
+  @Test
+  void invalidNamespaceDocumentReturnsBadRequest() throws Exception {
+    NamespacesApiHandler handler = mock(NamespacesApiHandler.class);
+    when(handler.updateNamespace(eq("foo"), any()))
+        .thenThrow(new InvalidNamespaceDocumentException());
+    MockMvcBuilders.standaloneSetup(new NamespacesController(handler))
+        .setMessageConverters(new MappingJackson2HttpMessageConverter())
+        .build()
+        .perform(
+            put("/hts/namespaces/foo")
+                .contentType("application/json")
+                .content(
+                    "{\"namespaceUuid\":\"identifier\",\"namespaceName\":\"wrong\",\"properties\":{},\"revision\":\"1\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.type").value("InvalidRequestException"))
+        .andExpect(jsonPath("$.message").value("Invalid namespace document."))
+        .andExpect(jsonPath("$.stacktrace").doesNotExist())
         .andExpect(jsonPath("$.cause").doesNotExist());
   }
 
