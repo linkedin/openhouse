@@ -643,6 +643,7 @@ class AnalyzerRunnerTest {
     SnapshotExpirationAnalyzer snapshotExpiration =
         new SnapshotExpirationAnalyzer(
             java.util.Set.of(DB),
+            Duration.ofHours(60),
             Duration.ofHours(72),
             Duration.ofHours(12),
             Duration.ofHours(1),

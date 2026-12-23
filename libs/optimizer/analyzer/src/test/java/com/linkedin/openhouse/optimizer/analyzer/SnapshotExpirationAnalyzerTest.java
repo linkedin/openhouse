@@ -20,7 +20,12 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class SnapshotExpirationAnalyzerTest {
   private static final String UUID = "uuid-1";
   private static final TableDto TABLE =
-      TableDto.builder().tableUuid(UUID).databaseName("db1").tableId("tbl1").build();
+      TableDto.builder()
+          .tableUuid(UUID)
+          .databaseName("db1")
+          .tableId("tbl1")
+          .updatedAt(Instant.parse("2026-01-01T00:00:00Z"))
+          .build();
 
   private SnapshotExpirationAnalyzer analyzer;
 
@@ -29,6 +34,7 @@ class SnapshotExpirationAnalyzerTest {
     analyzer =
         new SnapshotExpirationAnalyzer(
             Set.of("db1"),
+            Duration.ofHours(60),
             Duration.ofHours(72),
             Duration.ofHours(12),
             Duration.ofHours(1),
@@ -54,35 +60,53 @@ class SnapshotExpirationAnalyzerTest {
   }
 
   @Test
-  void tableWithoutACommitIsNotQueued71HoursAfterTheLastSuccess() {
+  void tableWithoutACommitIsNotQueued59HoursAfterTheLastSuccess() {
     Instant now = Instant.now();
     TableDto table = TABLE.toBuilder().updatedAt(now.minus(Duration.ofHours(80))).build();
 
     assertThat(
             analyzer.shouldSchedule(
-                table, Optional.empty(), Optional.of(success(now.minus(Duration.ofHours(71)))), 0))
+                table, Optional.empty(), Optional.of(success(now.minus(Duration.ofHours(59)))), 0))
         .isFalse();
   }
 
   @Test
-  void tableWithoutACommitIsQueued72HoursAfterTheLastSuccess() {
+  void tableWithoutACommitIsQueued60HoursAfterTheLastSuccess() {
     Instant now = Instant.now();
     TableDto table = TABLE.toBuilder().updatedAt(now.minus(Duration.ofHours(80))).build();
 
     assertThat(
             analyzer.shouldSchedule(
-                table, Optional.empty(), Optional.of(success(now.minus(Duration.ofHours(72)))), 0))
+                table, Optional.empty(), Optional.of(success(now.minus(Duration.ofHours(60)))), 0))
         .isTrue();
   }
 
   @Test
-  void tableWithoutUpdatedAtCountsAsNotCommitted() {
-    Instant now = Instant.now();
+  void tableWhoseLastAttemptFailedIsNotQueuedWithinTheFailureRetryInterval() {
+    TableOperationsHistoryDto failure =
+        TableOperationsHistoryDto.builder()
+            .id("op-1")
+            .tableUuid(UUID)
+            .operationType(OperationTypeDto.SNAPSHOT_EXPIRATION)
+            .status(HistoryStatusDto.FAILED)
+            .completedAt(Instant.now().minus(Duration.ofMinutes(30)))
+            .build();
 
-    assertThat(
-            analyzer.shouldSchedule(
-                TABLE, Optional.empty(), Optional.of(success(now.minus(Duration.ofHours(13)))), 0))
-        .isFalse();
+    assertThat(analyzer.shouldSchedule(TABLE, Optional.empty(), Optional.of(failure), 1)).isFalse();
+  }
+
+  @Test
+  void tableWhoseLastAttemptFailedIsQueuedAfterTheFailureRetryInterval() {
+    TableOperationsHistoryDto failure =
+        TableOperationsHistoryDto.builder()
+            .id("op-1")
+            .tableUuid(UUID)
+            .operationType(OperationTypeDto.SNAPSHOT_EXPIRATION)
+            .status(HistoryStatusDto.FAILED)
+            .completedAt(Instant.now().minus(Duration.ofHours(2)))
+            .build();
+
+    assertThat(analyzer.shouldSchedule(TABLE, Optional.empty(), Optional.of(failure), 1)).isTrue();
   }
 
   @Test
@@ -122,6 +146,7 @@ class SnapshotExpirationAnalyzerTest {
     SnapshotExpirationAnalyzer allDatabases =
         new SnapshotExpirationAnalyzer(
             Set.of("*"),
+            Duration.ofHours(60),
             Duration.ofHours(72),
             Duration.ofHours(12),
             Duration.ofHours(1),
@@ -156,7 +181,24 @@ class SnapshotExpirationAnalyzerTest {
             () ->
                 new SnapshotExpirationAnalyzer(
                     Set.of("db1"),
+                    Duration.ofHours(60),
                     Duration.ofHours(73),
+                    Duration.ofHours(12),
+                    Duration.ofHours(1),
+                    3,
+                    Duration.ofHours(6),
+                    Duration.ofHours(12)))
+        .isExactlyInstanceOf(InvalidSnapshotExpirationConfigException.class);
+  }
+
+  @Test
+  void refusesABackstopNotShorterThanTheDeadline() {
+    assertThatThrownBy(
+            () ->
+                new SnapshotExpirationAnalyzer(
+                    Set.of("db1"),
+                    Duration.ofHours(72),
+                    Duration.ofHours(72),
                     Duration.ofHours(12),
                     Duration.ofHours(1),
                     3,
@@ -171,6 +213,7 @@ class SnapshotExpirationAnalyzerTest {
             () ->
                 new SnapshotExpirationAnalyzer(
                     Set.of("db1"),
+                    Duration.ofHours(60),
                     Duration.ofHours(72),
                     Duration.ofHours(72),
                     Duration.ofHours(1),
@@ -186,6 +229,7 @@ class SnapshotExpirationAnalyzerTest {
             () ->
                 new SnapshotExpirationAnalyzer(
                     Set.of("db1"),
+                    Duration.ofHours(60),
                     Duration.ofHours(72),
                     Duration.ofHours(12),
                     Duration.ofHours(1),
