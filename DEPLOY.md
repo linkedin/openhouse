@@ -249,29 +249,26 @@ the build. Review the SQL before you deploy.
 
 #### Analyzer Decision Audit
 
-For every table and operation type it evaluates, the Analyzer records one decision with a verdict,
-a reason code such as `NEVER_RUN` or `WITHIN_SUCCESS_INTERVAL`, and operation-specific details such
-as the time of the last successful run. The verdicts and the reasons that produce them are:
+The Analyzer records why it runs or skips each operation on each table it evaluates, in both the
+scheduled Analyzer app and the commit-driven analysis in the Optimizer service.
+
+1. By default, `LoggingAnalyzerDecisionAuditor` writes each decision to its logger at `DEBUG`.
+2. To send decisions elsewhere, register a Spring bean that implements `AnalyzerDecisionAuditor`. It
+   replaces the default in both apps.
+3. Set `OFD_SUCCESS_RETRY_HOURS` and `STATS_SUCCESS_RETRY_HOURS` to the same values in both apps.
+   The Analyzer decides `SKIP` from its success interval, and the Optimizer service writes
+   `next_eligible_at` from its own when a run completes.
+
+Each record carries a verdict, a reason code and operation-specific details such as the time of the
+last successful run:
 
 1. `DISABLED`: `NOT_OPTED_IN` (the table has not opted in) or `REPLICA_TABLE` (the operation runs
    only on primary tables).
-2. `YES`: `NEVER_RUN`, `LAST_RUN_FAILED` or `SUCCESS_INTERVAL_ELAPSED`.
-3. `NO`: `WITHIN_SUCCESS_INTERVAL`.
+2. `RUN`: `NEVER_RUN`, `LAST_RUN_FAILED` or `SUCCESS_INTERVAL_ELAPSED`.
+3. `SKIP`: `WITHIN_SUCCESS_INTERVAL`.
 
-Each reason belongs to one verdict. An analyzer with its own rules adds its reasons as an enum
-implementing `DecisionReason`.
-
-The record describes the Analyzer's judgment. Whether a `YES` produced a `PENDING` row on that pass
-is in `table_operations`.
-
-The Analyzer decides `NO` from its own success interval, and the Optimizer service writes
-`next_eligible_at` from its success interval when a run completes. Set `OFD_SUCCESS_RETRY_HOURS` and
-`STATS_SUCCESS_RETRY_HOURS` to the same values in both apps.
-
-The default `LoggingAnalyzerDecisionAuditor` writes each decision to its logger at `DEBUG`. To send
-decisions elsewhere, register a Spring bean that implements `AnalyzerDecisionAuditor`; it replaces
-the default in both the scheduled Analyzer app and the commit-driven analysis in the Optimizer
-service.
+The record is the Analyzer's judgment. Whether a `RUN` produced a `PENDING` row on that pass is in
+`table_operations`.
 
 #### Hadoop Compatible File System for Tables Service
 

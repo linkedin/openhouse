@@ -497,7 +497,7 @@ class AnalyzerRunnerTest {
   @Test
   void analyze_auditsDisabledDecision_andSkipsScheduling_whenTableNotOptedIn() throws Exception {
     TableStatsRow statsEntity =
-        TableStatsRow.builder().tableUuid("uuid-1").databaseName(DB).build();
+        TableStatsRow.builder().tableUuid("uuid-1").databaseName(DB).tableName("tbl1").build();
 
     TableDto expectedTable = TableDto.fromRow(statsEntity);
 
@@ -534,9 +534,9 @@ class AnalyzerRunnerTest {
   }
 
   @Test
-  void analyze_skipsTable_whenShouldScheduleReturnsFalse() {
+  void analyze_auditsRunDecision_andSkipsPending_whenShouldScheduleReturnsFalse() throws Exception {
     TableStatsRow statsEntity =
-        TableStatsRow.builder().tableUuid("uuid-1").databaseName(DB).build();
+        TableStatsRow.builder().tableUuid("uuid-1").databaseName(DB).tableName("tbl1").build();
 
     TableDto expectedTable = TableDto.fromRow(statsEntity);
 
@@ -571,6 +571,11 @@ class AnalyzerRunnerTest {
 
     runner.analyze(AnalyzeRequest.builder().operationTypes(java.util.Set.of(OFD_TYPE)).build());
 
+    ArgumentCaptor<AnalyzerDecisionEvent> captor =
+        ArgumentCaptor.forClass(AnalyzerDecisionEvent.class);
+    verify(auditor).record(captor.capture());
+    assertThat(captor.getValue().getDecision().getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
+    assertThat(captor.getValue().getDecision().getReason()).isEqualTo(CadenceReason.NEVER_RUN);
     verify(operationsRepo, never()).save(any());
   }
 
@@ -670,7 +675,7 @@ class AnalyzerRunnerTest {
   }
 
   @Test
-  void analyzeTable_auditsYesDecision_withTableIdentity_andWritesPending() throws Exception {
+  void analyzeTable_auditsRunDecision_withTableIdentity_andWritesPending() throws Exception {
     TableDto table =
         TableDto.builder().tableUuid("uuid-1").databaseName(DB).tableId("tbl1").build();
     when(operationsRepo.find(
@@ -700,13 +705,13 @@ class AnalyzerRunnerTest {
     assertThat(event.getDatabaseName()).isEqualTo(DB);
     assertThat(event.getTableName()).isEqualTo("tbl1");
     assertThat(event.getDecidedAt()).isNotNull();
-    assertThat(event.getDecision().getVerdict()).isEqualTo(AnalyzerVerdict.YES);
+    assertThat(event.getDecision().getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
     assertThat(event.getDecision().getReason()).isEqualTo(CadenceReason.NEVER_RUN);
     verify(operationsRepo).save(any(TableOperationsRow.class));
   }
 
   @Test
-  void analyze_auditsNoDecision_andSkipsScheduling_whenAnalyzerSaysNo() throws Exception {
+  void analyze_auditsSkipDecision_andSkipsScheduling_whenAnalyzerSaysSkip() throws Exception {
     TableStatsRow statsEntity =
         TableStatsRow.builder().tableUuid("uuid-1").databaseName(DB).tableName("tbl1").build();
     TableDto expectedTable = TableDto.fromRow(statsEntity);
@@ -737,7 +742,7 @@ class AnalyzerRunnerTest {
     ArgumentCaptor<AnalyzerDecisionEvent> captor =
         ArgumentCaptor.forClass(AnalyzerDecisionEvent.class);
     verify(auditor).record(captor.capture());
-    assertThat(captor.getValue().getDecision().getVerdict()).isEqualTo(AnalyzerVerdict.NO);
+    assertThat(captor.getValue().getDecision().getVerdict()).isEqualTo(AnalyzerVerdict.SKIP);
     assertThat(captor.getValue().getDecision().getReason())
         .isEqualTo(CadenceReason.WITHIN_SUCCESS_INTERVAL);
     assertThat(captor.getValue().getDecision().getDetails())

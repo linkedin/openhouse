@@ -62,16 +62,16 @@ class CadenceBasedStatsCollectionAnalyzerTest {
   }
 
   @Test
-  void decide_isYes_neverRun_whenNoHistory() {
+  void decide_isRun_neverRun_whenNoHistory() {
     AnalyzerDecision decision = analyzer.decide(tableWithProperty(true), Optional.empty());
 
-    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.YES);
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
     assertThat(decision.getReason()).isEqualTo(CadenceReason.NEVER_RUN);
     assertThat(decision.getDetails()).isEmpty();
   }
 
   @Test
-  void decide_isYes_lastRunFailed_whenLatestRunFailed() {
+  void decide_isRun_lastRunFailed_whenLatestRunFailed() {
     Instant completedAt = Instant.now().minusSeconds(60);
 
     AnalyzerDecision decision =
@@ -79,14 +79,14 @@ class CadenceBasedStatsCollectionAnalyzerTest {
             tableWithProperty(true),
             Optional.of(historyWithStatus(HistoryStatusDto.FAILED, completedAt)));
 
-    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.YES);
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
     assertThat(decision.getReason()).isEqualTo(CadenceReason.LAST_RUN_FAILED);
     assertThat(decision.getDetails())
         .isEqualTo(Map.of("lastRunId", "hist-id", "lastRunCompletedAt", completedAt.toString()));
   }
 
   @Test
-  void decide_isYes_successIntervalElapsed_whenLastSuccessOlderThan24h() {
+  void decide_isRun_successIntervalElapsed_whenLastSuccessOlderThan24h() {
     Instant completedAt = Instant.now().minus(Duration.ofHours(25));
 
     AnalyzerDecision decision =
@@ -94,7 +94,7 @@ class CadenceBasedStatsCollectionAnalyzerTest {
             tableWithProperty(true),
             Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, completedAt)));
 
-    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.YES);
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
     assertThat(decision.getReason()).isEqualTo(CadenceReason.SUCCESS_INTERVAL_ELAPSED);
     assertThat(decision.getDetails())
         .isEqualTo(
@@ -108,7 +108,7 @@ class CadenceBasedStatsCollectionAnalyzerTest {
   }
 
   @Test
-  void decide_isNo_withinSuccessInterval_whenLastSuccessWithin24h() {
+  void decide_isSkip_withinSuccessInterval_whenLastSuccessWithin24h() {
     Instant completedAt = Instant.now().minus(Duration.ofHours(23));
 
     AnalyzerDecision decision =
@@ -116,7 +116,7 @@ class CadenceBasedStatsCollectionAnalyzerTest {
             tableWithProperty(true),
             Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, completedAt)));
 
-    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.NO);
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.SKIP);
     assertThat(decision.getReason()).isEqualTo(CadenceReason.WITHIN_SUCCESS_INTERVAL);
     assertThat(decision.getDetails())
         .isEqualTo(

@@ -20,11 +20,11 @@ public class AnalyzerDecisionEvent {
 
   @NonNull OperationTypeDto operationType;
 
-  String tableUuid;
+  @NonNull String tableUuid;
 
-  String databaseName;
+  @NonNull String databaseName;
 
-  String tableName;
+  @NonNull String tableName;
 
   @NonNull AnalyzerDecision decision;
 }

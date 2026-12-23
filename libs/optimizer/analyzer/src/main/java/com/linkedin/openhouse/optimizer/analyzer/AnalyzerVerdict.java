@@ -13,8 +13,8 @@ public enum AnalyzerVerdict {
    * The table needs the operation. The runner then applies the scheduling gates (active op, retry
    * backoff, next eligible time) to decide when a PENDING operation is written.
    */
-  YES,
+  RUN,
 
   /** The table has opted in and does not need the operation now. */
-  NO
+  SKIP
 }

@@ -29,7 +29,7 @@ public interface OperationAnalyzer {
    * evidence. A table that has not opted in to the operation is {@link
    * EligibilityReason#NOT_OPTED_IN}. {@link AnalyzerRunner} records every decision through the
    * {@link AnalyzerDecisionAuditor} and applies the scheduling gates (active op, retry backoff,
-   * next eligible time) and the PENDING write only after a {@link AnalyzerVerdict#YES}.
+   * next eligible time) and the PENDING write only after a {@link AnalyzerVerdict#RUN}.
    *
    * @param table the table entry
    * @param latestHistory the most recent completed run for this (table, type), or empty

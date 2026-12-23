@@ -32,10 +32,10 @@ class CadenceBasedOrphanFilesDeletionAnalyzerTest {
   // --- decide: the OFD opt-in ---
 
   @Test
-  void decide_isYes_neverRun_whenOptedInWithNoHistory() {
+  void decide_isRun_neverRun_whenOptedInWithNoHistory() {
     AnalyzerDecision decision = analyzer.decide(tableWithProperty(true), Optional.empty());
 
-    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.YES);
+    assertThat(decision.getVerdict()).isEqualTo(AnalyzerVerdict.RUN);
     assertThat(decision.getReason()).isEqualTo(CadenceReason.NEVER_RUN);
   }
 

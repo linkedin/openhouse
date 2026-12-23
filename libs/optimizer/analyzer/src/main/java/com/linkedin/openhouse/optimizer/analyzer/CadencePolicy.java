@@ -132,7 +132,7 @@ public class CadencePolicy {
    * </ol>
    *
    * <p>The failure retry interval and backoff decide when a failed table is retried; {@link
-   * #shouldSchedule} applies them after a YES.
+   * #shouldSchedule} applies them after a RUN.
    */
   public AnalyzerDecision decide(Optional<TableOperationsHistoryDto> latestHistory) {
     return latestHistory

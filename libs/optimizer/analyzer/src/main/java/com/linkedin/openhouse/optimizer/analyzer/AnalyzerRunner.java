@@ -265,8 +265,8 @@ public class AnalyzerRunner {
   /**
    * Process phase (shared by the commit-driven {@link #analyzeTable} and the full-scan {@link
    * #analyzeDatabase}): evaluate one {@code (analyzer, table)} against the table's already-loaded
-   * current operation and latest history. The analyzer's decision (DISABLED, YES or NO, with its
-   * reason) is recorded first; after a YES, the scheduling gates (active op, retry backoff, next
+   * current operation and latest history. The analyzer's decision (DISABLED, RUN or SKIP, with its
+   * reason) is recorded first; after a RUN, the scheduling gates (active op, retry backoff, next
    * eligible time) decide whether to persist a PENDING operation on this pass. Keeping this phase
    * separate from the load phase lets the commit path reuse the in-memory stats while sharing the
    * same decision and scheduling gates. Returns whether a PENDING op was created.
@@ -281,7 +281,7 @@ public class AnalyzerRunner {
       Optional<TableOperationsHistoryDto> latestHistory) {
     AnalyzerDecision decision = decide(analyzer, table, latestHistory);
     audit(analyzer, table, decision);
-    if (decision.getVerdict() != AnalyzerVerdict.YES) {
+    if (decision.getVerdict() != AnalyzerVerdict.RUN) {
       return false;
     }
     if (recordExpiryBackoff(analyzer, currentOp)) {
