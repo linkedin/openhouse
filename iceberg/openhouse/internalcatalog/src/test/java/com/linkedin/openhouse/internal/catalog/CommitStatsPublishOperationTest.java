@@ -4,18 +4,11 @@ import static com.linkedin.openhouse.internal.catalog.mapper.HouseTableSerdeUtil
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import org.apache.iceberg.DataOperations;
-import org.apache.iceberg.Snapshot;
-import org.apache.iceberg.SnapshotRef;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.junit.jupiter.api.Assertions;
@@ -102,8 +95,6 @@ public class CommitStatsPublishOperationTest {
     Assertions.assertEquals("tbl", stats.getTableName());
     Assertions.assertNull(stats.getDelta());
     Assertions.assertNull(stats.getTableProperties());
-    Assertions.assertEquals(List.of(), stats.getSnapshots());
-    Assertions.assertEquals(List.of(), stats.getRefs());
   }
 
   @Test
@@ -219,111 +210,6 @@ public class CommitStatsPublishOperationTest {
                 "uuid-123"));
 
     Assertions.assertTrue(publishedForListedDatabase.isEmpty());
-  }
-
-  @Test
-  void testPublishesEverySnapshotWithItsCountsAndEveryRefWithItsLimits() throws Exception {
-    TableMetadata md = metadataWith(propsWith("uuid-123", "true"));
-    Snapshot append = mock(Snapshot.class);
-    when(append.snapshotId()).thenReturn(1L);
-    when(append.parentId()).thenReturn(null);
-    when(append.timestampMillis()).thenReturn(Instant.parse("2026-12-20T12:00:00Z").toEpochMilli());
-    when(append.operation()).thenReturn(DataOperations.APPEND);
-    when(append.summary()).thenReturn(Map.of("added-data-files", "2", "added-records", "100"));
-    Snapshot positionDelete = mock(Snapshot.class);
-    when(positionDelete.snapshotId()).thenReturn(2L);
-    when(positionDelete.parentId()).thenReturn(1L);
-    when(positionDelete.timestampMillis())
-        .thenReturn(Instant.parse("2026-12-21T12:00:00Z").toEpochMilli());
-    when(positionDelete.operation()).thenReturn(DataOperations.DELETE);
-    when(positionDelete.summary()).thenReturn(Map.of("added-delete-files", "1"));
-    Snapshot compaction = mock(Snapshot.class);
-    when(compaction.snapshotId()).thenReturn(3L);
-    when(compaction.parentId()).thenReturn(2L);
-    when(compaction.timestampMillis())
-        .thenReturn(Instant.parse("2026-12-22T12:00:00Z").toEpochMilli());
-    when(compaction.operation()).thenReturn(DataOperations.REPLACE);
-    when(compaction.summary())
-        .thenReturn(
-            Map.of(
-                "added-data-files", "1",
-                "deleted-data-files", "2",
-                "added-records", "99",
-                "deleted-records", "100",
-                "removed-delete-files", "1"));
-    when(md.snapshots()).thenReturn(List.of(append, positionDelete, compaction));
-    Map<String, SnapshotRef> refs = new LinkedHashMap<>();
-    refs.put(
-        "main",
-        SnapshotRef.branchBuilder(3L)
-            .maxSnapshotAgeMs(Duration.ofDays(3).toMillis())
-            .minSnapshotsToKeep(2)
-            .build());
-    refs.put(
-        "audit", SnapshotRef.tagBuilder(1L).maxRefAgeMs(Duration.ofDays(7).toMillis()).build());
-    when(md.refs()).thenReturn(refs);
-
-    op.execute(new PostCommitContext(TABLE, md, CommitType.DATA_UPDATE, "uuid-123"));
-
-    CommitStats stats = published.get(0);
-    Assertions.assertEquals(
-        List.of(
-            CommitStats.Snapshot.builder()
-                .snapshotId(1L)
-                .parentId(Optional.empty())
-                .committedAt(Instant.parse("2026-12-20T12:00:00Z"))
-                .operation(Optional.of("append"))
-                .addedDataFiles(2L)
-                .deletedDataFiles(0L)
-                .addedRecords(100L)
-                .deletedRecords(0L)
-                .addedDeleteFiles(0L)
-                .removedDeleteFiles(0L)
-                .build(),
-            CommitStats.Snapshot.builder()
-                .snapshotId(2L)
-                .parentId(Optional.of(1L))
-                .committedAt(Instant.parse("2026-12-21T12:00:00Z"))
-                .operation(Optional.of("delete"))
-                .addedDataFiles(0L)
-                .deletedDataFiles(0L)
-                .addedRecords(0L)
-                .deletedRecords(0L)
-                .addedDeleteFiles(1L)
-                .removedDeleteFiles(0L)
-                .build(),
-            CommitStats.Snapshot.builder()
-                .snapshotId(3L)
-                .parentId(Optional.of(2L))
-                .committedAt(Instant.parse("2026-12-22T12:00:00Z"))
-                .operation(Optional.of("replace"))
-                .addedDataFiles(1L)
-                .deletedDataFiles(2L)
-                .addedRecords(99L)
-                .deletedRecords(100L)
-                .addedDeleteFiles(0L)
-                .removedDeleteFiles(1L)
-                .build()),
-        stats.getSnapshots());
-    Assertions.assertEquals(
-        List.of(
-            CommitStats.SnapshotRef.builder()
-                .name("audit")
-                .snapshotId(1L)
-                .branch(false)
-                .maxRefAgeMillis(Optional.of(Duration.ofDays(7).toMillis()))
-                .maxSnapshotAgeMillis(Optional.empty())
-                .minSnapshotsToKeep(Optional.empty())
-                .build(),
-            CommitStats.SnapshotRef.builder()
-                .name("main")
-                .snapshotId(3L)
-                .branch(true)
-                .maxRefAgeMillis(Optional.empty())
-                .maxSnapshotAgeMillis(Optional.of(Duration.ofDays(3).toMillis()))
-                .minSnapshotsToKeep(Optional.of(2))
-                .build()),
-        stats.getRefs());
   }
 
   @Test

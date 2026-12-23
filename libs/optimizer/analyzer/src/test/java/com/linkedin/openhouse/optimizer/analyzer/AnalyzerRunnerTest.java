@@ -638,13 +638,12 @@ class AnalyzerRunnerTest {
   }
 
   @Test
-  void databaseScanForSnapshotExpiration_queuesTableWithRemovableDeletedData()
+  void databaseScanForSnapshotExpiration_queuesTableCommittedSinceTheLastSuccess()
       throws InvalidSnapshotExpirationConfigException {
     SnapshotExpirationAnalyzer snapshotExpiration =
         new SnapshotExpirationAnalyzer(
             java.util.Set.of(DB),
             Duration.ofHours(72),
-            Duration.ofHours(48),
             Duration.ofHours(12),
             Duration.ofHours(1),
             3,
@@ -653,38 +652,15 @@ class AnalyzerRunnerTest {
     AnalyzerRunner snapshotExpirationRunner =
         new AnalyzerRunner(List.of(snapshotExpiration), statsRepo, operationsRepo, historyRepo);
     Instant now = Instant.now();
-    // The append is four days old and a delete follows it, so the append still exposes the
-    // deleted rows and is past the three-day default age limit.
+    com.linkedin.openhouse.optimizer.db.OperationType snapshotExpirationDb =
+        com.linkedin.openhouse.optimizer.db.OperationType.SNAPSHOT_EXPIRATION;
     TableStatsRow statsEntity =
         TableStatsRow.builder()
             .tableUuid("uuid-1")
             .databaseName(DB)
             .tableName("tbl1")
-            .snapshots(
-                List.of(
-                    com.linkedin.openhouse.optimizer.db.Snapshot.builder()
-                        .snapshotId(1)
-                        .committedAtMillis(now.minus(Duration.ofDays(4)).toEpochMilli())
-                        .operation("append")
-                        .addedDataFiles(1)
-                        .build(),
-                    com.linkedin.openhouse.optimizer.db.Snapshot.builder()
-                        .snapshotId(2)
-                        .parentId(1L)
-                        .committedAtMillis(now.minus(Duration.ofDays(1)).toEpochMilli())
-                        .operation("delete")
-                        .deletedDataFiles(1)
-                        .build()))
-            .refs(
-                List.of(
-                    com.linkedin.openhouse.optimizer.db.SnapshotRef.builder()
-                        .name("main")
-                        .snapshotId(2)
-                        .branch(true)
-                        .build()))
+            .updatedAt(now.minus(Duration.ofHours(1)))
             .build();
-    com.linkedin.openhouse.optimizer.db.OperationType snapshotExpirationDb =
-        com.linkedin.openhouse.optimizer.db.OperationType.SNAPSHOT_EXPIRATION;
     when(statsRepo.find(eq(Optional.of(DB)), eq(Optional.empty()), eq(Optional.empty()), any()))
         .thenReturn(List.of(statsEntity));
     when(operationsRepo.find(
@@ -698,7 +674,17 @@ class AnalyzerRunnerTest {
             any()))
         .thenReturn(Collections.emptyList());
     when(historyRepo.findLatest(eq(snapshotExpirationDb), any()))
-        .thenReturn(Collections.emptyList());
+        .thenReturn(
+            List.of(
+                TableOperationsHistoryRow.builder()
+                    .id("prior-op")
+                    .tableUuid("uuid-1")
+                    .databaseName(DB)
+                    .tableName("tbl1")
+                    .operationType(snapshotExpirationDb)
+                    .completedAt(now.minus(Duration.ofHours(13)))
+                    .status(com.linkedin.openhouse.optimizer.db.HistoryStatus.SUCCESS)
+                    .build()));
 
     snapshotExpirationRunner.analyze(
         AnalyzeRequest.builder()

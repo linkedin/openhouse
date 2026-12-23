@@ -46,10 +46,7 @@ public class TableDto {
   /** Current table-property map (e.g. maintenance opt-in flags). Never null. */
   @Builder.Default private Map<String, String> tableProperties = Collections.emptyMap();
 
-  /**
-   * Latest stats for this table, including its snapshots and refs. Delta is null when read from the
-   * current-state row.
-   */
+  /** Latest snapshot stats for this table. Delta is null when read from the current-state row. */
   private TableStatsDto stats;
 
   /** When the current snapshot was last written. Stamped server-side on every upsert. */
@@ -98,9 +95,8 @@ public class TableDto {
         .tableId(row.getTableName())
         .tableProperties(
             row.getTableProperties() != null ? row.getTableProperties() : Collections.emptyMap())
-        // table_stats holds the snapshot metrics, snapshots and refs; deltas live on the history
-        // table.
-        .stats(TableStatsDto.fromRow(row))
+        // table_stats holds only the snapshot — deltas live on the history table.
+        .stats(TableStatsDto.fromRows(row.getSnapshot(), null))
         .updatedAt(row.getUpdatedAt())
         .build();
   }
