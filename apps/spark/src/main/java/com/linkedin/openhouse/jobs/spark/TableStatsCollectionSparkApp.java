@@ -69,23 +69,20 @@ public class TableStatsCollectionSparkApp extends BaseTableSparkApp {
     if (icebergStats != null) {
       publishStats(icebergStats);
     } else {
-      log.warn("Skipping stats publishing for table: {} due to collection failure", fqtn);
+      log.warn("Skipping stats publishing for table: {} due to null stats", fqtn);
     }
 
     if (commitEvents != null && !commitEvents.isEmpty()) {
       publishCommitEvents(commitEvents);
     } else {
-      log.warn(
-          "Skipping commit events publishing for table: {} due to collection failure or no events",
-          fqtn);
+      log.info("Skipping commit events publishing for table: {} (no events)", fqtn);
     }
 
     if (partitionEvents != null && !partitionEvents.isEmpty()) {
       publishPartitionEvents(partitionEvents);
     } else {
       log.info(
-          "Skipping partition events publishing for table: {} "
-              + "(unpartitioned table or collection failure or no events)",
+          "Skipping partition events publishing for table: {} (unpartitioned table or no events)",
           fqtn);
     }
 
@@ -93,8 +90,7 @@ public class TableStatsCollectionSparkApp extends BaseTableSparkApp {
       publishPartitionStats(partitionStats);
     } else {
       log.info(
-          "Skipping partition stats publishing for table: {} "
-              + "(unpartitioned table or collection failure or no stats)",
+          "Skipping partition stats publishing for table: {} (unpartitioned table or no stats)",
           fqtn);
     }
   }
@@ -166,8 +162,7 @@ public class TableStatsCollectionSparkApp extends BaseTableSparkApp {
     T result = supplier.get();
     long endTime = System.currentTimeMillis();
 
-    String resultDescription =
-        (result != null) ? resultFormatter.apply(result) : "null (collection failed)";
+    String resultDescription = (result != null) ? resultFormatter.apply(result) : "null";
     log.info(
         "Completed {} for table: {} in {} ms",
         operationName,

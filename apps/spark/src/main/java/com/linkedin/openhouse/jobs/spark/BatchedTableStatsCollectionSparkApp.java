@@ -261,9 +261,10 @@ public class BatchedTableStatsCollectionSparkApp extends BaseSparkApp {
 
     /**
      * Collect and publish stats for a single table, mirroring {@link TableStatsCollectionSparkApp}.
-     * Core table stats are required — a null result is treated as a failed operation (so the
-     * Analyzer's failure cadence retries it). Commit-/partition-level artifacts are best-effort:
-     * empty results are skipped, but a thrown exception fails the operation for this table.
+     * Any collection or publish exception propagates to {@link TableWorker#call()} and fails the
+     * operation for this table so the Analyzer's failure cadence retries it. Empty commit- or
+     * partition-level lists (for example on tables with no commits or unpartitioned tables) are
+     * skipped.
      */
     private void collectAndPublish(String fqtn) {
       IcebergTableStats icebergStats = ops.collectTableStats(fqtn);
