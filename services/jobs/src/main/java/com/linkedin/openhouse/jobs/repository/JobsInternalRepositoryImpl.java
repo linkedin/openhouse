@@ -23,6 +23,7 @@ import org.springframework.retry.support.RetryTemplate;
 import org.springframework.retry.support.RetryTemplateBuilder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -66,7 +67,7 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
   }
 
   @Override
-  public JobDto save(JobDto entity) {
+  public JobDto save(JobDto entity) throws JobsInternalRepositoryTimeoutException {
     CreateUpdateEntityRequestBodyJob createUpdateEntityRequestBodyJob =
         new CreateUpdateEntityRequestBodyJob();
     createUpdateEntityRequestBodyJob.setEntity(
@@ -74,49 +75,68 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
 
     return getHtsRetryTemplate()
         .execute(
-            context ->
-                jobApi
-                    .putJob(createUpdateEntityRequestBodyJob)
-                    .map(EntityResponseBodyJob::getEntity)
-                    .mapNotNull(jobsMapper::toJobDto)
-                    .onErrorResume(this::handleHtsHttpError)
-                    .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                    .get());
+            context -> {
+              Optional<JobDto> result;
+              try {
+                result =
+                    jobApi
+                        .putJob(createUpdateEntityRequestBodyJob)
+                        .map(EntityResponseBodyJob::getEntity)
+                        .mapNotNull(jobsMapper::toJobDto)
+                        .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.empty())
+                        .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS));
+              } catch (IllegalStateException e) {
+                throw e;
+              } catch (RuntimeException e) {
+                throw handleHtsHttpError(Exceptions.unwrap(e));
+              }
+              return result.get();
+            });
   }
 
   @Override
-  public Optional<JobDto> findById(JobDtoPrimaryKey jobDtoPrimaryKey) {
+  public Optional<JobDto> findById(JobDtoPrimaryKey jobDtoPrimaryKey)
+      throws JobsInternalRepositoryTimeoutException {
     return getHtsRetryTemplate()
         .execute(
-            context ->
-                jobApi
+            context -> {
+              try {
+                return jobApi
                     .getJob(jobDtoPrimaryKey.getJobId())
                     .map(EntityResponseBodyJob::getEntity)
                     .mapNotNull(jobsMapper::toJobDto)
                     .switchIfEmpty(Mono.empty())
-                    .onErrorResume(this::handleHtsHttpError)
-                    .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS)));
+                    .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.empty())
+                    .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS));
+              } catch (IllegalStateException e) {
+                throw e;
+              } catch (RuntimeException e) {
+                throw handleHtsHttpError(Exceptions.unwrap(e));
+              }
+            });
   }
 
   @Override
-  public boolean existsById(JobDtoPrimaryKey jobDtoPrimaryKey) {
-    return findById(jobDtoPrimaryKey).isPresent();
-  }
-
-  @Override
-  public Iterable<JobDto> findAll() {
+  public Iterable<JobDto> findAll() throws JobsInternalRepositoryTimeoutException {
     return getHtsRetryTemplate()
         .execute(
-            context ->
-                jobApi
+            context -> {
+              try {
+                return jobApi
                     .getAllJobs(ImmutableMap.of())
                     .map(GetAllEntityResponseBodyJob::getResults)
                     .flatMapMany(Flux::fromIterable)
                     .map(jobsMapper::toJobDto)
-                    .onErrorResume(this::handleHtsHttpError)
+                    .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.empty())
                     .collectList()
                     .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                    .get());
+                    .get();
+              } catch (IllegalStateException e) {
+                throw e;
+              } catch (RuntimeException e) {
+                throw handleHtsHttpError(Exceptions.unwrap(e));
+              }
+            });
   }
 
   private Optional<String> getCurrentVersion(String jobId) {
@@ -136,83 +156,36 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
    * Layer to map web client exceptions {@link WebClientResponseException} to Jobs-table typed
    * exceptions compatible in the context of {@link JobsInternalRepository} actions
    */
-  private Mono<? extends JobDto> handleHtsHttpError(Throwable e) {
-    if (e instanceof WebClientResponseException.NotFound) {
-      return Mono.empty();
-    } else if (e instanceof WebClientResponseException.Conflict) {
-      return Mono.error(new JobsTableConcurrentUpdateException(e.getMessage(), e));
+  private RuntimeException handleHtsHttpError(Throwable e)
+      throws JobsInternalRepositoryTimeoutException {
+    if (e instanceof WebClientResponseException.Conflict) {
+      return new JobsTableConcurrentUpdateException(e.getMessage(), e);
     } else if (e instanceof WebClientResponseException.BadRequest
         || e instanceof WebClientResponseException.Forbidden
         || e instanceof WebClientResponseException.Unauthorized
         || e instanceof WebClientResponseException.TooManyRequests) {
-      return Mono.error(
-          new JobsTableCallerException(
-              "[Client side failure]Error status code for HTS:"
-                  + ((WebClientResponseException) e).getStatusCode(),
-              e));
+      return new JobsTableCallerException(
+          "[Client side failure]Error status code for HTS:"
+              + ((WebClientResponseException) e).getStatusCode(),
+          e);
     } else if (e instanceof WebClientResponseException.InternalServerError
         || e instanceof WebClientResponseException.ServiceUnavailable
         || e instanceof WebClientResponseException.BadGateway) {
-      return Mono.error(
-          new JobsInternalRepositoryUnavailableException(
-              "[Server side failure]Error status code for HTS:"
-                  + ((WebClientResponseException) e).getStatusCode(),
-              e));
+      return new JobsInternalRepositoryUnavailableException(
+          "[Server side failure]Error status code for HTS:"
+              + ((WebClientResponseException) e).getStatusCode(),
+          e);
     } else if (e instanceof WebClientResponseException.GatewayTimeout) {
-      return Mono.error(
-          new JobsInternalRepositoryTimeoutException(
-              "Cannot determine if HTS has persisted the proposed change", e));
+      throw new JobsInternalRepositoryTimeoutException(
+          "Cannot determine if HTS has persisted the proposed change", e);
     } else if (ExceptionUtils.indexOfThrowable(e, DnsNameResolverTimeoutException.class)
         != -1) { // DnsNameResolverTimeoutException appears nested within exception causes and
       // ExceptionUtils class is used to match the occurrence of this failure. Retry is done
       // for this failure using existing retry template.
-      return Mono.error(
-          new JobsInternalRepositoryTimeoutException(
-              "HTS service could not be resolved due to DNS lookup timeout", e));
+      throw new JobsInternalRepositoryTimeoutException(
+          "HTS service could not be resolved due to DNS lookup timeout", e);
     } else {
-      return Mono.error(new RuntimeException("UNKNOWN and unhandled failure from HTS:", e));
+      return new RuntimeException("UNKNOWN and unhandled failure from HTS:", e);
     }
-  }
-
-  /* ----  Implement the following as needed. ---- */
-
-  @Override
-  public Iterable<JobDto> findAllById(Iterable<JobDtoPrimaryKey> jobDtoPrimaryKeys) {
-    throw new UnsupportedOperationException("findAllById is not supported.");
-  }
-
-  @Override
-  public <S extends JobDto> Iterable<S> saveAll(Iterable<S> entities) {
-    throw new UnsupportedOperationException("saveAll is not supported.");
-  }
-
-  @Override
-  public long count() {
-    throw new UnsupportedOperationException("Count is not supported.");
-  }
-
-  @Override
-  public void deleteById(JobDtoPrimaryKey jobDtoPrimaryKey) {
-    throw new UnsupportedOperationException("deleteById is not supported.");
-  }
-
-  @Override
-  public void delete(JobDto entity) {
-    throw new UnsupportedOperationException("Entity deletion is not supported.");
-  }
-
-  @Override
-  public void deleteAllById(Iterable<? extends JobDtoPrimaryKey> jobDtoPrimaryKeys) {
-    throw new UnsupportedOperationException("deleteAllById is not supported.");
-  }
-
-  @Override
-  public void deleteAll(Iterable<? extends JobDto> entities) {
-    throw new UnsupportedOperationException("Entity-deleteAll is not supported.");
-  }
-
-  @Override
-  public void deleteAll() {
-    throw new UnsupportedOperationException("deleteAll is not supported.");
   }
 }

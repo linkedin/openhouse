@@ -10,6 +10,7 @@ import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
 import com.linkedin.openhouse.jobs.api.validator.JobsApiValidator;
 import com.linkedin.openhouse.jobs.dto.mapper.JobsMapper;
 import com.linkedin.openhouse.jobs.model.JobDto;
+import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 import com.linkedin.openhouse.jobs.services.JobsService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -22,7 +23,8 @@ public class OpenHouseJobsApiHandler implements JobsApiHandler {
   @Autowired private JobsMapper mapper;
 
   @Override
-  public ApiResponse<JobResponseBody> get(String jobId) throws NoSuchJobException {
+  public ApiResponse<JobResponseBody> get(String jobId)
+      throws NoSuchJobException, JobsInternalRepositoryTimeoutException {
     return ApiResponse.<JobResponseBody>builder()
         .httpStatus(HttpStatus.OK)
         .responseBody(mapper.toGetJobResponseBody(service.get(jobId)))
@@ -31,7 +33,7 @@ public class OpenHouseJobsApiHandler implements JobsApiHandler {
 
   @Override
   public ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody)
-      throws JobEngineException {
+      throws JobEngineException, JobsInternalRepositoryTimeoutException {
     apiValidator.validateCreateJob(createJobRequestBody);
     JobDto jobDto = service.create(createJobRequestBody);
     return ApiResponse.<JobResponseBody>builder()
@@ -42,7 +44,8 @@ public class OpenHouseJobsApiHandler implements JobsApiHandler {
 
   @Override
   public ApiResponse<Void> cancel(String jobId)
-      throws JobStateConflictException, NoSuchJobException, JobEngineException {
+      throws JobStateConflictException, NoSuchJobException, JobEngineException,
+          JobsInternalRepositoryTimeoutException {
     service.cancel(jobId);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
   }
