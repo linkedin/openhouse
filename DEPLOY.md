@@ -247,6 +247,16 @@ describes MySQL grants that limit a user to the optimizer tables. CI runs the mi
 grants. Production still uses shared credentials. The CI test does not isolate production. Require
 the build. Review the SQL before you deploy.
 
+#### Tables Service for Optimizer
+
+Set `optimizer.catalog.uri` in the REST service and the Analyzer to the Tables Service URL so the
+optimizer can read database properties such as `maintenance.optimizer.stats.enabled`. Set
+`optimizer.catalog.auth-token` when the Tables Service authenticates requests, and
+`optimizer.catalog.trust-store` (or `TRUSTSTORE_LOCATION`) for an HTTPS URL. The token's identity
+needs `GET_TABLE_METADATA`. Without the URI, the optimizer uses table properties only.
+[Enable optimizer stats collection for a database](integrations/java/NAMESPACES.md#enable-optimizer-stats-collection-for-a-database)
+describes how values are inherited and how read failures are handled.
+
 #### Hadoop Compatible File System for Tables Service
 
 To use remote Hadoop compatible filesystem, update the `storage.uri` in [cluster.yaml](infra/recipes/k8s/config/tables/minikube/tables.yaml)

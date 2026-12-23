@@ -34,6 +34,7 @@ import com.linkedin.openhouse.tables.client.model.UpdateAclPoliciesRequestBody;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesRequest;
 import com.linkedin.openhouse.tables.client.model.UpdateNamespacePropertiesResponse;
 import java.net.MalformedURLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -165,6 +166,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
   private static final String VIEWS_ENABLED_PROPERTY = "iceberg-views-enabled";
 
   private static final String NAMESPACE_ROUTE_PREFIX = "openhouse";
+  private static final Duration NAMESPACE_READ_TIMEOUT = Duration.ofSeconds(30);
 
   /** Whether view operations are enabled for this catalog instance (set in {@link #initialize}). */
   private boolean viewsEnabled = false;
@@ -504,11 +506,38 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
 
   /**
    * Loads immutable namespace properties. A missing namespace throws {@link
-   * NoSuchNamespaceException}.
+   * NoSuchNamespaceException} caused by the 404 response. No response within 30 seconds throws
+   * {@link RESTException}.
    */
   @Override
   public Map<String, String> loadNamespaceMetadata(Namespace namespace) {
     return loadNamespaceProperties(namespace);
+  }
+
+  /**
+   * Returns immutable namespace properties, or {@link Optional#empty()} on HTTP 404.
+   *
+   * @throws NamespaceMetadataReadException if the namespace is invalid or the read fails, including
+   *     a timeout after 30 seconds. The cause is the Iceberg exception.
+   */
+  public Optional<Map<String, String>> findNamespaceMetadata(Namespace namespace)
+      throws NamespaceMetadataReadException {
+    try {
+      return Optional.of(loadNamespaceMetadata(namespace));
+    } catch (NoSuchNamespaceException missing) {
+      return Optional.empty();
+    } catch (ValidationException | RESTException failure) {
+      throw new NamespaceMetadataReadException(namespace, failure);
+    }
+  }
+
+  /**
+   * Returns the table value for {@code key}, otherwise the database default, or empty when neither
+   * map defines it. An empty table value is returned as the value.
+   */
+  public static Optional<String> effectiveValue(
+      Map<String, String> tableProperties, Map<String, String> databaseProperties, String key) {
+    return Optional.ofNullable(tableProperties.getOrDefault(key, databaseProperties.get(key)));
   }
 
   /** Deletes namespace metadata and leaves tables and views intact. Returns false on HTTP 404. */
@@ -546,6 +575,7 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
           requireBody(
               namespaceApi
                   .loadNamespaceMetadataV1WithHttpInfo(NAMESPACE_ROUTE_PREFIX, name)
+                  .timeout(NAMESPACE_READ_TIMEOUT)
                   .block());
     } catch (WebClientResponseException.NotFound failure) {
       throw new NoSuchNamespaceException(failure, "Namespace metadata does not exist");
@@ -1001,9 +1031,10 @@ public class OpenHouseCatalog extends BaseMetastoreViewCatalog
     // default is being raised 50 -> 100 as a first step; further tuning (an explicit page size, a
     // bounded/streamed result, or a server-side cap) should be driven by experimentation and
     // tracked separately.
-    // TODO: no response timeout on this (or any) blocking catalog call in this class — a slow or
-    // stuck server hangs the caller. Fix centrally in WebClientFactory (responseTimeout), not per
-    // method; on timeout, fail rather than return a partial list.
+    // TODO: no response timeout on this or any other blocking catalog call in this class except
+    // namespace reads, which stop after NAMESPACE_READ_TIMEOUT. A slow or stuck server hangs the
+    // caller. Fix centrally in WebClientFactory (responseTimeout); on timeout, fail rather than
+    // return a partial list.
     do {
       GetAllViewsResponseBody page =
           viewApi

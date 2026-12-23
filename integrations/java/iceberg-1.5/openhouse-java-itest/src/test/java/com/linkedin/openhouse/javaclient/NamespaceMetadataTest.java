@@ -8,12 +8,15 @@ import com.linkedin.openhouse.gen.tables.client.invoker.ApiClient;
 import com.linkedin.openhouse.relocated.com.fasterxml.jackson.databind.JsonNode;
 import com.linkedin.openhouse.relocated.com.fasterxml.jackson.databind.ObjectMapper;
 import com.linkedin.openhouse.relocated.org.springframework.http.HttpStatus;
+import com.linkedin.openhouse.relocated.org.springframework.web.reactive.function.client.WebClientResponseException;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import okhttp3.mockwebserver.MockResponse;
@@ -59,6 +62,72 @@ class NamespaceMetadataTest {
   @AfterEach
   void teardown() throws IOException {
     tableService.shutdown();
+  }
+
+  @Test
+  void tableValueWinsAndAnEmptyTableValueDoesNotFallBack() {
+    Map<String, String> database = Collections.singletonMap("retention", "30d");
+    assertEquals(
+        Optional.of(""),
+        OpenHouseCatalog.effectiveValue(
+            Collections.singletonMap("retention", ""), database, "retention"));
+    assertEquals(
+        Optional.of("30d"),
+        OpenHouseCatalog.effectiveValue(Collections.emptyMap(), database, "retention"));
+    assertEquals(
+        Optional.empty(),
+        OpenHouseCatalog.effectiveValue(Collections.emptyMap(), database, "missing"));
+  }
+
+  @Test
+  void findNamespaceMetadataReturnsPropertiesOrEmptyAndDeclaresReadFailures() throws Exception {
+    respond(200, "{\"namespace\":[\"sales\"],\"properties\":{\"retention\":\"30d\"}}");
+    assertEquals(
+        Optional.of(Collections.singletonMap("retention", "30d")),
+        catalog.findNamespaceMetadata(Namespace.of("sales")));
+    assertEquals(
+        "/v1/openhouse/namespaces/sales", tableService.takeRequest(1, TimeUnit.SECONDS).getPath());
+    respond(404, "{}");
+    assertEquals(Optional.empty(), catalog.findNamespaceMetadata(Namespace.of("sales")));
+    respond(403, "{}");
+    NamespaceMetadataReadException failure =
+        assertThrows(
+            NamespaceMetadataReadException.class,
+            () -> catalog.findNamespaceMetadata(Namespace.of("sales")));
+    assertTrue(failure.getCause() instanceof ForbiddenException);
+    NamespaceMetadataReadException invalid =
+        assertThrows(
+            NamespaceMetadataReadException.class,
+            () -> catalog.findNamespaceMetadata(Namespace.of("sales", "orders")));
+    assertTrue(invalid.getCause() instanceof ValidationException);
+    assertEquals(3, tableService.getRequestCount());
+  }
+
+  @Test
+  void findNamespaceMetadataFailsWhenTheReadGetsNoResponse() {
+    tableService.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
+    long start = System.nanoTime();
+    NamespaceMetadataReadException failure =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(45),
+            () ->
+                assertThrows(
+                    NamespaceMetadataReadException.class,
+                    () -> catalog.findNamespaceMetadata(Namespace.of("sales"))));
+    assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(30)) >= 0);
+    assertTrue(failure.getCause() instanceof RESTException);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {204, 307, 503})
+  void findNamespaceMetadataFailsWithoutAValidResponseDocument(int status) {
+    respond(status, "");
+    NamespaceMetadataReadException failure =
+        assertThrows(
+            NamespaceMetadataReadException.class,
+            () -> catalog.findNamespaceMetadata(Namespace.of("sales")));
+    assertEquals(RESTException.class, failure.getCause().getClass());
+    assertEquals(1, tableService.getRequestCount());
   }
 
   @Test
@@ -257,6 +326,17 @@ class NamespaceMetadataTest {
               }
             });
     assertEquals(expected, failure.getClass());
+    assertEquals(1, tableService.getRequestCount());
+  }
+
+  @Test
+  void loadNamespaceMetadataPreservesTheNotFoundResponse() {
+    respond(404, "{}");
+    NoSuchNamespaceException failure =
+        assertThrows(
+            NoSuchNamespaceException.class,
+            () -> catalog.loadNamespaceMetadata(Namespace.of("namespace")));
+    assertTrue(failure.getCause() instanceof WebClientResponseException.NotFound);
     assertEquals(1, tableService.getRequestCount());
   }
 

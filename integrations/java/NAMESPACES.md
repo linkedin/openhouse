@@ -1,8 +1,30 @@
 # Java namespace metadata
 
 Use the Iceberg 1.5 `OpenHouseCatalog` to manage optional database-level properties through
-Iceberg's `SupportsNamespaces` API. To read namespace properties, call `loadNamespaceMetadata`.
-Table properties are stored and read separately.
+Iceberg's `SupportsNamespaces` API. To read namespace properties, call `findNamespaceMetadata`.
+It returns `Optional.empty()` on HTTP 404. Other read failures throw the checked
+`NamespaceMetadataReadException`, with the Iceberg exception as its cause.
+`loadNamespaceMetadata` implements Iceberg's `SupportsNamespaces` contract and throws Iceberg
+exceptions directly. Table properties are stored and read separately.
+
+## Which value applies to a table?
+
+A reader that calls `effectiveValue` uses the table value for a key when the table sets it,
+otherwise the database value. An
+empty string is a value: remove the table key to inherit again. The optimizer stats opt-in,
+described under "Enable optimizer stats collection for a database," is currently the only
+such reader.
+
+Apply the rule in memory to properties that are already loaded:
+
+```java
+Map<String, String> databaseProperties =
+    catalog.findNamespaceMetadata(tableId.namespace()).orElse(Collections.emptyMap());
+Optional<String> value =
+    OpenHouseCatalog.effectiveValue(table.properties(), databaseProperties, key);
+```
+
+A database without namespace metadata counts as unset.
 
 ## Supported operations
 
@@ -10,7 +32,8 @@ Table properties are stored and read separately.
 |---|---|
 | `createNamespace(namespace)` | Creates metadata with an empty property map. |
 | `createNamespace(namespace, properties)` | Creates metadata with the supplied properties. |
-| `loadNamespaceMetadata(namespace)` | Returns an immutable property map. Missing metadata throws `NoSuchNamespaceException`. |
+| `loadNamespaceMetadata(namespace)` | Returns an immutable property map. Missing metadata throws `NoSuchNamespaceException`. No response within 30 seconds throws `RESTException`. |
+| `findNamespaceMetadata(namespace)` | Returns the immutable property map or `Optional.empty()` on HTTP 404. Invalid namespaces and other read failures, including timeouts, throw `NamespaceMetadataReadException`. |
 | `setProperties(namespace, updates)` | Applies sparse updates and returns whether the service acknowledged an updated key. |
 | `removeProperties(namespace, removals)` | Removes requested keys and returns whether any key was removed. |
 | `dropNamespace(namespace)` | Deletes the namespace metadata and leaves tables and views intact. Returns `true` on deletion or `false` if the metadata was absent. |
@@ -44,8 +67,9 @@ requests reach the matching Tables Service and HouseTables namespace routes befo
 
 ## Operational behavior
 
-Namespace metadata operations share the Tables Service client, including its timeouts and
-connection-reset retry behavior.
+Namespace metadata operations share the Tables Service client and its connection-reset retry
+behavior. `loadNamespaceMetadata` and `findNamespaceMetadata` fail if no response arrives
+within 30 seconds; other namespace operations wait until the server responds.
 Interruption cancels the pending request and restores the thread's interrupted status.
 
 A failed mutation may have committed even when the response was lost. Load the current metadata
@@ -53,6 +77,48 @@ and compare it with the intended change before submitting another write.
 
 `listNamespaces()` lists namespaces derived from tables, so an empty namespace with metadata
 may be absent from the list. `namespaceExists()` remains unsupported.
+
+## Enable optimizer stats collection for a database
+
+Set `maintenance.optimizer.stats.enabled=true` on the database to opt its tables into
+scheduled collection. A table that sets the key itself shades the database value, so the table
+value always wins. The optimizer treats `"true"` in any letter case as enabled; all other
+values are off. If `analyzer.stats.enabled=false`, collection stays off regardless of either
+value.
+
+| Table value | Database value | Effective value | Stats collection |
+|---|---|---|---|
+| `"false"` | `"true"` | `"false"` | Off for this table |
+| `"true"` | `"false"` or unset | `"true"` | On for this table |
+| Unset | `"true"` | `"true"` | On by inheritance |
+| Unset | `"false"` | `"false"` | Off by inheritance |
+| Unset | Unset | `Optional.empty()` | Off |
+
+A changed table or database value applies to the next analysis of each table that has a stats
+row in the optimizer database. Jobs already queued run as queued. Each scan reads each
+database's values once, before analysis, and shares them across its tables and analyzers.
+Commit-driven analysis reads the committed table's database.
+
+Configure `optimizer.catalog.uri` in both the optimizer service and the standalone analyzer.
+It is the catalog's Tables Service URL for both table and namespace requests. Set
+`optimizer.catalog.auth-token` when the Tables Service authenticates requests; the catalog
+sends it as a bearer token. An HTTPS URL requires `optimizer.catalog.trust-store` or the
+`TRUSTSTORE_LOCATION` environment variable; without either, the service fails to start. The
+catalog identity needs
+`GET_TABLE_METADATA` to read database values.
+
+When the optimizer can't use database values, only table values apply:
+
+| Condition | Tables that inherit the key |
+|---|---|
+| Read fails: no response within 30 seconds, a missing token or privilege, or a trust store that rejects the server certificate | Off until a later read succeeds |
+| `optimizer.catalog.uri` unset | Off |
+| Tables Service without the namespace route returns 404, so the database counts as unset | Off until the route is deployed |
+
+The optimizer logs a warning for each failed read.
+
+Scans read databases one at a time. When the Tables Service stops responding, each read adds
+up to 30 seconds per database before the scan analyzes any table.
 
 ## Version and deployment
 

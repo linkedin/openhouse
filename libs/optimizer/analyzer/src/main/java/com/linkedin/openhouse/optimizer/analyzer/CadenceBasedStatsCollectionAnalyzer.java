@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
+import com.linkedin.openhouse.javaclient.OpenHouseCatalog;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
@@ -24,8 +25,9 @@ import org.springframework.stereotype.Component;
  * All of the following must be true:
  *
  * <ol>
- *   <li><b>Opt-in.</b> The table sets {@code maintenance.optimizer.stats.enabled=true} in its table
- *       properties. Without this flag, the analyzer ignores the table entirely.
+ *   <li><b>Opt-in.</b> The table sets {@code maintenance.optimizer.stats.enabled=true}
+ *       (case-insensitive) or inherits that value from its database. An explicit table value takes
+ *       precedence.
  *   <li><b>No <i>live</i> operation already in flight.</b> If the table has a non-CANCELED
  *       operation row — PENDING or in-progress (SCHEDULING/SCHEDULED) — the scheduler owns it and
  *       the analyzer stays out. A CANCELED row does not block. <b>Exception (deadline):</b> a
@@ -44,11 +46,10 @@ import org.springframework.stereotype.Component;
  *       </ul>
  * </ol>
  *
- * <p>All intervals are configurable via {@code application.properties}. The opt-in property is
- * per-table and managed through the standard table-properties API.
+ * <p>All scheduling intervals are configurable via {@code application.properties}.
  *
  * <p><b>Global toggle.</b> Registered as a bean unless {@code analyzer.stats.enabled=false} (on by
- * default). This deployment-wide flag is distinct from the per-table opt-in property {@code
+ * default). This deployment-wide flag is distinct from the opt-in property {@code
  * maintenance.optimizer.stats.enabled}.
  */
 @Component
@@ -102,7 +103,10 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
 
   @Override
   public boolean isEnabled(TableDto table) {
-    return "true".equals(table.getTableProperties().get(STATS_ENABLED_PROPERTY));
+    return OpenHouseCatalog.effectiveValue(
+            table.getTableProperties(), table.getDatabaseProperties(), STATS_ENABLED_PROPERTY)
+        .map(Boolean::parseBoolean)
+        .orElse(false);
   }
 
   @Override

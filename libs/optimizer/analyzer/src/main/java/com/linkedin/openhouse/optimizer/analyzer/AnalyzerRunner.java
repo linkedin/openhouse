@@ -1,5 +1,7 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
+import com.linkedin.openhouse.javaclient.NamespaceMetadataReadException;
+import com.linkedin.openhouse.javaclient.OpenHouseCatalog;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
@@ -16,6 +18,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.iceberg.catalog.Namespace;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -52,6 +55,7 @@ public class AnalyzerRunner {
   private final TableStatsRepository statsRepo;
   private final TableOperationsRepository operationsRepo;
   private final TableOperationsHistoryRepository historyRepo;
+  private final Optional<OpenHouseCatalog> catalog;
 
   /**
    * Unified, filter-driven entry point. Every dimension of {@link AnalyzeRequest} is an optional
@@ -77,7 +81,8 @@ public class AnalyzerRunner {
       return;
     }
     if (request.getTable().isPresent()) {
-      analyzeTable(request.getTable().get(), selected);
+      TableDto table = request.getTable().get();
+      analyzeTable(table.withDatabaseProperties(loadProperties(table.getDatabaseName())), selected);
       return;
     }
     List<String> dbs =
@@ -87,12 +92,34 @@ public class AnalyzerRunner {
         request.getDatabaseName().orElse("<all databases>"),
         dbs.size(),
         selected.size());
+    Map<String, Map<String, String>> databaseProperties =
+        dbs.stream().collect(Collectors.toMap(db -> db, this::loadProperties));
     selected.forEach(
         analyzer ->
             dbs.forEach(
                 db ->
-                    analyzeDatabase(analyzer, db, request.getTableName(), request.getTableUuid())));
+                    analyzeDatabase(
+                        analyzer,
+                        db,
+                        databaseProperties.get(db),
+                        request.getTableName(),
+                        request.getTableUuid())));
     log.info("Analysis complete for {}", request);
+  }
+
+  private Map<String, String> loadProperties(String database) {
+    if (catalog.isEmpty()) {
+      return Map.of();
+    }
+    try {
+      return catalog.get().findNamespaceMetadata(Namespace.of(database)).orElseGet(Map::of);
+    } catch (NamespaceMetadataReadException failure) {
+      log.warn(
+          "Analyzing database {} with table properties only: namespace lookup failed",
+          database,
+          failure);
+      return Map.of();
+    }
   }
 
   /** Registered analyzers matching {@code operationTypes}; empty filter selects all of them. */
@@ -196,6 +223,7 @@ public class AnalyzerRunner {
   void analyzeDatabase(
       OperationAnalyzer analyzer,
       String databaseName,
+      Map<String, String> databaseProperties,
       Optional<String> tableName,
       Optional<String> tableUuid) {
 
@@ -250,7 +278,7 @@ public class AnalyzerRunner {
                 table ->
                     analyze(
                         analyzer,
-                        table,
+                        table.withDatabaseProperties(databaseProperties),
                         Optional.ofNullable(currentOps.get(table.getTableUuid())),
                         Optional.ofNullable(latestHistory.get(table.getTableUuid()))))
             .count();

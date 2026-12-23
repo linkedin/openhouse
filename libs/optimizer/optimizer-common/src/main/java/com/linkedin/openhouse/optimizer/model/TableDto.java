@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import java.time.Instant;
 import java.util.Collections;
@@ -8,6 +9,8 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
+import lombok.With;
 
 /**
  * An OpenHouse table enriched with stats and properties, built by combining data sources. Consumed
@@ -45,6 +48,14 @@ public class TableDto {
 
   /** Current table-property map (e.g. maintenance opt-in flags). Never null. */
   @Builder.Default private Map<String, String> tableProperties = Collections.emptyMap();
+
+  /**
+   * Properties of the table's database, which supply defaults for keys the table does not set.
+   * {@code AnalyzerRunner} fills this for every table it analyzes. It is empty when no catalog is
+   * configured, the database has no metadata, or the read fails.
+   */
+  @JsonIgnore @ToString.Exclude @With @Builder.Default
+  private Map<String, String> databaseProperties = Map.of();
 
   /** Latest snapshot stats for this table. Delta is null when read from the current-state row. */
   private TableStatsDto stats;
