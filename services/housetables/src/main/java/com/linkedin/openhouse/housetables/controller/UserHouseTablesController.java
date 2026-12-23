@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.controller;
 
 import com.linkedin.openhouse.common.exception.NoSuchEntityException;
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseSoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
@@ -494,7 +495,8 @@ public class UserHouseTablesController {
   public ResponseEntity<EntityResponseBody<UserTable>> restoreUserTable(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
-      @RequestParam(value = "deletedAtMs") long deletedAtMs) {
+      @RequestParam(value = "deletedAtMs") long deletedAtMs)
+      throws NoSuchSoftDeletedUserTableException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse;
     apiResponse =
         softDeletedTablesHtsApiHandler.restoreEntity(
@@ -555,7 +557,7 @@ public class UserHouseTablesController {
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
       @RequestParam(value = "deletedAtMs") long deletedAtMs)
-      throws UnprocessableEntityException {
+      throws NoSuchSoftDeletedUserTableException, UnprocessableEntityException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         softDeletedTablesHtsApiHandler.deleteEntity(
             SoftDeletedUserTableKey.builder()

@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.services;
 
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -215,5 +216,6 @@ public interface TablesService {
    * @param deletedAtMs
    * @param actingPrincipal
    */
-  void restoreTable(String databaseId, String tableId, long deletedAtMs, String actingPrincipal);
+  void restoreTable(String databaseId, String tableId, long deletedAtMs, String actingPrincipal)
+      throws NoSuchSoftDeletedUserTableException;
 }

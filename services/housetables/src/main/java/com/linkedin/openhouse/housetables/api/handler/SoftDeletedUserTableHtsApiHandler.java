@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.housetables.api.spec.model.SoftDeletedUserTableKey;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
@@ -19,7 +20,8 @@ public interface SoftDeletedUserTableHtsApiHandler
   ApiResponse<EntityResponseBody<UserTable>> getEntity(SoftDeletedUserTableKey key);
 
   @Override
-  ApiResponse<Void> deleteEntity(SoftDeletedUserTableKey key) throws UnprocessableEntityException;
+  ApiResponse<Void> deleteEntity(SoftDeletedUserTableKey key)
+      throws NoSuchSoftDeletedUserTableException, UnprocessableEntityException;
 
   /**
    * Restores a soft deleted user table from an entity in a Soft Deleted User Tables to User Tables
@@ -28,7 +30,7 @@ public interface SoftDeletedUserTableHtsApiHandler
    * @return
    */
   ApiResponse<EntityResponseBody<UserTable>> restoreEntity(
-      SoftDeletedUserTableKey softDeletedUserTable);
+      SoftDeletedUserTableKey softDeletedUserTable) throws NoSuchSoftDeletedUserTableException;
 
   /**
    * Lists soft deleted user tables of all databases that are expired, in pages. If more results

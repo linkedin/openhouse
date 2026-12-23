@@ -357,7 +357,8 @@ public class UserTablesServiceImpl implements UserTablesService {
    */
   @Override
   @Transactional
-  public UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAt) {
+  public UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAt)
+      throws NoSuchSoftDeletedUserTableException {
     // Fails fast when the key is already occupied; the insert below guards against a row created
     // after this read.
     Optional<UserTableDto> existingUserTable =

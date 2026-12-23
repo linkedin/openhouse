@@ -10,6 +10,7 @@ import com.linkedin.openhouse.cluster.storage.StorageManager;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
@@ -1098,7 +1099,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testRestoreTable() {
+  public void testRestoreTable() throws NoSuchSoftDeletedUserTableException {
     String restoreDbId = TABLE_DTO.getDatabaseId() + "_restore";
     long deletedAtMs = System.currentTimeMillis();
 

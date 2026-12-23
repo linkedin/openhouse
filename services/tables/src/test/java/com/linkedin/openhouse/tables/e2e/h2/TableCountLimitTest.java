@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
@@ -121,7 +122,7 @@ public class TableCountLimitTest {
   }
 
   @Test
-  void restoreIsRefusedAtLimitAndSucceedsAfterDrop() {
+  void restoreIsRefusedAtLimitAndSucceedsAfterDrop() throws NoSuchSoftDeletedUserTableException {
     String db = newDatabase("restore");
     createTables(db, LIMIT);
     String restored = "t_seed_0";

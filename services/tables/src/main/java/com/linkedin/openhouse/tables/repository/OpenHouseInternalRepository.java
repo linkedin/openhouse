@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.repository;
 
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
 import com.linkedin.openhouse.tables.model.TableDto;
@@ -60,5 +61,6 @@ public interface OpenHouseInternalRepository
 
   void purgeSoftDeletedTableById(TableDtoPrimaryKey tableDtoPrimaryKey, long purgeAfterMs);
 
-  void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey);
+  void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey)
+      throws NoSuchSoftDeletedUserTableException;
 }
