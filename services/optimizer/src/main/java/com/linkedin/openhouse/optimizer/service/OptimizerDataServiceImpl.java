@@ -138,8 +138,22 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
     Instant now = Instant.now();
     String tableUuid = stats.getTableUuid();
 
+    TableStatsRow row =
+        statsRepository
+            .findById(tableUuid)
+            .map(
+                existing ->
+                    existing
+                        .toBuilder()
+                        .databaseName(stats.getDatabaseName())
+                        .tableName(stats.getTableName())
+                        .snapshot(stats.toSnapshotRow())
+                        .tableProperties(stats.getTableProperties())
+                        .updatedAt(now)
+                        .build())
+            .orElse(stats.toBuilder().updatedAt(now).build().toRow());
     // 1. Update the current per-table stats in MySQL (one row per table, upserted in place).
-    TableStatsRow saved = statsRepository.save(stats.toBuilder().updatedAt(now).build().toRow());
+    TableStatsRow saved = statsRepository.save(row);
 
     // 2. Append this commit's stats to the historical stats table. History starts with a short
     //    retention (4 days). In the future we may add an aggregate table holding stats rolled up

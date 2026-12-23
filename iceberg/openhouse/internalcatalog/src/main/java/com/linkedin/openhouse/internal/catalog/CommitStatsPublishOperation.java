@@ -2,7 +2,6 @@ package com.linkedin.openhouse.internal.catalog;
 
 import static com.linkedin.openhouse.internal.catalog.mapper.HouseTableSerdeUtils.getCanonicalFieldName;
 
-import java.time.Instant;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
@@ -158,9 +157,8 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
    * Extract {@link CommitStats} from a successful Iceberg commit. Returns empty when the table has
    * no stable UUID (nothing to key on). Current-state totals and the per-commit {@link
    * CommitStats.Delta} are populated from the current snapshot summary when present; for a commit
-   * with no new snapshot (metadata-only) they are left null, so the publish reports the same
-   * current state as the prior commit. Every commit carries the committed metadata's snapshots,
-   * branches and tags.
+   * with no new snapshot (metadata-only) they are left null, so the publish is properties-only and
+   * reports the same current state as the prior commit.
    *
    * <p>The database/table name is read from the committed {@code openhouse.databaseId} / {@code
    * openhouse.tableId} properties rather than {@code tableIdentifier}, which on a rename still
@@ -192,51 +190,7 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
                     properties.get(getCanonicalFieldName("tableId")), tableIdentifier.name()))
             .tableLocation(committedMetadata.location())
             .tableVersion(properties.get(getCanonicalFieldName("tableVersion")))
-            .tableProperties(Collections.unmodifiableMap(properties))
-            .snapshots(
-                committedMetadata.snapshots().stream()
-                    .map(
-                        snapshot -> {
-                          Map<String, String> summary =
-                              Optional.ofNullable(snapshot.summary())
-                                  .orElse(Collections.emptyMap());
-                          return CommitStats.Snapshot.builder()
-                              .snapshotId(snapshot.snapshotId())
-                              .parentId(Optional.ofNullable(snapshot.parentId()))
-                              .committedAt(Instant.ofEpochMilli(snapshot.timestampMillis()))
-                              .operation(Optional.ofNullable(snapshot.operation()))
-                              .addedDataFiles(
-                                  summaryCount(summary, SnapshotSummary.ADDED_FILES_PROP))
-                              .deletedDataFiles(
-                                  summaryCount(summary, SnapshotSummary.DELETED_FILES_PROP))
-                              .addedRecords(
-                                  summaryCount(summary, SnapshotSummary.ADDED_RECORDS_PROP))
-                              .deletedRecords(
-                                  summaryCount(summary, SnapshotSummary.DELETED_RECORDS_PROP))
-                              .addedDeleteFiles(
-                                  summaryCount(summary, SnapshotSummary.ADDED_DELETE_FILES_PROP))
-                              .removedDeleteFiles(
-                                  summaryCount(summary, SnapshotSummary.REMOVED_DELETE_FILES_PROP))
-                              .build();
-                        })
-                    .collect(Collectors.toList()))
-            .refs(
-                committedMetadata.refs().entrySet().stream()
-                    .sorted(Map.Entry.comparingByKey())
-                    .map(
-                        entry ->
-                            CommitStats.SnapshotRef.builder()
-                                .name(entry.getKey())
-                                .snapshotId(entry.getValue().snapshotId())
-                                .branch(entry.getValue().isBranch())
-                                .maxRefAgeMillis(
-                                    Optional.ofNullable(entry.getValue().maxRefAgeMs()))
-                                .maxSnapshotAgeMillis(
-                                    Optional.ofNullable(entry.getValue().maxSnapshotAgeMs()))
-                                .minSnapshotsToKeep(
-                                    Optional.ofNullable(entry.getValue().minSnapshotsToKeep()))
-                                .build())
-                    .collect(Collectors.toList()));
+            .tableProperties(Collections.unmodifiableMap(properties));
 
     Snapshot currentSnapshot = committedMetadata.currentSnapshot();
     if (currentSnapshot != null) {
@@ -254,14 +208,6 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
                   .build());
     }
     return Optional.of(builder.build());
-  }
-
-  /**
-   * A count from a snapshot summary. Iceberg omits a count of zero, so an absent count is 0; a
-   * malformed one is also 0, as {@link #parseLong} tolerates it.
-   */
-  private static long summaryCount(Map<String, String> summary, String key) {
-    return Optional.ofNullable(parseLong(summary.get(key))).orElse(0L);
   }
 
   /** Parse a summary value to Long, tolerating null/malformed values (returns null). */
