@@ -145,7 +145,7 @@ public class ViewsApiHandlerAuditTest {
 
   @FunctionalInterface
   interface HandlerCall {
-    ApiResponse<?> invoke(ViewsApiHandler handler) throws ViewRequestValidationFailureException;
+    ApiResponse<?> invoke(ViewsApiHandler handler) throws ViewApiException;
   }
 
   static Stream<Arguments> successfulWrites() {
@@ -190,7 +190,7 @@ public class ViewsApiHandlerAuditTest {
   @MethodSource("successfulWrites")
   public void successReturnsTheOriginalResponseAndAuditsItsPointer(
       String route, HttpStatus status, ViewOperationType expectedType, HandlerCall call)
-      throws ViewRequestValidationFailureException {
+      throws ViewApiException {
     boolean drop = expectedType == ViewOperationType.DROP;
     ApiResponse<?> original =
         ApiResponse.builder()
@@ -258,8 +258,8 @@ public class ViewsApiHandlerAuditTest {
       Throwable failure, String expectedCode, String expectedMessage) {
     script.outcome =
         () -> {
-          if (failure instanceof ViewRequestValidationFailureException) {
-            throw (ViewRequestValidationFailureException) failure;
+          if (failure instanceof ViewApiException) {
+            throw (ViewApiException) failure;
           }
           throw unchecked(failure);
         };
@@ -327,7 +327,7 @@ public class ViewsApiHandlerAuditTest {
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   public void sinkFailureIsContainedWithOneAttemptAFixedDiagnosticAndTheFailedAuditMetric(
-      boolean handlerFails) throws ViewRequestValidationFailureException {
+      boolean handlerFails) throws ViewApiException {
     assertTrue(
         Metrics.globalRegistry.getRegistries().contains(meterRegistry),
         "Precondition: this context's meter registry backs the global registry.");
@@ -515,7 +515,7 @@ public class ViewsApiHandlerAuditTest {
 
   @FunctionalInterface
   interface ScriptOutcome {
-    ApiResponse<?> get() throws ViewRequestValidationFailureException;
+    ApiResponse<?> get() throws ViewApiException;
   }
 
   /** The outcome every write of the scripted handler produces next. */
@@ -546,26 +546,24 @@ public class ViewsApiHandlerAuditTest {
 
     @Override
     public ApiResponse<GetViewResponseBody> createView(
-        CreateUpdateViewRequestBody requestBody, String actingPrincipal)
-        throws ViewRequestValidationFailureException {
+        CreateUpdateViewRequestBody requestBody, String actingPrincipal) throws ViewApiException {
       return next();
     }
 
     @Override
     public ApiResponse<GetViewResponseBody> updateView(
-        CreateUpdateViewRequestBody requestBody, String actingPrincipal)
-        throws ViewRequestValidationFailureException {
+        CreateUpdateViewRequestBody requestBody, String actingPrincipal) throws ViewApiException {
       return next();
     }
 
     @Override
     public ApiResponse<Void> deleteView(String databaseId, String viewId, String actingPrincipal)
-        throws ViewRequestValidationFailureException {
+        throws ViewApiException {
       return next();
     }
 
     @SuppressWarnings("unchecked")
-    private <T> ApiResponse<T> next() throws ViewRequestValidationFailureException {
+    private <T> ApiResponse<T> next() throws ViewApiException {
       script.handlerEntry = Instant.now();
       return (ApiResponse<T>) script.outcome.get();
     }

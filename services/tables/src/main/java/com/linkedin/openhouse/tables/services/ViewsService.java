@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.services;
 
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateViewRequestBody;
+import com.linkedin.openhouse.tables.exception.ViewApiException;
 import com.linkedin.openhouse.tables.model.ViewDto;
 import com.linkedin.openhouse.tables.model.ViewListResult;
 import org.springframework.data.util.Pair;
@@ -17,7 +18,7 @@ public interface ViewsService {
    * @param actingPrincipal authenticated user
    * @return the view pointer
    */
-  ViewDto getView(String databaseId, String viewId, String actingPrincipal);
+  ViewDto getView(String databaseId, String viewId, String actingPrincipal) throws ViewApiException;
 
   /**
    * Return at most {@code size} identifier-only views, with non-null results and elements.
@@ -33,7 +34,8 @@ public interface ViewsService {
    * @return one page of identifier-only dtos and its optional continuation token
    */
   ViewListResult getAllViews(
-      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal);
+      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal)
+      throws ViewApiException;
 
   /**
    * Create or replace a view.
@@ -45,7 +47,8 @@ public interface ViewsService {
    *     call created the view rather than replacing it
    */
   Pair<ViewDto, Boolean> putView(
-      CreateUpdateViewRequestBody requestBody, String actingPrincipal, boolean failOnExist);
+      CreateUpdateViewRequestBody requestBody, String actingPrincipal, boolean failOnExist)
+      throws ViewApiException;
 
   /**
    * Delete the view identified by databaseId and viewId if actingPrincipal has the right privilege.
@@ -54,5 +57,5 @@ public interface ViewsService {
    * @param viewId view identifier
    * @param actingPrincipal authenticated user
    */
-  void deleteView(String databaseId, String viewId, String actingPrincipal);
+  void deleteView(String databaseId, String viewId, String actingPrincipal) throws ViewApiException;
 }

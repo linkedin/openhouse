@@ -119,8 +119,7 @@ public class ViewApiExceptionTest {
         new ViewRequestValidationFailureException(
             ViewValidationErrorCode.INVALID_VIEW_DEFINITION, "viewId : cannot be empty");
 
-    ResponseEntity<ErrorResponseBody> response =
-        handler.handleViewRequestValidationFailure(exception);
+    ResponseEntity<ErrorResponseBody> response = handler.handleViewApiException(exception);
 
     Assertions.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
     ErrorResponseBody body = response.getBody();

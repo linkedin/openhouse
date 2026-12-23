@@ -7,6 +7,7 @@ import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateViewRequest
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetAllViewsResponseBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetViewResponseBody;
 import com.linkedin.openhouse.tables.authorization.Privileges;
+import com.linkedin.openhouse.tables.exception.ViewApiException;
 import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
 import com.linkedin.openhouse.tables.exception.ViewValidationErrorCode;
 import io.swagger.v3.oas.annotations.Operation;
@@ -87,7 +88,7 @@ public class ViewsController {
   public ResponseEntity<GetViewResponseBody> getView(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "View ID", required = true) @PathVariable String viewId)
-      throws ViewRequestValidationFailureException {
+      throws ViewApiException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetViewResponseBody> apiResponse =
         viewsApiHandler.getView(databaseId, viewId, extractAuthenticatedUserPrincipal());
@@ -144,7 +145,7 @@ public class ViewsController {
           @RequestParam(name = "sortBy", required = false)
           String sortBy,
       HttpServletRequest request)
-      throws ViewRequestValidationFailureException {
+      throws ViewApiException {
 
     rejectUnsupportedPageParameter(request);
 
@@ -234,7 +235,7 @@ public class ViewsController {
               schema = @Schema(implementation = CreateUpdateViewRequestBody.class))
           @RequestBody
           CreateUpdateViewRequestBody createUpdateViewRequestBody)
-      throws ViewRequestValidationFailureException {
+      throws ViewApiException {
 
     rejectIdentifierMismatch(databaseId, null, createUpdateViewRequestBody);
 
@@ -288,7 +289,7 @@ public class ViewsController {
               schema = @Schema(implementation = CreateUpdateViewRequestBody.class))
           @RequestBody
           CreateUpdateViewRequestBody createUpdateViewRequestBody)
-      throws ViewRequestValidationFailureException {
+      throws ViewApiException {
 
     rejectIdentifierMismatch(databaseId, viewId, createUpdateViewRequestBody);
 
@@ -330,7 +331,7 @@ public class ViewsController {
   public ResponseEntity<Void> deleteView(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "View ID", required = true) @PathVariable String viewId)
-      throws ViewRequestValidationFailureException {
+      throws ViewApiException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         viewsApiHandler.deleteView(databaseId, viewId, extractAuthenticatedUserPrincipal());

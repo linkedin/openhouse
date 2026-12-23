@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -26,7 +27,7 @@ public class ViewPaginationAdapterTest {
   private static final String DATABASE_ID = "dba";
 
   @Test
-  public void onlyViewIdSortIsAcceptedAndMappedToHtsTableId() {
+  public void onlyViewIdSortIsAcceptedAndMappedToHtsTableId() throws ViewApiException {
     RecordingViewPageSource source =
         new RecordingViewPageSource(
             new PageImpl<>(Collections.emptyList(), PageRequest.of(0, 2), 0));
@@ -40,7 +41,7 @@ public class ViewPaginationAdapterTest {
   }
 
   @Test
-  public void changedClientSizesDoNotSkipOrRepeatRows() {
+  public void changedClientSizesDoNotSkipOrRepeatRows() throws ViewApiException {
     RecordingViewPageSource source =
         new RecordingViewPageSource(
             page(0, 2, true, view("a"), view("b")), page(1, 2, false, view("c"), view("d")));
@@ -61,7 +62,8 @@ public class ViewPaginationAdapterTest {
   }
 
   @Test
-  public void emptyNonTerminalSourcePageAdvancesWithoutAssumingFullOffsets() {
+  public void emptyNonTerminalSourcePageAdvancesWithoutAssumingFullOffsets()
+      throws ViewApiException {
     RecordingViewPageSource source =
         new RecordingViewPageSource(
             new PageImpl<>(Collections.emptyList(), PageRequest.of(0, 2), 3),
@@ -75,7 +77,8 @@ public class ViewPaginationAdapterTest {
   }
 
   @Test
-  public void shortNonEmptyNonTerminalSourcePageContinuesFromNextSourcePage() {
+  public void shortNonEmptyNonTerminalSourcePageContinuesFromNextSourcePage()
+      throws ViewApiException {
     RecordingViewPageSource source =
         new RecordingViewPageSource(
             new PageImpl<>(Collections.singletonList(view("a")), PageRequest.of(0, 2), 4),
@@ -89,7 +92,7 @@ public class ViewPaginationAdapterTest {
   }
 
   @Test
-  public void terminalEmptySourcePageReturnsEmptyTerminalResult() {
+  public void terminalEmptySourcePageReturnsEmptyTerminalResult() throws ViewApiException {
     RecordingViewPageSource source =
         new RecordingViewPageSource(
             new PageImpl<>(Collections.emptyList(), PageRequest.of(0, 2), 0));
@@ -197,8 +200,8 @@ public class ViewPaginationAdapterTest {
     return new PageImpl<>(Arrays.asList(views), PageRequest.of(index, size), total);
   }
 
-  private static void assertBadRequest(Runnable action) {
-    ViewApiException thrown = assertThrows(ViewApiException.class, action::run);
+  private static void assertBadRequest(Executable action) {
+    ViewApiException thrown = assertThrows(ViewApiException.class, action);
     assertEquals(HttpStatus.BAD_REQUEST, thrown.getHttpStatus());
   }
 

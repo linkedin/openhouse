@@ -15,7 +15,6 @@ import com.linkedin.openhouse.tables.audit.model.ViewAuditEvent;
 import com.linkedin.openhouse.tables.audit.model.ViewOperationType;
 import com.linkedin.openhouse.tables.exception.ViewApiException;
 import com.linkedin.openhouse.tables.exception.ViewErrorCode;
-import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
 import java.time.Instant;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -181,10 +180,6 @@ public class ViewAuditAspect {
     HttpStatus status;
     if (failure instanceof ViewApiException) {
       ViewErrorCode errorCode = ((ViewApiException) failure).getErrorCode();
-      code = errorCode.name();
-      status = errorCode.getHttpStatus();
-    } else if (failure instanceof ViewRequestValidationFailureException) {
-      ViewErrorCode errorCode = ((ViewRequestValidationFailureException) failure).getErrorCode();
       code = errorCode.name();
       status = errorCode.getHttpStatus();
     } else if (failure instanceof AuthorizationServiceException) {
