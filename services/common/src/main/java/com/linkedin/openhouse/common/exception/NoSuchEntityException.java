@@ -1,14 +1,12 @@
 package com.linkedin.openhouse.common.exception;
 
-import java.util.NoSuchElementException;
-
 /**
  * Exception indicating an entity does not exists.
  *
  * <p>{@link #entityType} identifies the type for ex: "Table" or "Job" {@link #entityUrn} identifier
  * of the entity for ex: "db1.tb1"
  */
-public class NoSuchEntityException extends NoSuchElementException {
+public class NoSuchEntityException extends Exception {
 
   private String entityType;
   private String entityUrn;

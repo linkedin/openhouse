@@ -297,7 +297,7 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   }
 
   @Test
-  public void testSuccessfulViewDeleteIsNoContentWithNoBody() {
+  public void testSuccessfulViewDeleteIsNoContentWithNoBody() throws NoSuchEntityException {
     doReturn(true).when(userTablesService).deleteUserView(DB, "drop_view");
 
     ApiResponse<Void> response = handler.deleteView(key("drop_view"));
@@ -321,7 +321,7 @@ public class OpenHouseUserTableHtsApiHandlerTest {
   // -------------------------------------------------------------------------------------------
 
   @Test
-  public void testPointReadsAnswerOkWithTheCanonicalWireType() {
+  public void testPointReadsAnswerOkWithTheCanonicalWireType() throws NoSuchEntityException {
     doReturn(Optional.of(dto("a_view", EntityType.VIEW)))
         .when(userTablesService)
         .getUserView(DB, "a_view");

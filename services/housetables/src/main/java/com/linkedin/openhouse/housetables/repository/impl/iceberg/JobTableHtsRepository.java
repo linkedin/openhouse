@@ -1,7 +1,6 @@
 package com.linkedin.openhouse.housetables.repository.impl.iceberg;
 
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
-import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.housetables.dto.mapper.JobMapper;
 import com.linkedin.openhouse.housetables.model.JobRow;
 import com.linkedin.openhouse.housetables.model.JobRowPrimaryKey;
@@ -13,7 +12,6 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.commons.compress.utils.Lists;
 import org.apache.iceberg.exceptions.CommitFailedException;
-import org.apache.iceberg.exceptions.NotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -64,11 +62,7 @@ public class JobTableHtsRepository implements HtsRepository<JobRow, JobRowPrimar
 
   @Override
   public void deleteById(JobRowPrimaryKey jobRowPrimaryKey) {
-    try {
-      icebergHtsRepository.deleteById(jobMapper.toJobIcebergRowPrimaryKey(jobRowPrimaryKey));
-    } catch (NotFoundException notFoundException) {
-      throw new NoSuchEntityException("job", jobRowPrimaryKey.toString(), notFoundException);
-    }
+    icebergHtsRepository.deleteById(jobMapper.toJobIcebergRowPrimaryKey(jobRowPrimaryKey));
   }
 
   @Override

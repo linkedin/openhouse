@@ -13,6 +13,7 @@ import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import org.apache.iceberg.exceptions.CommitFailedException;
+import org.apache.iceberg.exceptions.NotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.util.Pair;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -26,7 +27,7 @@ public class JobsServiceImpl implements JobsService {
   @Autowired JobMapper jobMapper;
 
   @Override
-  public JobDto getJob(String jobId) {
+  public JobDto getJob(String jobId) throws NoSuchEntityException {
     JobRow jobRow;
 
     try {
@@ -52,12 +53,16 @@ public class JobsServiceImpl implements JobsService {
   }
 
   @Override
-  public void deleteJob(String jobId) {
+  public void deleteJob(String jobId) throws NoSuchEntityException {
     JobRowPrimaryKey key = JobRowPrimaryKey.builder().jobId(jobId).build();
     if (!htsRepository.existsById(key)) {
       throw new NoSuchEntityException("job", jobId);
     }
-    htsRepository.deleteById(key);
+    try {
+      htsRepository.deleteById(key);
+    } catch (NotFoundException notFoundException) {
+      throw new NoSuchEntityException("job", jobId, notFoundException);
+    }
   }
 
   @Override

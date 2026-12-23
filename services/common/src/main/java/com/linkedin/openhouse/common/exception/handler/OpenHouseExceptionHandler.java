@@ -29,7 +29,6 @@ import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import io.swagger.v3.oas.annotations.Hidden;
 import java.util.Arrays;
-import java.util.NoSuchElementException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -75,15 +74,14 @@ public class OpenHouseExceptionHandler extends ResponseEntityExceptionHandler {
     NoSuchEntityException.class,
     NoSuchSoftDeletedUserTableException.class
   })
-  protected ResponseEntity<ErrorResponseBody> handleEntityNotFound(
-      NoSuchElementException noSuchElementException) {
+  protected ResponseEntity<ErrorResponseBody> handleEntityNotFound(Exception exception) {
     ErrorResponseBody errorResponseBody =
         ErrorResponseBody.builder()
             .status(HttpStatus.NOT_FOUND)
             .error(HttpStatus.NOT_FOUND.getReasonPhrase())
-            .message(noSuchElementException.getMessage())
-            .stacktrace(getAbbreviatedStackTrace(noSuchElementException))
-            .cause(getExceptionCause(noSuchElementException))
+            .message(exception.getMessage())
+            .stacktrace(getAbbreviatedStackTrace(exception))
+            .cause(getExceptionCause(exception))
             .build();
     return buildResponseEntity(errorResponseBody);
   }
