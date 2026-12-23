@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
 import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponseBody;
@@ -57,7 +58,7 @@ public interface HouseTablesApiHandler<K, V> {
    * @param entity The complete entity to be upsert-ed into target House table.
    * @return the row as part of response body that would be returned to the client.
    */
-  ApiResponse<EntityResponseBody<V>> putEntity(V entity);
+  ApiResponse<EntityResponseBody<V>> putEntity(V entity) throws AlreadyExistsException;
 
   /**
    * Function to rename a row in a House Table atomically.
@@ -65,5 +66,6 @@ public interface HouseTablesApiHandler<K, V> {
    * @param fromEntity The object to identify the row to rename.
    * @param toEntity The object to rename the row to.
    */
-  ApiResponse<Void> renameEntity(V fromEntity, V toEntity) throws NoSuchUserTableException;
+  ApiResponse<Void> renameEntity(V fromEntity, V toEntity)
+      throws AlreadyExistsException, NoSuchUserTableException;
 }

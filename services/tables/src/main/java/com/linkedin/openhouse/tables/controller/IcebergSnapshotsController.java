@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.controller;
 
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
@@ -63,9 +64,9 @@ public class IcebergSnapshotsController {
               schema = @Schema(implementation = IcebergSnapshotsRequestBody.class))
           @RequestBody
           IcebergSnapshotsRequestBody icebergsSnapshotRequestBody)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         icebergSnapshotsApiHandler.putIcebergSnapshots(

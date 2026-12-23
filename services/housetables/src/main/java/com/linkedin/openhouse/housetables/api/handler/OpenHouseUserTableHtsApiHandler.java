@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.NoSuchEntityException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
@@ -106,7 +107,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<EntityResponseBody<UserTable>> putEntity(UserTable userTable) {
+  public ApiResponse<EntityResponseBody<UserTable>> putEntity(UserTable userTable)
+      throws AlreadyExistsException {
     userTablesHtsApiValidator.validatePutEntity(userTable);
     return put(userTableService.putUserTable(userTable));
   }
@@ -158,7 +160,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<EntityResponseBody<UserTable>> putView(UserTable userView) {
+  public ApiResponse<EntityResponseBody<UserTable>> putView(UserTable userView)
+      throws AlreadyExistsException {
     userTablesHtsApiValidator.validatePutEntity(userView);
     return put(userTableService.putUserView(userView));
   }
@@ -202,7 +205,7 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
 
   @Override
   public ApiResponse<Void> renameEntity(UserTable fromUserTable, UserTable toUserTable)
-      throws NoSuchUserTableException {
+      throws AlreadyExistsException, NoSuchUserTableException {
     UserTableKey fromUserTableKey =
         UserTableKey.builder()
             .databaseId(fromUserTable.getDatabaseId())

@@ -15,5 +15,8 @@ public interface ToggleStatusesApiHandler
   ApiResponse<Void> deleteEntity(TableToggleStatusKey key);
 
   @Override
+  ApiResponse<EntityResponseBody<ToggleStatus>> putEntity(ToggleStatus entity);
+
+  @Override
   ApiResponse<Void> renameEntity(ToggleStatus fromEntity, ToggleStatus toEntity);
 }

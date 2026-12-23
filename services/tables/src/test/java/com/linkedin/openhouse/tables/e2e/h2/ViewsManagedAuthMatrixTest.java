@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.linkedin.openhouse.common.api.validator.ValidatorConstants;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
@@ -347,8 +348,9 @@ abstract class ViewsManagedAuthMatrixBase {
   }
 
   void ensureDatabaseExists()
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     TableDto anchor =
         TableModelConstants.TABLE_DTO
             .toBuilder()

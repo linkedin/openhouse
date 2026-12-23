@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.api.handler.impl;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
@@ -36,9 +37,9 @@ public class OpenHouseIcebergSnapshotsApiHandler implements IcebergSnapshotsApiH
       String tableId,
       IcebergSnapshotsRequestBody icebergSnapshotRequestBody,
       String tableCreator)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
 
     icebergSnapshotsApiValidator.validatePutSnapshots(
         clusterProperties.getClusterName(), databaseId, tableId, icebergSnapshotRequestBody);

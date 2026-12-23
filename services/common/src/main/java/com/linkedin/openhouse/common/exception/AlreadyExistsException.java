@@ -6,7 +6,7 @@ package com.linkedin.openhouse.common.exception;
  * <p>{@link #entityType} identifies the type for ex: "Table" or "Database" {@link #entityUrn}
  * identifier of the entity for ex: "db1.tb1"
  */
-public class AlreadyExistsException extends RuntimeException {
+public class AlreadyExistsException extends Exception {
   private String entityType;
   private String entityUrn;
   private static final String ERROR_MSG_TEMPLATE = "$ent $id already exists";

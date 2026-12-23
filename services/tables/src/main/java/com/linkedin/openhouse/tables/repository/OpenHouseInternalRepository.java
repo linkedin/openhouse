@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.repository;
 
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
@@ -22,8 +23,9 @@ import org.springframework.stereotype.Repository;
 public interface OpenHouseInternalRepository {
 
   TableDto save(TableDto tableDto)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+      throws AlreadyExistsException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   Optional<TableDto> findById(TableDtoPrimaryKey tableDtoPrimaryKey);
 
@@ -75,5 +77,5 @@ public interface OpenHouseInternalRepository {
   void purgeSoftDeletedTableById(TableDtoPrimaryKey tableDtoPrimaryKey, long purgeAfterMs);
 
   void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey)
-      throws TableCountLimitExceededException;
+      throws AlreadyExistsException, TableCountLimitExceededException;
 }

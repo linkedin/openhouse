@@ -112,10 +112,10 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Mock responses for different databaseIds to emulate different responses.
     switch (databaseId) {
       case "d200":
@@ -143,10 +143,10 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetTableResponseBody>builder()
@@ -191,7 +191,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws NoSuchUserTableException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, NoSuchUserTableException, UnsupportedClientOperationException {
     switch (fromDatabaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

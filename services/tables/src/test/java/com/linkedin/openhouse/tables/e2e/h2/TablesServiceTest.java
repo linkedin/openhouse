@@ -112,9 +112,10 @@ public class TablesServiceTest {
 
   private TableDto verifyPutTableRequest(
       TableDto tableDto, TableDto previousTableDto, boolean isCreate)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     Pair<TableDto, Boolean> putResult;
     putResult =
         tablesService.putTable(buildCreateUpdateTableRequestBody(tableDto), TEST_USER, isCreate);
@@ -127,9 +128,10 @@ public class TablesServiceTest {
   }
 
   private void verifyPutIdenticalTableRequest(TableDto tableDto, TableDto previousTableDto)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     Pair<TableDto, Boolean> putResult;
     putResult = tablesService.putTable(buildCreateUpdateTableRequestBody(tableDto), null, false);
     Assertions.assertEquals(tableDto, previousTableDto);
@@ -149,10 +151,10 @@ public class TablesServiceTest {
 
   @Test
   public void testTableService()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Create Table
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
     TableDto putResultCreateSameDB = verifyPutTableRequest(TABLE_DTO_SAME_DB, null, true);
@@ -203,10 +205,10 @@ public class TablesServiceTest {
 
   @Test
   public void testInvalidSchemaEvolution()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException, IOException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, IOException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Setup: Create the base tableDTO.
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
 
@@ -231,10 +233,10 @@ public class TablesServiceTest {
 
   @Test
   public void testSimpleFieldUpdate()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException, IOException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, IOException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     String baseSchema = ResourceIoHelper.getSchemaJsonFromResource("field_update/base.json");
     TableDto baseResult =
         verifyPutTableRequest(decorateSchemaEvolution(TABLE_DTO, baseSchema), null, true);
@@ -270,10 +272,10 @@ public class TablesServiceTest {
 
   @Test
   public void testTableCreateFailsIfAlreadyExist()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertThrows(
         AlreadyExistsException.class,
@@ -284,10 +286,10 @@ public class TablesServiceTest {
 
   @Test
   public void testTablePutDoesNotFailIfAlreadyExist()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () -> tablesService.putTable(CREATE_TABLE_REQUEST_BODY, TEST_USER, false));
@@ -296,10 +298,10 @@ public class TablesServiceTest {
 
   @Test
   public void testStagedReplaceChecksUpdateTableMetadataPrivilege()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDto =
         TABLE_DTO
             .toBuilder()
@@ -341,10 +343,10 @@ public class TablesServiceTest {
 
   @Test
   public void testTableDeleteAlreadyDeleted()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     tablesService.deleteTable(TABLE_DTO.getDatabaseId(), TABLE_DTO.getTableId(), TEST_USER);
     Assertions.assertThrows(
@@ -361,9 +363,10 @@ public class TablesServiceTest {
    */
   @Test
   public void testTableDeleteSucceedsWhenMetadataJsonIsCorrupted()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, IOException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException, IOException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     TableDto created = verifyPutTableRequest(TABLE_DTO, null, true);
 
     // tableLocation on TableDto is the metadata.json path (file:/<base>/<filename>.metadata.json).
@@ -396,10 +399,10 @@ public class TablesServiceTest {
 
   @Test
   public void testTableExists()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Assertions.assertFalse(
         tablesService.tableExists(TABLE_DTO.getDatabaseId(), TABLE_DTO.getTableId()),
         "tableExists should be false before the table is created");
@@ -421,10 +424,10 @@ public class TablesServiceTest {
    */
   @Test
   public void testTableExistsWhenMetadataJsonIsCorrupted()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException, IOException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, IOException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto created = verifyPutTableRequest(TABLE_DTO, null, true);
 
     try {
@@ -445,10 +448,10 @@ public class TablesServiceTest {
 
   @Test
   public void testTimePartitioning()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Schema schema =
         new Schema(
             Types.NestedField.required(1, "stringId", Types.StringType.get()),
@@ -489,10 +492,10 @@ public class TablesServiceTest {
 
   @Test
   public void testTimePartitioningEvolution()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     Schema schema =
         new org.apache.iceberg.Schema(
             Types.NestedField.required(1, "stringId", Types.StringType.get()),
@@ -557,10 +560,10 @@ public class TablesServiceTest {
 
   @Test
   public void testUpdateAclPoliciesOnTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     verifyPutTableRequest(SHARED_TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () ->
@@ -608,10 +611,10 @@ public class TablesServiceTest {
 
   @Test
   public void testGetAclPoliciesOnTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () ->
@@ -632,10 +635,10 @@ public class TablesServiceTest {
 
   @Test
   public void testGetAclPoliciesForPrincipalOnTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () ->
@@ -656,10 +659,10 @@ public class TablesServiceTest {
 
   @Test
   public void testUpdateAclPoliciesOnUnSharedTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     verifyPutTableRequest(TABLE_DTO, null, true);
 
     Assertions.assertThrows(
@@ -691,10 +694,10 @@ public class TablesServiceTest {
 
   @Test
   public void testTableTypePropertyOnTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // test if default tableType is used if tableType is not defined
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().tableType(null).build();
     Assertions.assertNull(tableDtoCopy.getTableType());
@@ -717,10 +720,10 @@ public class TablesServiceTest {
 
   @Test
   public void testInvalidUpdateTableTypeForExistingTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     // Create Table
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertEquals(putResultCreate.getTableType(), TableType.PRIMARY_TABLE);
@@ -741,10 +744,10 @@ public class TablesServiceTest {
 
   @Test
   public void testReplicaTableCreationWithUUIDFromProperties()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     UUID expectedUUID = UUID.randomUUID();
     TableDto tableDtoCopy =
         TABLE_DTO
@@ -777,10 +780,10 @@ public class TablesServiceTest {
   /** Test replica table permissions: update requires SYSTEM_ADMIN, delete uses DELETE_TABLE. */
   @Test
   public void testReplicaTableUpdateAndDeletePermissions()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     UUID expectedUUID = UUID.randomUUID();
     TableDto tableDtoCopy =
         TABLE_DTO
@@ -834,9 +837,10 @@ public class TablesServiceTest {
 
   @Test
   public void testPrimaryTableUpdateAsNonSystemAdmin()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     Assertions.assertEquals(tableDtoCopy.getTableType(), TableType.PRIMARY_TABLE);
     TableDto putResultCreate = verifyPutTableRequest(tableDtoCopy, null, true);
@@ -854,10 +858,10 @@ public class TablesServiceTest {
 
   @Test
   public void testSearchTablesWithFieldsRequiresGetTableMetadata()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
 
@@ -911,10 +915,10 @@ public class TablesServiceTest {
   /** assert lock is created as policy object on createLock call */
   @Test
   public void testCreateLockOnTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -946,10 +950,10 @@ public class TablesServiceTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   public void conditionalLockConflictsIfCheckedTableIsDropped(boolean recreate)
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto original = verifyPutTableRequest(TABLE_DTO, null, true);
     OpenHouseInternalRepository repository =
         AopTestUtils.getUltimateTargetObject(openHouseInternalRepository);
@@ -1002,10 +1006,10 @@ public class TablesServiceTest {
   /** assert lock is created as policy object on createLock call */
   @Test
   public void testDeleteLockOnTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -1032,10 +1036,10 @@ public class TablesServiceTest {
 
   @Test
   public void testFailedOpsOnLockTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, LockConflictException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -1070,10 +1074,10 @@ public class TablesServiceTest {
 
   @Test
   public void testRenameTable()
-      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, NoSuchUserTableException,
-          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
-          UnsupportedClientOperationException {
+      throws AlreadyExistsException, ClientCapabilityMissingException,
+          HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          NoSuchUserTableException, OpenHouseCommitStateUnknownException,
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
     // Create a table in the same db for conflicts
     TableDto conflictingTable = verifyPutTableRequest(TABLE_DTO_SAME_DB, null, true);
@@ -1219,7 +1223,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testRestoreTable() throws TableCountLimitExceededException {
+  public void testRestoreTable() throws AlreadyExistsException, TableCountLimitExceededException {
     String restoreDbId = TABLE_DTO.getDatabaseId() + "_restore";
     long deletedAtMs = System.currentTimeMillis();
 

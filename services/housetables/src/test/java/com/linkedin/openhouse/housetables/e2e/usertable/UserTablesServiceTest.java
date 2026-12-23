@@ -389,7 +389,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableUpdate() {
+  public void testUserTableUpdate() throws AlreadyExistsException {
     // testTuple1_0 is one of the table that is created from setup method.
     String modifiedLocation = TEST_TUPLE_1_0.get_userTableRow().getMetadataLocation() + "/new";
     String atVersion = TEST_TUPLE_1_0.get_userTableRow().getMetadataLocation();
@@ -419,7 +419,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableRename() throws NoSuchUserTableException {
+  public void testUserTableRename() throws AlreadyExistsException, NoSuchUserTableException {
     // testTuple1_0 is one of the table that is created from setup method.
     String newTableName = TEST_TUPLE_1_0.getTableId() + "_newName";
     String newMetadataLocation = TEST_TUPLE_1_0.getTableLoc() + "_new";
@@ -474,7 +474,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * value merely surviving: NULL in, TABLE out.
    */
   @Test
-  public void testRestoreStampsTheColumnRatherThanWritingNull() throws NoSuchUserTableException {
+  public void testRestoreStampsTheColumnRatherThanWritingNull()
+      throws AlreadyExistsException, NoSuchUserTableException {
     seedLegacyRow(ENTITY_TYPE_DB, "restore_stamps");
     assertThat(readRawEntityType(ENTITY_TYPE_DB, "restore_stamps")).isEmpty();
 
@@ -498,7 +499,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableRestore() {
+  public void testUserTableRestore() throws AlreadyExistsException {
     UserTable searchByTable =
         UserTable.builder().databaseId(TEST_TUPLE_1_0.getDatabaseId()).build();
     int sizeBeforeSoftDelete = userTablesService.getAllUserTables(searchByTable).size();
@@ -993,7 +994,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * miss the occupant, as if the create committed right after it.
    */
   @Test
-  public void testUserTableRestoreRejectsAConcurrentCreate() throws NoSuchUserTableException {
+  public void testUserTableRestoreRejectsAConcurrentCreate()
+      throws AlreadyExistsException, NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -2009,7 +2011,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @ParameterizedTest
   @ValueSource(strings = {"v0_Metadata.json", "v0_métadata.json"})
   public void testStaleUpdateCannotOverwriteRecreatedTableWithReusedRowVersion(String filename)
-      throws NoSuchUserTableException {
+      throws AlreadyExistsException, NoSuchUserTableException {
     String tableId = "recreated_lock_target";
     seedTypedRow(ENTITY_TYPE_DB, tableId, EntityType.TABLE);
     UserTableRow original = findRow(ENTITY_TYPE_DB, tableId);
@@ -2055,7 +2057,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * the loser's occupancy read to the empty result it would have taken. Do not delete as redundant.
    */
   @Test
-  public void testConcurrentCrossTypeFirstCreatesLeaveOneWinnerAndA409Loser() {
+  public void testConcurrentCrossTypeFirstCreatesLeaveOneWinnerAndA409Loser()
+      throws AlreadyExistsException {
     Pair<UserTableDto, Boolean> winner =
         userTablesService.putUserTable(
             UserTable.builder()
@@ -2141,7 +2144,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @ParameterizedTest
   @NullSource
   @ValueSource(strings = {"VIEW", "view", "TABLE", "TaBlE", "UNKNOWN"})
-  public void testPutUserViewAlwaysPersistsViewWhateverTheTransportSays(String declared) {
+  public void testPutUserViewAlwaysPersistsViewWhateverTheTransportSays(String declared)
+      throws AlreadyExistsException {
     Pair<UserTableDto, Boolean> created =
         userTablesService.putUserView(
             UserTable.builder()
@@ -2161,7 +2165,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   @ParameterizedTest
   @NullSource
   @ValueSource(strings = {"TABLE", "table", "VIEW", "ViEw", "UNKNOWN"})
-  public void testPutUserTableAlwaysPersistsTableWhateverTheTransportSays(String declared) {
+  public void testPutUserTableAlwaysPersistsTableWhateverTheTransportSays(String declared)
+      throws AlreadyExistsException {
     Pair<UserTableDto, Boolean> created =
         userTablesService.putUserTable(
             UserTable.builder()
@@ -2179,7 +2184,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   /** Regression guard: the cross-type guard must not over-fire and swallow version semantics. */
   @Test
-  public void testSameTypePutStillRunsVersionLogic() {
+  public void testSameTypePutStillRunsVersionLogic() throws AlreadyExistsException {
     seedTypedRow(ENTITY_TYPE_DB, "same_type", EntityType.TABLE);
     UserTableRow before = findRow(ENTITY_TYPE_DB, "same_type");
 
@@ -2229,7 +2234,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   /** The soft-deleted store has no discriminator, so the restore must reconstruct one. */
   @Test
-  public void testRestoreReconstructsTableType() throws NoSuchUserTableException {
+  public void testRestoreReconstructsTableType()
+      throws AlreadyExistsException, NoSuchUserTableException {
     userTablesService.deleteUserTable(
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 
@@ -2348,7 +2354,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * column proves the literal was written.
    */
   @Test
-  public void testRenameUserTableStampsCanonicalTableOnLegacyRow() throws NoSuchUserTableException {
+  public void testRenameUserTableStampsCanonicalTableOnLegacyRow()
+      throws AlreadyExistsException, NoSuchUserTableException {
     seedLegacyRow(ENTITY_TYPE_DB, "svc_rename_legacy");
     assertThat(readRawEntityType(ENTITY_TYPE_DB, "svc_rename_legacy")).isEmpty();
 

@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.services;
 
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
@@ -84,7 +85,7 @@ public interface UserTablesService {
    *     boolean is set to true if overwritten occurred. This is to differentiate between creation
    *     and update of {@link UserTableDto}.
    */
-  Pair<UserTableDto, Boolean> putUserTable(UserTable userTable);
+  Pair<UserTableDto, Boolean> putUserTable(UserTable userTable) throws AlreadyExistsException;
 
   /**
    * Create or update a view row in House table. The method, not the payload, is the authority on
@@ -92,7 +93,7 @@ public interface UserTablesService {
    *
    * @return the saved DTO, and true when an existing view was overwritten rather than created
    */
-  Pair<UserTableDto, Boolean> putUserView(UserTable userView);
+  Pair<UserTableDto, Boolean> putUserView(UserTable userView) throws AlreadyExistsException;
 
   /**
    * Rename a {@link UserTable} row in House table.
@@ -110,7 +111,7 @@ public interface UserTablesService {
       String toDatabaseId,
       String toTableId,
       String metadataLocation)
-      throws NoSuchUserTableException;
+      throws AlreadyExistsException, NoSuchUserTableException;
 
   /**
    * Restore a soft-deleted user table identified by its databaseId, tableId, and deletedAtMs
@@ -119,7 +120,8 @@ public interface UserTablesService {
    * @param tableId
    * @param deletedAtMs
    */
-  UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAtMs);
+  UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAtMs)
+      throws AlreadyExistsException;
 
   /**
    * Delete soft deleted user tables given a databaseId, tableId that are older than the given

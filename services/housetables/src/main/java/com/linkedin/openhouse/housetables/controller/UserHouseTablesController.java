@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.controller;
 
+import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseSoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
@@ -258,7 +259,8 @@ public class UserHouseTablesController {
               description = "Request containing details of the User Table to be created/updated",
               required = true)
           @RequestBody
-          CreateUpdateEntityRequestBody<UserTable> createUpdateTableRequestBody) {
+          CreateUpdateEntityRequestBody<UserTable> createUpdateTableRequestBody)
+      throws AlreadyExistsException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.putEntity(
             htsEntityTypeValidator.normalize(
@@ -287,7 +289,7 @@ public class UserHouseTablesController {
       @RequestParam(value = "toDatabaseId") String toDatabaseId,
       @RequestParam(value = "toTableId") String toTableId,
       @RequestParam(value = "metadataLocation") String metadataLocation)
-      throws NoSuchUserTableException {
+      throws AlreadyExistsException, NoSuchUserTableException {
     UserTable fromUserTable =
         UserTable.builder().databaseId(fromDatabaseId).tableId(fromTableId).build();
     UserTable toUserTable =
@@ -401,7 +403,8 @@ public class UserHouseTablesController {
               description = "Request containing details of the User View to be created/updated",
               required = true)
           @RequestBody
-          CreateUpdateEntityRequestBody<UserTable> createUpdateViewRequestBody) {
+          CreateUpdateEntityRequestBody<UserTable> createUpdateViewRequestBody)
+      throws AlreadyExistsException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.putView(
             htsEntityTypeValidator.normalize(
@@ -494,7 +497,8 @@ public class UserHouseTablesController {
   public ResponseEntity<EntityResponseBody<UserTable>> restoreUserTable(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
-      @RequestParam(value = "deletedAtMs") long deletedAtMs) {
+      @RequestParam(value = "deletedAtMs") long deletedAtMs)
+      throws AlreadyExistsException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse;
     apiResponse =
         softDeletedTablesHtsApiHandler.restoreEntity(
