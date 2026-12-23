@@ -10,6 +10,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
+import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
@@ -132,7 +133,7 @@ class LockEvaluationServiceTest {
   void readAndOrdinaryWriteMatrix(String reason, String header, boolean canRead, boolean canWrite)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     lock(reason);
     declaration(header);
     if (canRead) {
@@ -173,7 +174,7 @@ class LockEvaluationServiceTest {
   void systemOnlyReplacementAndRenameRequireDeclaration(String operation, boolean enabled)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     lock("SYSTEM_ONLY");
     declaration(enabled ? "SYSTEM" : null);
     if (enabled) {
@@ -195,7 +196,7 @@ class LockEvaluationServiceTest {
   @ValueSource(strings = {"SYSTEM", "USER"})
   void systemOnlyDetailsNeverPrecedeReadOrWriteAuthorization(String actionType)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     lock("SYSTEM_ONLY");
     declaration(actionType);
     permissions.remove(Privileges.GET_TABLE_METADATA);
@@ -213,7 +214,7 @@ class LockEvaluationServiceTest {
   void systemOnlySystemActionRequiresDataPermissionsNotLockAdmin()
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     lock("SYSTEM_ONLY");
     declaration("SYSTEM");
     permissions.remove(Privileges.LOCK_ADMIN);
@@ -226,7 +227,7 @@ class LockEvaluationServiceTest {
   @Test
   void legacyDeclarationKeepsLockAdminReadsAndPreAuthorizationWriteDenials()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     lock("LEGACY");
     declaration("SYSTEM");
     permissions.remove(Privileges.LOCK_ADMIN);
@@ -260,7 +261,8 @@ class LockEvaluationServiceTest {
   @Test
   void handlerMakesTheFinalSystemOnlyDecision()
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     current = current.toBuilder().tableCreator("creator").build();
     lock("SYSTEM_ONLY");
     declaration("system");
@@ -335,7 +337,7 @@ class LockEvaluationServiceTest {
   void messageDoesNotChooseTheLockReasonAndInactiveLocksDoNotBlock()
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     current =
         current
             .toBuilder()
@@ -402,7 +404,8 @@ class LockEvaluationServiceTest {
 
   private void snapshotWrite(boolean replace)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     snapshots.putIcebergSnapshots(
         "db",
         "table",
@@ -416,7 +419,7 @@ class LockEvaluationServiceTest {
   private void write(String operation)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     switch (operation) {
       case "tableReplace":
         tables.putTable(request().toBuilder().stageReplace(true).build(), "owner", true);
@@ -434,7 +437,7 @@ class LockEvaluationServiceTest {
 
   private void assertSavedLocks(int count)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     ArgumentCaptor<TableDto> saved = ArgumentCaptor.forClass(TableDto.class);
     verify(repository, times(count)).save(saved.capture());
     for (TableDto dto : saved.getAllValues()) {

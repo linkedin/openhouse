@@ -13,6 +13,7 @@ import com.linkedin.openhouse.common.api.validator.ValidatorConstants;
 import com.linkedin.openhouse.common.audit.AuditHandler;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
+import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.common.security.DummyTokenInterceptor;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
@@ -749,7 +750,7 @@ public class ViewsServiceH2IntegrationTest {
 
   private void ensureDatabaseExists()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto anchor =
         TableModelConstants.TABLE_DTO
             .toBuilder()

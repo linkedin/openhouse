@@ -8,6 +8,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
+import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
@@ -203,7 +204,7 @@ public class TablesController {
           CreateUpdateTableRequestBody createUpdateTableRequestBody)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.createTable(
@@ -247,7 +248,7 @@ public class TablesController {
           CreateUpdateTableRequestBody createUpdateTableRequestBody)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.updateTable(
@@ -444,7 +445,7 @@ public class TablesController {
           CreateUpdateLockRequestBody createUpdateLockRequestBody)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.createLock(
@@ -473,7 +474,7 @@ public class TablesController {
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(databaseId, tableId, extractAuthenticatedUserPrincipal());
     return new ResponseEntity<>(
@@ -503,7 +504,7 @@ public class TablesController {
           LockReason reason)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(
             databaseId, tableId, reason, extractAuthenticatedUserPrincipal());
@@ -603,7 +604,8 @@ public class TablesController {
       @Parameter(description = "Table ID") @PathVariable String tableId,
       @Parameter(description = "Deleted at timestamp in milliseconds")
           @RequestParam(value = "deletedAtMs")
-          long deletedAtMs) {
+          long deletedAtMs)
+      throws TableCountLimitExceededException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.restoreTable(
             databaseId, tableId, deletedAtMs, extractAuthenticatedUserPrincipal());

@@ -11,6 +11,7 @@ import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
+import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
@@ -38,7 +39,7 @@ class TablesLockServiceTest {
   @BeforeEach
   void setUp()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     service = new TablesServiceImpl();
     service.openHouseInternalRepository = mock(OpenHouseInternalRepository.class);
     service.authorizationUtils = mock(AuthorizationUtils.class);
@@ -62,7 +63,8 @@ class TablesLockServiceTest {
   @ValueSource(booleans = {true, false})
   void unlockRequiresLockAdminBeforeMutation(boolean reasonTargeted)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     withLock(
         reasonTargeted
             ? systemOnlyLock()
@@ -88,7 +90,7 @@ class TablesLockServiceTest {
   void systemOnlyUsesExistingLockAuthorizationAndMetadataVersion()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     TableDto saved = savedTable();
     assertEquals(LockReason.SYSTEM_ONLY, saved.getPolicies().getLockState().getReason());
@@ -103,7 +105,7 @@ class TablesLockServiceTest {
   void conditionalLockUsesTheCheckedMetadataVersion(String uuid, Long created)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     service.createLock("db", "table", conditionalRequest(uuid, created), OWNER);
     TableDto saved = savedTable();
     assertEquals("metadata-v1", saved.getTableVersion());
@@ -114,7 +116,7 @@ class TablesLockServiceTest {
   @CsvSource({"replacement-uuid,123", "original-uuid,124", "replacement-uuid,", ",124"})
   void conditionalLockRejectsChangedIdentityBeforeIdempotentSuccess(String uuid, Long created)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     assertThrows(
         EntityConcurrentModificationException.class,
@@ -126,7 +128,7 @@ class TablesLockServiceTest {
   @CsvSource({"replacement,124", "' ',0"})
   void conditionalLockChecksAuthorizationBeforeIdentity(String uuid, Long created)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     doThrow(new AccessDeniedException("denied"))
         .when(service.authorizationUtils)
@@ -141,7 +143,7 @@ class TablesLockServiceTest {
   @CsvSource({"' ',", ",0", "original-uuid,-1"})
   void invalidLockPreconditionsCannotBecomeAnUnconditionalLock(String uuid, Long created)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     assertThrows(
         RequestValidationFailureException.class,
         () -> service.createLock("db", "table", conditionalRequest(uuid, created), OWNER));
@@ -152,7 +154,7 @@ class TablesLockServiceTest {
   void matchingSystemOnlyCreationIsIdempotent()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     verify(service.authorizationUtils).checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
@@ -163,7 +165,7 @@ class TablesLockServiceTest {
   @ValueSource(booleans = {true, false})
   void activeLockReasonsCannotReplaceEachOther(boolean existingSystemOnly)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(
         existingSystemOnly
             ? systemOnlyLock()
@@ -185,7 +187,7 @@ class TablesLockServiceTest {
   void legacyStillUpdatesLegacy()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.createLock("db", "table", legacyRequest(), OWNER);
     LockState lock = savedTable().getPolicies().getLockState();
@@ -196,7 +198,7 @@ class TablesLockServiceTest {
   @Test
   void legacyDeleteRefusesSystemOnly()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(true).reason(LockReason.SYSTEM_ONLY).build());
     LockConflictException exception =
         assertThrows(LockConflictException.class, () -> service.deleteLock("db", "table", OWNER));
@@ -210,7 +212,7 @@ class TablesLockServiceTest {
   void legacyDeleteStillRemovesNullReasonLock()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.deleteLock("db", "table", OWNER);
     assertNull(savedTable().getPolicies().getLockState());
@@ -219,7 +221,7 @@ class TablesLockServiceTest {
   @Test
   void lockAdministrationStillRequiresLockAdmin()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     doThrow(new AccessDeniedException("denied"))
         .when(service.authorizationUtils)
         .checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
@@ -240,7 +242,7 @@ class TablesLockServiceTest {
   @Test
   void reasonTargetedUnlockRejectsMismatchedReason()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     LockConflictException exception =
         assertThrows(
@@ -254,7 +256,7 @@ class TablesLockServiceTest {
   void reasonTargetedUnlockIsANoOpWhenInactive()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, OWNER);
     verify(service.openHouseInternalRepository, never()).save(any());
@@ -264,7 +266,7 @@ class TablesLockServiceTest {
   void reasonTargetedUnlockUsesExistingAuthorizationAndMetadataVersion()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, "another-admin");
     TableDto saved = savedTable();
@@ -278,7 +280,7 @@ class TablesLockServiceTest {
   @Test
   void reasonTargetedUnlockChecksAuthorizationBeforeReason()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     doThrow(new AccessDeniedException("denied"))
         .when(service.authorizationUtils)
@@ -294,7 +296,7 @@ class TablesLockServiceTest {
   @Test
   void reasonTargetedUnlockStillRefusesReplicas()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     table = table.toBuilder().tableType(TableType.REPLICA_TABLE).build();
     assertThrows(
@@ -341,7 +343,7 @@ class TablesLockServiceTest {
 
   private TableDto savedTable()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     ArgumentCaptor<TableDto> captor = ArgumentCaptor.forClass(TableDto.class);
     verify(service.openHouseInternalRepository).save(captor.capture());
     return captor.getValue();

@@ -9,6 +9,7 @@ import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedExc
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
+import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
@@ -126,7 +127,7 @@ class SystemOnlyLockPolicyServiceTest {
   })
   void systemActionCannotChangeSystemOnlyLockFlagOrReason(String operation, String field)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     enableSystemAction();
     LockState changed =
         "reason".equals(field)
@@ -153,7 +154,7 @@ class SystemOnlyLockPolicyServiceTest {
   void systemActionWritesPreserveTheExistingLock(String operation, String omitted)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     enableSystemAction();
     Policies policies;
     switch (omitted) {
@@ -178,7 +179,7 @@ class SystemOnlyLockPolicyServiceTest {
   void inactiveSystemOnlyDoesNotAddPolicyPreservationRules(String operation)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     systemOnly = LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build();
     current =
         current
@@ -209,7 +210,7 @@ class SystemOnlyLockPolicyServiceTest {
   private void write(String operation, CreateUpdateTableRequestBody request)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     switch (operation) {
       case "update":
         tables.putTable(request, "owner", false);
@@ -232,7 +233,7 @@ class SystemOnlyLockPolicyServiceTest {
 
   private TableDto saved()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException {
+          TableCountLimitExceededException, UnsupportedClientOperationException {
     ArgumentCaptor<TableDto> captor = ArgumentCaptor.forClass(TableDto.class);
     verify(repository).save(captor.capture());
     return captor.getValue();

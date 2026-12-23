@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.repository;
 
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
+import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
@@ -22,7 +23,7 @@ public interface OpenHouseInternalRepository {
 
   TableDto save(TableDto tableDto)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          UnsupportedClientOperationException;
+          TableCountLimitExceededException, UnsupportedClientOperationException;
 
   Optional<TableDto> findById(TableDtoPrimaryKey tableDtoPrimaryKey);
 
@@ -73,5 +74,6 @@ public interface OpenHouseInternalRepository {
 
   void purgeSoftDeletedTableById(TableDtoPrimaryKey tableDtoPrimaryKey, long purgeAfterMs);
 
-  void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey);
+  void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey)
+      throws TableCountLimitExceededException;
 }

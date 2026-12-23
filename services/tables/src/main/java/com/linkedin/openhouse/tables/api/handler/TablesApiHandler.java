@@ -7,6 +7,7 @@ import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
+import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -89,7 +90,7 @@ public interface TablesApiHandler {
       String tableCreator)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException;
+          TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
    * Function to Create/Update Table Resource in a given databaseId
@@ -106,7 +107,7 @@ public interface TablesApiHandler {
       String tableCreatorUpdator)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
           InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException;
+          TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
    * Function to Delete a Table Resource identified by tableId in a given databaseId
@@ -191,7 +192,7 @@ public interface TablesApiHandler {
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException;
+          TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
    * Function to Delete a Table lock Resource identified by tableId in a given databaseId
@@ -204,7 +205,7 @@ public interface TablesApiHandler {
   ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException;
+          TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
    * Remove a table lock only when its reason matches, using existing lock authorization.
@@ -219,7 +220,7 @@ public interface TablesApiHandler {
       String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
           LockConflictException, OpenHouseCommitStateUnknownException,
-          UnsupportedClientOperationException;
+          TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
    * Function to perform a paginated search on soft deleted tables in a given database ID, with
@@ -258,5 +259,6 @@ public interface TablesApiHandler {
    * @return Empty response on successful restore
    */
   ApiResponse<Void> restoreTable(
-      String databaseId, String tableId, long deletedAtMs, String actingPrincipal);
+      String databaseId, String tableId, long deletedAtMs, String actingPrincipal)
+      throws TableCountLimitExceededException;
 }
