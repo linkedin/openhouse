@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.SnapshotSummary;
@@ -27,8 +28,8 @@ import org.apache.iceberg.catalog.TableIdentifier;
  * timeout-guarded envelope.
  *
  * <p><b>Enablement.</b> A commit is published only when the global runner switch {@code
- * cluster.tables.postcommit.enabled} (owns the seam) is on, and the table is enabled. Table
- * configuration shades database configuration:
+ * cluster.tables.postcommit.enabled} (owns the seam) is on and the table is enabled. The table
+ * property shades the deployment's published databases:
  *
  * <ul>
  *   <li><b>Table property</b> {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP}. When the table sets
@@ -38,8 +39,8 @@ import org.apache.iceberg.catalog.TableIdentifier;
  *       users and would make the gate un-settable.
  *   <li><b>Published database</b>: a table that leaves the property unset is published when the
  *       deployment constructs this operation with the table's database, or with {@value
- *       #ALL_DATABASES} for every database. The table's database is the committed {@code
- *       openhouse.databaseId}, so a rename is checked against the database the table moves to.
+ *       #ALL_DATABASES} for every database. A rename is published when either the database the
+ *       table leaves or the database it moves to is listed, so the optimizer sees the new name.
  * </ul>
  *
  * <p>A {@link CommitType#DROP} is published like any other change, as {@link CommitStats} with only
@@ -65,8 +66,8 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
   private final CommitStatsPublisher publisher;
 
   /**
-   * Lower-cased database names whose tables are published unless they set {@value
-   * #COMMIT_STATS_COLLECTION_ENABLED_PROP}, or {@value #ALL_DATABASES}.
+   * Lower-cased database names, or {@value #ALL_DATABASES}, whose tables are published when they
+   * leave {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP} unset.
    */
   private final Set<String> publishedDatabases;
 
@@ -109,24 +110,22 @@ public class CommitStatsPublishOperation implements PostCommitOperation {
   }
 
   /**
-   * The table's {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP} decides when it is set; a table that
-   * leaves it unset is published when its database is published.
+   * The table's {@value #COMMIT_STATS_COLLECTION_ENABLED_PROP} decides when it is set. A table that
+   * leaves it unset is published when the committed database or the identifier's namespace is
+   * listed. The two differ only on a rename, where the namespace is the database the table leaves.
    */
   private boolean isPublished(TableIdentifier tableIdentifier, TableMetadata committedMetadata) {
-    return Optional.ofNullable(committedMetadata)
-        .map(TableMetadata::properties)
-        .map(
-            properties ->
-                Optional.ofNullable(properties.get(COMMIT_STATS_COLLECTION_ENABLED_PROP))
-                    .map(Boolean::parseBoolean)
-                    .orElseGet(
-                        () -> isDatabasePublished(databaseName(tableIdentifier, properties))))
-        .orElse(false);
-  }
-
-  private boolean isDatabasePublished(String databaseName) {
-    return publishedDatabases.contains(ALL_DATABASES)
-        || publishedDatabases.contains(databaseName.toLowerCase(Locale.ROOT));
+    Map<String, String> properties = committedMetadata.properties();
+    return Optional.ofNullable(properties.get(COMMIT_STATS_COLLECTION_ENABLED_PROP))
+        .map(Boolean::parseBoolean)
+        .orElseGet(
+            () ->
+                publishedDatabases.contains(ALL_DATABASES)
+                    || Stream.of(
+                            databaseName(tableIdentifier, properties),
+                            tableIdentifier.namespace().toString())
+                        .map(database -> database.toLowerCase(Locale.ROOT))
+                        .anyMatch(publishedDatabases::contains));
   }
 
   /**
