@@ -1,7 +1,7 @@
 package com.linkedin.openhouse.common.exception;
 
 /** Invalid schema evolution detected from the underlying table format. */
-public class InvalidSchemaEvolutionException extends RuntimeException {
+public class InvalidSchemaEvolutionException extends Exception {
   private String tableUri;
   private String offendingSchema;
   private String previousSchema;

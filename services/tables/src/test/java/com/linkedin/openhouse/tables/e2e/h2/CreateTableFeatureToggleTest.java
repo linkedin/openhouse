@@ -5,6 +5,7 @@ import static com.linkedin.openhouse.tables.model.TableModelConstants.TABLE_DTO;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
+import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.housetables.client.model.ToggleStatus;
 import com.linkedin.openhouse.tables.config.TblPropsToggleRegistry;
@@ -40,7 +41,7 @@ public class CreateTableFeatureToggleTest {
 
   @Test
   void testFeatureToggleAllowsPreservedPropertyDuringCreation()
-      throws HistoricPartitionColumnRemovedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException {
     TableDto tableDto =
         TABLE_DTO
             .toBuilder()

@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.mock;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
+import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.tables.api.handler.IcebergSnapshotsApiHandler;
@@ -21,7 +22,8 @@ public class MockIcebergSnapshotApiHandler implements IcebergSnapshotsApiHandler
       String tableId,
       IcebergSnapshotsRequestBody icebergSnapshotRequestBody,
       String tableCreator)
-      throws HistoricPartitionColumnRemovedException, SystemOnlyLockAccessDeniedException {
+      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
+          SystemOnlyLockAccessDeniedException {
     switch (databaseId) {
       case "d201":
         return ApiResponse.<GetTableResponseBody>builder()
