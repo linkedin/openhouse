@@ -474,7 +474,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * value merely surviving: NULL in, TABLE out.
    */
   @Test
-  public void testRestoreStampsTheColumnRatherThanWritingNull() {
+  public void testRestoreStampsTheColumnRatherThanWritingNull()
+      throws NoSuchSoftDeletedUserTableException {
     seedLegacyRow(ENTITY_TYPE_DB, "restore_stamps");
     assertThat(readRawEntityType(ENTITY_TYPE_DB, "restore_stamps")).isEmpty();
 
@@ -498,7 +499,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableRestore() {
+  public void testUserTableRestore() throws NoSuchSoftDeletedUserTableException {
     UserTable searchByTable =
         UserTable.builder().databaseId(TEST_TUPLE_1_0.getDatabaseId()).build();
     int sizeBeforeSoftDelete = userTablesService.getAllUserTables(searchByTable).size();
@@ -2221,7 +2222,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   /** The soft-deleted store has no discriminator, so the restore must reconstruct one. */
   @Test
-  public void testRestoreReconstructsTableType() {
+  public void testRestoreReconstructsTableType() throws NoSuchSoftDeletedUserTableException {
     userTablesService.deleteUserTable(
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 

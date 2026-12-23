@@ -6,6 +6,7 @@ import com.linkedin.openhouse.common.api.spec.TableUri;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
@@ -545,8 +546,10 @@ public class TablesServiceImpl implements TablesService {
         TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build(), purgeAfterMs);
   }
 
+  @Override
   public void restoreTable(
-      String databaseId, String tableId, long deletedAtMs, String actingPrincipal) {
+      String databaseId, String tableId, long deletedAtMs, String actingPrincipal)
+      throws NoSuchSoftDeletedUserTableException {
     // TODO: Validation should be at the table owner level when this is self serve through SQL
     authorizationUtils.checkDatabasePrivilege(databaseId, actingPrincipal, Privileges.CREATE_TABLE);
     openHouseInternalRepository.restoreTable(

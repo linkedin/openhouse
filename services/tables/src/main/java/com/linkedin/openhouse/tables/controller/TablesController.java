@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.controller;
 
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
@@ -584,7 +585,8 @@ public class TablesController {
       @Parameter(description = "Table ID") @PathVariable String tableId,
       @Parameter(description = "Deleted at timestamp in milliseconds")
           @RequestParam(value = "deletedAtMs")
-          long deletedAtMs) {
+          long deletedAtMs)
+      throws NoSuchSoftDeletedUserTableException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.restoreTable(
             databaseId, tableId, deletedAtMs, extractAuthenticatedUserPrincipal());

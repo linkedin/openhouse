@@ -17,6 +17,7 @@ import com.linkedin.openhouse.common.api.validator.ValidatorConstants;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
@@ -1215,7 +1216,8 @@ public class OpenHouseInternalRepositoryImpl implements OpenHouseInternalReposit
 
   @Timed(metricKey = MetricsConstant.REPO_RESTORE_TABLE_TIME)
   @Override
-  public void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey) {
+  public void restoreTable(SoftDeletedTablePrimaryKey softDeletedTablePrimaryKey)
+      throws NoSuchSoftDeletedUserTableException {
     checkTableCountLimit(
         softDeletedTablePrimaryKey.getDatabaseId(), softDeletedTablePrimaryKey.getTableId());
     if (catalog instanceof OpenHouseInternalCatalog) {

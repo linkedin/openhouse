@@ -7,6 +7,7 @@ import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedExc
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.InvalidTableMetadataException;
 import com.linkedin.openhouse.common.exception.MetadataRefreshFailureContext;
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
@@ -343,8 +344,10 @@ public class MockTablesApiHandler implements TablesApiHandler {
     }
   }
 
+  @Override
   public ApiResponse<Void> restoreTable(
-      String databaseId, String tableId, long deletedAtMs, String actingPrincipal) {
+      String databaseId, String tableId, long deletedAtMs, String actingPrincipal)
+      throws NoSuchSoftDeletedUserTableException {
     switch (databaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

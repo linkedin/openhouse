@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.api.handler.impl;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -254,7 +255,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<Void> restoreTable(
-      String databaseId, String tableId, long deletedAtMs, String actingPrincipal) {
+      String databaseId, String tableId, long deletedAtMs, String actingPrincipal)
+      throws NoSuchSoftDeletedUserTableException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     if (deletedAtMs <= 0) {
       throw new IllegalArgumentException("deletedAtMs must be a positive timestamp");

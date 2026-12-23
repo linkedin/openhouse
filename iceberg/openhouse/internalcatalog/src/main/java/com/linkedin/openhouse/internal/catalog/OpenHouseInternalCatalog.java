@@ -329,7 +329,8 @@ public class OpenHouseInternalCatalog extends BaseMetastoreCatalog {
     houseTableRepository.purgeSoftDeletedTables(databaseId, tableId, purgeAfterMs);
   }
 
-  public void restoreTable(String databaseId, String tableId, long deletedAtMs) {
+  public void restoreTable(String databaseId, String tableId, long deletedAtMs)
+      throws NoSuchSoftDeletedUserTableException {
     log.info(
         "Restoring soft deleted table for databaseId: {}, tableId: {}, deletedAtMs: {}",
         databaseId,

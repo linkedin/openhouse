@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.services;
 
+import com.linkedin.openhouse.common.exception.NoSuchSoftDeletedUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
@@ -116,7 +117,8 @@ public interface UserTablesService {
    * @param tableId
    * @param deletedAtMs
    */
-  UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAtMs);
+  UserTableDto restoreUserTable(String databaseId, String tableId, Long deletedAtMs)
+      throws NoSuchSoftDeletedUserTableException;
 
   /**
    * Delete soft deleted user tables given a databaseId, tableId that are older than the given

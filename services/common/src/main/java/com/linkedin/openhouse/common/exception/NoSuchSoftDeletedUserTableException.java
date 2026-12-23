@@ -1,6 +1,5 @@
 package com.linkedin.openhouse.common.exception;
 
-import java.util.NoSuchElementException;
 import lombok.Getter;
 
 /**
@@ -9,7 +8,7 @@ import lombok.Getter;
  * This will simplify com.linkedin.openhouse.housetables.controller.HtsExceptionHandler
  */
 @Getter
-public class NoSuchSoftDeletedUserTableException extends NoSuchElementException {
+public class NoSuchSoftDeletedUserTableException extends Exception {
   private final String databaseId;
   private final String tableId;
   private final Long deletedAtMs;

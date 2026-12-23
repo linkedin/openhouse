@@ -108,7 +108,7 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
 
   @Override
   public ApiResponse<Void> deleteEntity(SoftDeletedUserTableKey softDeletedUserTableKey)
-      throws UnprocessableEntityException {
+      throws NoSuchSoftDeletedUserTableException, UnprocessableEntityException {
     userTablesHtsApiValidator.validateDeleteEntity(
         UserTableKey.builder()
             .databaseId(softDeletedUserTableKey.getDatabaseId())
@@ -155,7 +155,7 @@ public class OpenHouseSoftDeletedUserTableHtsApiHandler
 
   @Override
   public ApiResponse<EntityResponseBody<UserTable>> restoreEntity(
-      SoftDeletedUserTableKey softDeletedUserTable) {
+      SoftDeletedUserTableKey softDeletedUserTable) throws NoSuchSoftDeletedUserTableException {
     UserTableKey userTableKey =
         UserTableKey.builder()
             .databaseId(softDeletedUserTable.getDatabaseId())
