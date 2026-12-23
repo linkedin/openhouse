@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.jobs.services;
 
 import com.linkedin.openhouse.common.exception.JobStateConflictException;
+import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.model.JobDto;
 
@@ -12,7 +13,7 @@ public interface JobsService {
    * @param jobId a unique job identifier
    * @return JobDto Job object with given jobId
    */
-  JobDto get(String jobId);
+  JobDto get(String jobId) throws NoSuchJobException;
 
   /**
    * Given a {@link CreateJobRequestBody}, create a new Job resource.
@@ -28,5 +29,5 @@ public interface JobsService {
    *
    * @param jobId unique job identifier
    */
-  void cancel(String jobId) throws JobStateConflictException;
+  void cancel(String jobId) throws JobStateConflictException, NoSuchJobException;
 }

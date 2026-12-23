@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.jobs.mock;
 
+import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.config.JobLaunchConf;
 import com.linkedin.openhouse.jobs.model.JobConf;
@@ -85,7 +86,7 @@ public class JobsServiceTest {
   }
 
   @Test
-  void testGet() {
+  void testGet() throws NoSuchJobException {
     JobDto job = JobModelConstants.JOB_DTO;
     JobDtoPrimaryKey key = JobDtoPrimaryKey.builder().jobId(job.getJobId()).build();
     Mockito.when(repository.findById(key)).thenReturn(Optional.of(job));
@@ -93,7 +94,7 @@ public class JobsServiceTest {
   }
 
   @Test
-  void testCancel() {
+  void testCancel() throws NoSuchJobException {
     JobDto job = JobModelConstants.JOB_DTO;
     JobDtoPrimaryKey key = JobDtoPrimaryKey.builder().jobId(job.getJobId()).build();
     Mockito.when(repository.findById(key)).thenReturn(Optional.of(job));

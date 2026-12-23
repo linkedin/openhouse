@@ -2,6 +2,7 @@ package com.linkedin.openhouse.jobs.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.JobStateConflictException;
+import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
 
@@ -16,7 +17,7 @@ public interface JobsApiHandler {
    * @param jobId
    * @return the job response body that would be returned to the client.
    */
-  ApiResponse<JobResponseBody> get(String jobId);
+  ApiResponse<JobResponseBody> get(String jobId) throws NoSuchJobException;
 
   /**
    * Function to create a job resource.
@@ -32,5 +33,5 @@ public interface JobsApiHandler {
    * @param jobId
    * @return empty body on successful cancellation
    */
-  ApiResponse<Void> cancel(String jobId) throws JobStateConflictException;
+  ApiResponse<Void> cancel(String jobId) throws JobStateConflictException, NoSuchJobException;
 }
