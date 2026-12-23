@@ -49,7 +49,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
   @Override
   public ApiResponse<GetTableResponseBody> getTable(
       String databaseId, String tableId, String actingPrincipal)
-      throws ClientCapabilityMissingException, SystemOnlyLockAccessDeniedException {
+      throws ClientCapabilityMissingException, NoSuchUserTableException,
+          SystemOnlyLockAccessDeniedException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetTableResponseBody>builder()
@@ -80,7 +81,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
   }
 
   @Override
-  public ApiResponse<GetAllTablesResponseBody> searchTables(String databaseId) {
+  public ApiResponse<GetAllTablesResponseBody> searchTables(String databaseId)
+      throws NoSuchUserTableException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetAllTablesResponseBody>builder()
@@ -111,8 +113,9 @@ public class MockTablesApiHandler implements TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, NoSuchUserTableException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     // Mock responses for different databaseIds to emulate different responses.
     switch (databaseId) {
       case "d200":
@@ -141,8 +144,9 @@ public class MockTablesApiHandler implements TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException {
+          InvalidSchemaEvolutionException, NoSuchUserTableException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetTableResponseBody>builder()
@@ -166,7 +170,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> deleteTable(String databaseId, String tableId, String actingPrincipal) {
+  public ApiResponse<Void> deleteTable(String databaseId, String tableId, String actingPrincipal)
+      throws NoSuchUserTableException {
     switch (databaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -186,7 +191,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws UnsupportedClientOperationException {
+      throws NoSuchUserTableException, UnsupportedClientOperationException {
     switch (fromDatabaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -211,7 +216,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
       String actingPrincipal)
-      throws UnsupportedClientOperationException {
+      throws NoSuchUserTableException, UnsupportedClientOperationException {
     switch (databaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -230,7 +235,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<GetAclPoliciesResponseBody> getAclPolicies(
-      String databaseId, String tableId, String actingPrincipal) {
+      String databaseId, String tableId, String actingPrincipal) throws NoSuchUserTableException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetAclPoliciesResponseBody>builder()
@@ -250,7 +255,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<GetAclPoliciesResponseBody> getAclPoliciesForUserPrincipal(
-      String databaseId, String tableId, String actingPrincipal, String userPrincipal) {
+      String databaseId, String tableId, String actingPrincipal, String userPrincipal)
+      throws NoSuchUserTableException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetAclPoliciesResponseBody>builder()
@@ -273,7 +279,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateLockRequestBody updateLockRequestBody,
-      String tableCreatorUpdator) {
+      String tableCreatorUpdator)
+      throws NoSuchUserTableException {
     switch (databaseId) {
       case "d201":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.CREATED).build();
@@ -292,7 +299,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<Void> deleteLock(
-      String databaseId, String tableId, String extractAuthenticatedUserPrincipal) {
+      String databaseId, String tableId, String extractAuthenticatedUserPrincipal)
+      throws NoSuchUserTableException {
     switch (databaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -307,12 +315,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<GetAllSoftDeletedTablesResponseBody> searchSoftDeletedTables(
-      String databaseId,
-      String tableId,
-      int page,
-      int size,
-      String sortBy,
-      String actingPrincipal) {
+      String databaseId, String tableId, int page, int size, String sortBy, String actingPrincipal)
+      throws NoSuchUserTableException {
     org.springframework.data.domain.Pageable pageable =
         org.springframework.data.domain.PageRequest.of(page, size);
     switch (databaseId) {
@@ -337,7 +341,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<Void> purgeSoftDeletedTable(
-      String databaseId, String tableId, long purgeAfterMs, String actingPrincipal) {
+      String databaseId, String tableId, long purgeAfterMs, String actingPrincipal)
+      throws NoSuchUserTableException {
     switch (databaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -353,7 +358,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
   @Override
   public ApiResponse<Void> restoreTable(
       String databaseId, String tableId, long deletedAtMs, String actingPrincipal)
-      throws TableCountLimitExceededException {
+      throws NoSuchUserTableException, TableCountLimitExceededException {
     switch (databaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

@@ -6,6 +6,7 @@ import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
+import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
@@ -59,7 +60,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   @Override
   public ApiResponse<GetTableResponseBody> getTable(
       String databaseId, String tableId, String actingPrincipal)
-      throws ClientCapabilityMissingException, SystemOnlyLockAccessDeniedException {
+      throws ClientCapabilityMissingException, NoSuchUserTableException,
+          SystemOnlyLockAccessDeniedException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     TableDto tableDto = tableService.getTable(databaseId, tableId, actingPrincipal);
     return ApiResponse.<GetTableResponseBody>builder()
@@ -154,7 +156,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> deleteTable(String databaseId, String tableId, String actingPrincipal) {
+  public ApiResponse<Void> deleteTable(String databaseId, String tableId, String actingPrincipal)
+      throws NoSuchUserTableException {
     tablesApiValidator.validateDeleteTable(databaseId, tableId);
     tableService.deleteTable(databaseId, tableId, actingPrincipal);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -167,7 +170,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws UnsupportedClientOperationException {
+      throws NoSuchUserTableException, UnsupportedClientOperationException {
     tablesApiValidator.validateRenameTable(fromDatabaseId, fromTableId, toDatabaseId, toTableId);
     tableService.renameTable(fromDatabaseId, fromTableId, toDatabaseId, toTableId, actingPrincipal);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -179,7 +182,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
       String actingPrincipal)
-      throws UnsupportedClientOperationException {
+      throws NoSuchUserTableException, UnsupportedClientOperationException {
     tablesApiValidator.validateUpdateAclPolicies(databaseId, tableId, updateAclPoliciesRequestBody);
     tableService.updateAclPolicies(
         databaseId, tableId, updateAclPoliciesRequestBody, actingPrincipal);
@@ -188,7 +191,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<GetAclPoliciesResponseBody> getAclPolicies(
-      String databaseId, String tableId, String actingPrincipal) {
+      String databaseId, String tableId, String actingPrincipal) throws NoSuchUserTableException {
     tablesApiValidator.validateGetAclPolicies(databaseId, tableId);
     return ApiResponse.<GetAclPoliciesResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -203,7 +206,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<GetAclPoliciesResponseBody> getAclPoliciesForUserPrincipal(
-      String databaseId, String tableId, String actingPrincipal, String userPrincipal) {
+      String databaseId, String tableId, String actingPrincipal, String userPrincipal)
+      throws NoSuchUserTableException {
     tablesApiValidator.validateGetAclPolicies(databaseId, tableId);
     return ApiResponse.<GetAclPoliciesResponseBody>builder()
         .httpStatus(HttpStatus.OK)
@@ -224,7 +228,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     tablesApiValidator.validateCreateLock(databaseId, tableId, createUpdateLockRequestBody);
     tableService.createLock(databaseId, tableId, createUpdateLockRequestBody, tableCreatorUpdator);
@@ -234,7 +238,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   @Override
   public ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, tableCreatorUpdator);
@@ -245,7 +249,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   public ApiResponse<Void> deleteLock(
       String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, reason, tableCreatorUpdator);

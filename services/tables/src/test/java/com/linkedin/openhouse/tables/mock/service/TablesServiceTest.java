@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.mock.service;
 
 import static com.linkedin.openhouse.tables.mock.RequestConstants.*;
 
+import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableCallerException;
 import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableConcurrentUpdateException;
 import com.linkedin.openhouse.tables.model.TableDto;
@@ -53,7 +54,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testDeleteTablePassesActingPrincipalToRepository() {
+  public void testDeleteTablePassesActingPrincipalToRepository() throws NoSuchUserTableException {
     final String dbId = TEST_CREATE_TABLE_REQUEST_BODY.getDatabaseId();
     final String tableId = TEST_CREATE_TABLE_REQUEST_BODY.getTableId();
     final TableDtoPrimaryKey key =

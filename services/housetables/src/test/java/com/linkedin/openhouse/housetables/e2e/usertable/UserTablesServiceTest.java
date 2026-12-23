@@ -130,7 +130,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableGet() {
+  public void testUserTableGet() throws NoSuchUserTableException {
     // TODO: Use service layer function to create/update the repository.
     Assertions.assertTrue(
         isUserTableDtoEqual(
@@ -419,7 +419,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableRename() {
+  public void testUserTableRename() throws NoSuchUserTableException {
     // testTuple1_0 is one of the table that is created from setup method.
     String newTableName = TEST_TUPLE_1_0.getTableId() + "_newName";
     String newMetadataLocation = TEST_TUPLE_1_0.getTableLoc() + "_new";
@@ -474,7 +474,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * value merely surviving: NULL in, TABLE out.
    */
   @Test
-  public void testRestoreStampsTheColumnRatherThanWritingNull() {
+  public void testRestoreStampsTheColumnRatherThanWritingNull() throws NoSuchUserTableException {
     seedLegacyRow(ENTITY_TYPE_DB, "restore_stamps");
     assertThat(readRawEntityType(ENTITY_TYPE_DB, "restore_stamps")).isEmpty();
 
@@ -536,7 +536,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableSoftDeleteIsAtomic() {
+  public void testUserTableSoftDeleteIsAtomic() throws NoSuchUserTableException {
     UserTableDto table =
         userTablesService.getUserTable(TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId());
     Assertions.assertNotNull(table);
@@ -566,7 +566,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testSoftDeleteReturnsTheDeletedAtMsOfTheCopy() {
+  public void testSoftDeleteReturnsTheDeletedAtMsOfTheCopy() throws NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
 
@@ -580,7 +580,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testHardDeleteKeepsNoCopyWhenArchiveEveryDeleteIsOff() {
+  public void testHardDeleteKeepsNoCopyWhenArchiveEveryDeleteIsOff()
+      throws NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
 
@@ -593,7 +594,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testHardDeleteKeepsAnExpiredCopyWhenArchiveEveryDeleteIsOn() {
+  public void testHardDeleteKeepsAnExpiredCopyWhenArchiveEveryDeleteIsOn()
+      throws NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -625,7 +627,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testHardDeleteWithArchiveRejectsAConcurrentCommit() {
+  public void testHardDeleteWithArchiveRejectsAConcurrentCommit() throws NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -665,7 +667,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testSoftDeleteKeepsItsTimeToLiveWhenArchiveEveryDeleteIsOn() {
+  public void testSoftDeleteKeepsItsTimeToLiveWhenArchiveEveryDeleteIsOn()
+      throws NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -682,7 +685,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testHardDeleteWithArchiveKeepsTheTableWhenTheArchiveWriteFails() {
+  public void testHardDeleteWithArchiveKeepsTheTableWhenTheArchiveWriteFails()
+      throws NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -711,7 +715,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * Each new table has the version of the dropped one, so a merge would replace the earlier copy.
    */
   @Test
-  public void testDeletesOfOneNameInTheSameMillisecondKeepEveryCopy() {
+  public void testDeletesOfOneNameInTheSameMillisecondKeepEveryCopy()
+      throws NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -757,7 +762,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * The copy is refused by its marker, purgeAfterMs <= deletedAtMs, and not by the clock.
    */
   @Test
-  public void testRestoreRefusesAHardDeleteCopyWhateverTheClock() {
+  public void testRestoreRefusesAHardDeleteCopyWhateverTheClock() throws NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     UserTableRow original = TEST_TUPLE_1_0.get_userTableRow();
@@ -793,7 +798,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * that a purge job still has to clean its files.
    */
   @Test
-  public void testCutoffPurgeKeepsHardDeleteCopies() {
+  public void testCutoffPurgeKeepsHardDeleteCopies() throws NoSuchUserTableException {
     setArchiveEveryDelete(true);
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
@@ -821,7 +826,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableSoftDeleteRejectsAConcurrentCommit() {
+  public void testUserTableSoftDeleteRejectsAConcurrentCommit() throws NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     UserTableDto before = userTablesService.getUserTable(databaseId, tableId);
@@ -910,7 +915,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableRestoreIsAtomic() {
+  public void testUserTableRestoreIsAtomic() throws NoSuchUserTableException {
     UserTableDto table =
         userTablesService.getUserTable(TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId());
     Assertions.assertNotNull(table);
@@ -954,7 +959,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableRestoreDoesNotOverwriteExistingTable() {
+  public void testUserTableRestoreDoesNotOverwriteExistingTable() throws NoSuchUserTableException {
     UserTableDto table =
         userTablesService.getUserTable(TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId());
     Assertions.assertNotNull(table);
@@ -988,7 +993,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * miss the occupant, as if the create committed right after it.
    */
   @Test
-  public void testUserTableRestoreRejectsAConcurrentCreate() {
+  public void testUserTableRestoreRejectsAConcurrentCreate() throws NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -1019,7 +1024,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * itself, and the claim on the soft-deleted version must roll back.
    */
   @Test
-  public void testUserTableRestoreDoesNotReportAnotherIntegrityFailureAsAConflict() {
+  public void testUserTableRestoreDoesNotReportAnotherIntegrityFailureAsAConflict()
+      throws NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -1045,7 +1051,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
   }
 
   @Test
-  public void testUserTableRestoreRejectsAnExpiredVersion() {
+  public void testUserTableRestoreRejectsAnExpiredVersion() throws NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -1081,7 +1087,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * return what restore saw before the purge.
    */
   @Test
-  public void testUserTableRestoreLosesTheClaimToPurge() {
+  public void testUserTableRestoreLosesTheClaimToPurge() throws NoSuchUserTableException {
     String databaseId = TEST_TUPLE_1_0.getDatabaseId();
     String tableId = TEST_TUPLE_1_0.getTableId();
     userTablesService.deleteUserTable(databaseId, tableId, true);
@@ -1231,7 +1237,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   /** Regression: a legacy row with a SQL NULL discriminator still reads as a table. */
   @Test
-  public void testGetUserTableResolvesLegacyRowAsTable() {
+  public void testGetUserTableResolvesLegacyRowAsTable() throws NoSuchUserTableException {
     seedLegacyRow(ENTITY_TYPE_DB, "point_read");
 
     expectPointReadResolvesAsTable();
@@ -1239,13 +1245,13 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   /** Regression: an explicitly typed table row reads as the same thing. */
   @Test
-  public void testGetUserTableResolvesTypedTableRow() {
+  public void testGetUserTableResolvesTypedTableRow() throws NoSuchUserTableException {
     seedTypedRow(ENTITY_TYPE_DB, "point_read", EntityType.TABLE);
 
     expectPointReadResolvesAsTable();
   }
 
-  private void expectPointReadResolvesAsTable() {
+  private void expectPointReadResolvesAsTable() throws NoSuchUserTableException {
     UserTableDto dto = userTablesService.getUserTable(ENTITY_TYPE_DB, "point_read");
     assertThat(dto.getTableId()).isEqualTo("point_read");
     // A stored null is a legacy table, so the DTO carries a type either way.
@@ -1866,7 +1872,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   /** A view must never be copied into a store with no column to record what it was. */
   @Test
-  public void testSoftDeleteReadsItsArchiveSourceThroughTheTableFinder() {
+  public void testSoftDeleteReadsItsArchiveSourceThroughTheTableFinder()
+      throws NoSuchUserTableException {
     userTablesService.deleteUserTable(
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 
@@ -2001,7 +2008,8 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   @ParameterizedTest
   @ValueSource(strings = {"v0_Metadata.json", "v0_métadata.json"})
-  public void testStaleUpdateCannotOverwriteRecreatedTableWithReusedRowVersion(String filename) {
+  public void testStaleUpdateCannotOverwriteRecreatedTableWithReusedRowVersion(String filename)
+      throws NoSuchUserTableException {
     String tableId = "recreated_lock_target";
     seedTypedRow(ENTITY_TYPE_DB, tableId, EntityType.TABLE);
     UserTableRow original = findRow(ENTITY_TYPE_DB, tableId);
@@ -2221,7 +2229,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
 
   /** The soft-deleted store has no discriminator, so the restore must reconstruct one. */
   @Test
-  public void testRestoreReconstructsTableType() {
+  public void testRestoreReconstructsTableType() throws NoSuchUserTableException {
     userTablesService.deleteUserTable(
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 
@@ -2253,7 +2261,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * see a VIEW at the destination as free and clobber it — the drop → CREATE VIEW → restore case.
    */
   @Test
-  public void testRestoreDoesNotOverwriteAViewOccupyingTheKey() {
+  public void testRestoreDoesNotOverwriteAViewOccupyingTheKey() throws NoSuchUserTableException {
     userTablesService.deleteUserTable(
         TEST_TUPLE_1_0.getDatabaseId(), TEST_TUPLE_1_0.getTableId(), true);
 
@@ -2340,7 +2348,7 @@ public class UserTablesServiceTest extends HtsDatabaseTestBase {
    * column proves the literal was written.
    */
   @Test
-  public void testRenameUserTableStampsCanonicalTableOnLegacyRow() {
+  public void testRenameUserTableStampsCanonicalTableOnLegacyRow() throws NoSuchUserTableException {
     seedLegacyRow(ENTITY_TYPE_DB, "svc_rename_legacy");
     assertThat(readRawEntityType(ENTITY_TYPE_DB, "svc_rename_legacy")).isEmpty();
 

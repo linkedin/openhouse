@@ -14,6 +14,15 @@ import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponse
 public interface SoftDeletedUserTableHtsApiHandler
     extends HouseTablesApiHandler<SoftDeletedUserTableKey, UserTable> {
 
+  @Override
+  ApiResponse<EntityResponseBody<UserTable>> getEntity(SoftDeletedUserTableKey key);
+
+  @Override
+  ApiResponse<Void> deleteEntity(SoftDeletedUserTableKey key);
+
+  @Override
+  ApiResponse<Void> renameEntity(UserTable fromEntity, UserTable toEntity);
+
   /**
    * Restores a soft deleted user table from an entity in a Soft Deleted User Tables to User Tables
    *

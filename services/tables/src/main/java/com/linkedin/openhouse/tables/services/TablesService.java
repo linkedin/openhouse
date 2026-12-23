@@ -4,6 +4,7 @@ import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
+import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
@@ -32,7 +33,8 @@ public interface TablesService {
    * @return TableDto.
    */
   TableDto getTable(String databaseId, String tableId, String actingPrincipal)
-      throws ClientCapabilityMissingException, SystemOnlyLockAccessDeniedException;
+      throws ClientCapabilityMissingException, NoSuchUserTableException,
+          SystemOnlyLockAccessDeniedException;
 
   /**
    * Check whether a table identified by databaseId and tableId exists.
@@ -104,7 +106,8 @@ public interface TablesService {
    * @param tableId
    * @param actingPrincipal
    */
-  void deleteTable(String databaseId, String tableId, String actingPrincipal);
+  void deleteTable(String databaseId, String tableId, String actingPrincipal)
+      throws NoSuchUserTableException;
 
   /**
    * Rename a table represented by databaseId and tableId if actingPrincipal has the right
@@ -122,7 +125,7 @@ public interface TablesService {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws UnsupportedClientOperationException;
+      throws NoSuchUserTableException, UnsupportedClientOperationException;
 
   /**
    * Update aclPolicy on a table represented by databaseId and tableId if actingPrincipal has the
@@ -138,7 +141,7 @@ public interface TablesService {
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
       String actingPrincipal)
-      throws UnsupportedClientOperationException;
+      throws NoSuchUserTableException, UnsupportedClientOperationException;
 
   /**
    * Given a databaseId and a tableId list all the aclPolicies on the table if actingPrincipal has
@@ -149,7 +152,8 @@ public interface TablesService {
    * @param actingPrincipal
    * @return list of aclPoilcies on the table
    */
-  List<AclPolicy> getAclPolicies(String databaseId, String tableId, String actingPrincipal);
+  List<AclPolicy> getAclPolicies(String databaseId, String tableId, String actingPrincipal)
+      throws NoSuchUserTableException;
 
   /**
    * Given a databaseId and tableId list all the aclPolicies on the table for a user principal if
@@ -162,7 +166,8 @@ public interface TablesService {
    * @return list of aclPolicies on the table
    */
   List<AclPolicy> getAclPolicies(
-      String databaseId, String tableId, String actingPrincipal, String userPrincipal);
+      String databaseId, String tableId, String actingPrincipal, String userPrincipal)
+      throws NoSuchUserTableException;
 
   /**
    * @param databaseId
@@ -176,7 +181,7 @@ public interface TablesService {
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
@@ -189,7 +194,7 @@ public interface TablesService {
    */
   void deleteLock(String databaseId, String tableId, String actingPrincipal)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
@@ -203,7 +208,7 @@ public interface TablesService {
    */
   void deleteLock(String databaseId, String tableId, LockReason reason, String actingPrincipal)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**

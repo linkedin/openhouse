@@ -89,7 +89,7 @@ class TablesLockServiceTest {
   @Test
   void systemOnlyUsesExistingLockAuthorizationAndMetadataVersion()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     TableDto saved = savedTable();
@@ -104,7 +104,7 @@ class TablesLockServiceTest {
   @CsvSource({"original-uuid,", ",123", "original-uuid,123"})
   void conditionalLockUsesTheCheckedMetadataVersion(String uuid, Long created)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     service.createLock("db", "table", conditionalRequest(uuid, created), OWNER);
     TableDto saved = savedTable();
@@ -153,7 +153,7 @@ class TablesLockServiceTest {
   @Test
   void matchingSystemOnlyCreationIsIdempotent()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
@@ -186,7 +186,7 @@ class TablesLockServiceTest {
   @Test
   void legacyStillUpdatesLegacy()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.createLock("db", "table", legacyRequest(), OWNER);
@@ -211,7 +211,7 @@ class TablesLockServiceTest {
   @Test
   void legacyDeleteStillRemovesNullReasonLock()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.deleteLock("db", "table", OWNER);
@@ -255,7 +255,7 @@ class TablesLockServiceTest {
   @Test
   void reasonTargetedUnlockIsANoOpWhenInactive()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, OWNER);
@@ -265,7 +265,7 @@ class TablesLockServiceTest {
   @Test
   void reasonTargetedUnlockUsesExistingAuthorizationAndMetadataVersion()
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     withLock(systemOnlyLock());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, "another-admin");

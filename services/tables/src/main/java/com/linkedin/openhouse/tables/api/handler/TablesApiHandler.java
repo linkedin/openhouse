@@ -5,6 +5,7 @@ import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
+import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.TableCountLimitExceededException;
@@ -35,7 +36,8 @@ public interface TablesApiHandler {
    */
   ApiResponse<GetTableResponseBody> getTable(
       String databaseId, String tableId, String actingPrincipal)
-      throws ClientCapabilityMissingException, SystemOnlyLockAccessDeniedException;
+      throws ClientCapabilityMissingException, NoSuchUserTableException,
+          SystemOnlyLockAccessDeniedException;
 
   /**
    * Function to check whether a table exists for the given databaseId and tableId.
@@ -53,7 +55,8 @@ public interface TablesApiHandler {
    * @param databaseId
    * @return Response containing a list of tables to be returned to the client.
    */
-  ApiResponse<GetAllTablesResponseBody> searchTables(String databaseId);
+  ApiResponse<GetAllTablesResponseBody> searchTables(String databaseId)
+      throws NoSuchUserTableException;
 
   /**
    * Function to Get one Page of Table Resources in a given databaseId given the page size and sort
@@ -89,8 +92,9 @@ public interface TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          InvalidSchemaEvolutionException, NoSuchUserTableException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   /**
    * Function to Create/Update Table Resource in a given databaseId
@@ -106,8 +110,9 @@ public interface TablesApiHandler {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
       throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
-          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
-          TableCountLimitExceededException, UnsupportedClientOperationException;
+          InvalidSchemaEvolutionException, NoSuchUserTableException,
+          OpenHouseCommitStateUnknownException, TableCountLimitExceededException,
+          UnsupportedClientOperationException;
 
   /**
    * Function to Delete a Table Resource identified by tableId in a given databaseId
@@ -117,7 +122,8 @@ public interface TablesApiHandler {
    * @param actingPrincipal
    * @return empty body on successful delete
    */
-  ApiResponse<Void> deleteTable(String databaseId, String tableId, String actingPrincipal);
+  ApiResponse<Void> deleteTable(String databaseId, String tableId, String actingPrincipal)
+      throws NoSuchUserTableException;
 
   /**
    * Function to Rename a Table Resource identified by fromTableId in a given fromDatabaseId to
@@ -136,7 +142,7 @@ public interface TablesApiHandler {
       String toDatabaseId,
       String toTableId,
       String actingPrincipal)
-      throws UnsupportedClientOperationException;
+      throws NoSuchUserTableException, UnsupportedClientOperationException;
   /**
    * Function to update aclPolicy on a Table Resource identified by tableId in a given databaseId.
    *
@@ -151,7 +157,7 @@ public interface TablesApiHandler {
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
       String actingPrincipal)
-      throws UnsupportedClientOperationException;
+      throws NoSuchUserTableException, UnsupportedClientOperationException;
 
   /**
    * Function to list aclPolicies on a Table Resource identified by tableId in a given databaseId.
@@ -162,7 +168,7 @@ public interface TablesApiHandler {
    * @return the acl policies defined on the table that would be returned to the client
    */
   ApiResponse<GetAclPoliciesResponseBody> getAclPolicies(
-      String databaseId, String tableId, String actingPrincipal);
+      String databaseId, String tableId, String actingPrincipal) throws NoSuchUserTableException;
 
   /**
    * Function to list aclPolicies for a principal on a Table Resource identified by tableId in a
@@ -176,7 +182,8 @@ public interface TablesApiHandler {
    *     the client
    */
   ApiResponse<GetAclPoliciesResponseBody> getAclPoliciesForUserPrincipal(
-      String databaseId, String tableId, String actingPrincipal, String userPrincipal);
+      String databaseId, String tableId, String actingPrincipal, String userPrincipal)
+      throws NoSuchUserTableException;
 
   /**
    * @param databaseId
@@ -191,7 +198,7 @@ public interface TablesApiHandler {
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
@@ -204,7 +211,7 @@ public interface TablesApiHandler {
    */
   ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
@@ -219,7 +226,7 @@ public interface TablesApiHandler {
   ApiResponse<Void> deleteLock(
       String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException;
 
   /**
@@ -235,7 +242,8 @@ public interface TablesApiHandler {
    * @return Response containing a page of soft deleted tables
    */
   ApiResponse<GetAllSoftDeletedTablesResponseBody> searchSoftDeletedTables(
-      String databaseId, String tableId, int page, int size, String sortBy, String actingPrincipal);
+      String databaseId, String tableId, int page, int size, String sortBy, String actingPrincipal)
+      throws NoSuchUserTableException;
 
   /**
    * Function to permanently delete a soft deleted table that has passed its purge time
@@ -247,7 +255,8 @@ public interface TablesApiHandler {
    * @return Empty response on successful purge
    */
   ApiResponse<Void> purgeSoftDeletedTable(
-      String databaseId, String tableId, long purgeAfterMs, String actingPrincipal);
+      String databaseId, String tableId, long purgeAfterMs, String actingPrincipal)
+      throws NoSuchUserTableException;
 
   /**
    * Function to restore a soft deleted table
@@ -260,5 +269,5 @@ public interface TablesApiHandler {
    */
   ApiResponse<Void> restoreTable(
       String databaseId, String tableId, long deletedAtMs, String actingPrincipal)
-      throws TableCountLimitExceededException;
+      throws NoSuchUserTableException, TableCountLimitExceededException;
 }
