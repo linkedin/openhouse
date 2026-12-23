@@ -28,7 +28,7 @@ public class JobsServiceImpl implements JobsService {
       MetricsReporter.of(MetricsConstant.JOBS_SERVICE);
 
   @Override
-  public JobDto get(String jobId) {
+  public JobDto get(String jobId) throws NoSuchJobException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.GET);
     return repository
@@ -66,7 +66,7 @@ public class JobsServiceImpl implements JobsService {
   }
 
   @Override
-  public void cancel(String jobId) throws JobStateConflictException {
+  public void cancel(String jobId) throws JobStateConflictException, NoSuchJobException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.CANCEL);
     JobDto job =

@@ -1,11 +1,10 @@
 package com.linkedin.openhouse.common.exception;
 
-import java.util.NoSuchElementException;
 import lombok.Getter;
 
 /** Exception indicating Job is not found. */
 @Getter
-public class NoSuchJobException extends NoSuchElementException {
+public class NoSuchJobException extends Exception {
   private String jobId;
   private final Throwable cause;
   private static final String ERROR_MSG_TEMPLATE = "Job $jid cannot be found";

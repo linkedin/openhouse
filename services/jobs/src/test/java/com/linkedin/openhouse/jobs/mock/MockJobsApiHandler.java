@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 @Primary
 public class MockJobsApiHandler implements JobsApiHandler {
   @Override
-  public ApiResponse<JobResponseBody> get(String jobId) {
+  public ApiResponse<JobResponseBody> get(String jobId) throws NoSuchJobException {
     JobResponseBody responseBody =
         RequestConstants.TEST_GET_JOB_RESPONSE_BODY_BUILDER.jobId(jobId).build();
     switch (jobId) {
@@ -50,7 +50,8 @@ public class MockJobsApiHandler implements JobsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> cancel(String jobId) throws JobStateConflictException {
+  public ApiResponse<Void> cancel(String jobId)
+      throws JobStateConflictException, NoSuchJobException {
     switch (jobId) {
       case "my_job_404":
         throw new NoSuchJobException(jobId);

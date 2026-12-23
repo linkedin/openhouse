@@ -2,6 +2,7 @@ package com.linkedin.openhouse.jobs.api.handler.impl;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.JobStateConflictException;
+import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.jobs.api.handler.JobsApiHandler;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
@@ -20,7 +21,7 @@ public class OpenHouseJobsApiHandler implements JobsApiHandler {
   @Autowired private JobsMapper mapper;
 
   @Override
-  public ApiResponse<JobResponseBody> get(String jobId) {
+  public ApiResponse<JobResponseBody> get(String jobId) throws NoSuchJobException {
     return ApiResponse.<JobResponseBody>builder()
         .httpStatus(HttpStatus.OK)
         .responseBody(mapper.toGetJobResponseBody(service.get(jobId)))
@@ -38,7 +39,8 @@ public class OpenHouseJobsApiHandler implements JobsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> cancel(String jobId) throws JobStateConflictException {
+  public ApiResponse<Void> cancel(String jobId)
+      throws JobStateConflictException, NoSuchJobException {
     service.cancel(jobId);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
   }
