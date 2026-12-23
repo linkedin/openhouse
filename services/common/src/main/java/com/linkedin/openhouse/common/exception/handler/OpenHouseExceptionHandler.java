@@ -125,6 +125,21 @@ public class OpenHouseExceptionHandler extends ResponseEntityExceptionHandler {
     return buildResponseEntity(errorResponseBody);
   }
 
+  @Hidden
+  @ExceptionHandler(SystemOnlyLockAccessDeniedException.class)
+  protected ResponseEntity<ErrorResponseBody> handleSystemOnlyLockAccessDenied(
+      SystemOnlyLockAccessDeniedException systemOnlyLockAccessDeniedException) {
+    ErrorResponseBody errorResponseBody =
+        ErrorResponseBody.builder()
+            .status(HttpStatus.LOCKED)
+            .error(HttpStatus.LOCKED.getReasonPhrase())
+            .message(systemOnlyLockAccessDeniedException.getMessage())
+            .stacktrace(getAbbreviatedStackTrace(systemOnlyLockAccessDeniedException))
+            .cause(getExceptionCause(systemOnlyLockAccessDeniedException))
+            .build();
+    return buildResponseEntity(errorResponseBody);
+  }
+
   /**
    * Generic mapping for any exception that already knows its own HTTP status. The status comes from
    * {@link CodedApiException#getHttpStatus()}; the body is the existing unchanged {@link
@@ -332,14 +347,10 @@ public class OpenHouseExceptionHandler extends ResponseEntityExceptionHandler {
   @ExceptionHandler(UnsupportedClientOperationException.class)
   protected ResponseEntity<ErrorResponseBody> handleUnsupportedClientOperationException(
       UnsupportedClientOperationException unsupportedClientOperationException) {
-    HttpStatus status =
-        unsupportedClientOperationException instanceof SystemOnlyLockAccessDeniedException
-            ? HttpStatus.LOCKED
-            : HttpStatus.BAD_REQUEST;
     ErrorResponseBody errorResponseBody =
         ErrorResponseBody.builder()
-            .status(status)
-            .error(status.getReasonPhrase())
+            .status(HttpStatus.BAD_REQUEST)
+            .error(HttpStatus.BAD_REQUEST.getReasonPhrase())
             .message(unsupportedClientOperationException.getMessage())
             .stacktrace(getAbbreviatedStackTrace(unsupportedClientOperationException))
             .cause(getExceptionCause(unsupportedClientOperationException))

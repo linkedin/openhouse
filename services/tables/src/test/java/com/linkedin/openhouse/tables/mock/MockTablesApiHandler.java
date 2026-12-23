@@ -11,6 +11,7 @@ import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.StorageDependencyUnavailableException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
@@ -45,7 +46,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<GetTableResponseBody> getTable(
-      String databaseId, String tableId, String actingPrincipal) {
+      String databaseId, String tableId, String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetTableResponseBody>builder()
@@ -106,7 +108,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     // Mock responses for different databaseIds to emulate different responses.
     switch (databaseId) {
       case "d200":
@@ -134,7 +136,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetTableResponseBody>builder()
@@ -177,7 +179,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String fromTableId,
       String toDatabaseId,
       String toTableId,
-      String actingPrincipal) {
+      String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException {
     switch (fromDatabaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

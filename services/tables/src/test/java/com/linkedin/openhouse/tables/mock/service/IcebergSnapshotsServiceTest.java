@@ -4,6 +4,7 @@ import static com.linkedin.openhouse.tables.mock.RequestConstants.*;
 
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
@@ -72,7 +73,7 @@ public class IcebergSnapshotsServiceTest {
   }
 
   @Test
-  public void testTableCreated() {
+  public void testTableCreated() throws SystemOnlyLockAccessDeniedException {
     final IcebergSnapshotsRequestBody requestBody =
         TEST_ICEBERG_SNAPSHOTS_INITIAL_VERSION_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
@@ -144,7 +145,7 @@ public class IcebergSnapshotsServiceTest {
   }
 
   @Test
-  public void testTableUpdated() {
+  public void testTableUpdated() throws SystemOnlyLockAccessDeniedException {
     final IcebergSnapshotsRequestBody requestBody = TEST_ICEBERG_SNAPSHOTS_REQUEST_BODY;
     final String dbId = requestBody.getCreateUpdateTableRequestBody().getDatabaseId();
     final String tableId = requestBody.getCreateUpdateTableRequestBody().getTableId();
@@ -173,7 +174,8 @@ public class IcebergSnapshotsServiceTest {
   }
 
   @Test
-  public void testReplaceCommitChecksUpdateTableMetadataPrivilege() {
+  public void testReplaceCommitChecksUpdateTableMetadataPrivilege()
+      throws SystemOnlyLockAccessDeniedException {
     final IcebergSnapshotsRequestBody base = TEST_ICEBERG_SNAPSHOTS_REQUEST_BODY;
     final IcebergSnapshotsRequestBody requestBody =
         IcebergSnapshotsRequestBody.builder()

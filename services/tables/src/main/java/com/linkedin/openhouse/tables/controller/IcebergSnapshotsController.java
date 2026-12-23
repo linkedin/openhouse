@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.controller;
 
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.tables.api.handler.IcebergSnapshotsApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetTableResponseBody;
@@ -57,7 +58,8 @@ public class IcebergSnapshotsController {
               required = true,
               schema = @Schema(implementation = IcebergSnapshotsRequestBody.class))
           @RequestBody
-          IcebergSnapshotsRequestBody icebergsSnapshotRequestBody) {
+          IcebergSnapshotsRequestBody icebergsSnapshotRequestBody)
+      throws SystemOnlyLockAccessDeniedException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         icebergSnapshotsApiHandler.putIcebergSnapshots(

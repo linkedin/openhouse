@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.services;
 
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -25,7 +26,8 @@ public interface TablesService {
    * @param actingPrincipal
    * @return TableDto.
    */
-  TableDto getTable(String databaseId, String tableId, String actingPrincipal);
+  TableDto getTable(String databaseId, String tableId, String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException;
 
   /**
    * Check whether a table identified by databaseId and tableId exists.
@@ -86,7 +88,7 @@ public interface TablesService {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdater,
       Boolean failOnExist)
-      throws OpenHouseCommitStateUnknownException;
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException;
 
   /**
    * Delete a table represented by databaseId and tableId if actingPrincipal has the right privilege
@@ -112,7 +114,8 @@ public interface TablesService {
       String fromTableId,
       String toDatabaseId,
       String toTableId,
-      String actingPrincipal);
+      String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException;
 
   /**
    * Update aclPolicy on a table represented by databaseId and tableId if actingPrincipal has the

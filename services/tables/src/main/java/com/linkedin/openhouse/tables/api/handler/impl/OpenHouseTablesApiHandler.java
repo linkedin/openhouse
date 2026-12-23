@@ -4,6 +4,7 @@ import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -52,7 +53,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<GetTableResponseBody> getTable(
-      String databaseId, String tableId, String actingPrincipal) {
+      String databaseId, String tableId, String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     TableDto tableDto = tableService.getTable(databaseId, tableId, actingPrincipal);
     return ApiResponse.<GetTableResponseBody>builder()
@@ -111,7 +113,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     tablesApiValidator.validateCreateTable(
         clusterProperties.getClusterName(), databaseId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =
@@ -129,7 +131,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     tablesApiValidator.validateUpdateTable(
         clusterProperties.getClusterName(), databaseId, tableId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =
@@ -155,7 +157,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String fromTableId,
       String toDatabaseId,
       String toTableId,
-      String actingPrincipal) {
+      String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException {
     tablesApiValidator.validateRenameTable(fromDatabaseId, fromTableId, toDatabaseId, toTableId);
     tableService.renameTable(fromDatabaseId, fromTableId, toDatabaseId, toTableId, actingPrincipal);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

@@ -9,6 +9,7 @@ import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
@@ -71,7 +72,8 @@ public class TablesServiceImpl implements TablesService {
    * @throws NoSuchUserTableException if table is not found.
    */
   @Override
-  public TableDto getTable(String databaseId, String tableId, String actingPrincipal) {
+  public TableDto getTable(String databaseId, String tableId, String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -129,7 +131,7 @@ public class TablesServiceImpl implements TablesService {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdater,
       Boolean failOnExist)
-      throws OpenHouseCommitStateUnknownException {
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException {
     String databaseId = createUpdateTableRequestBody.getDatabaseId();
     String tableId = createUpdateTableRequestBody.getTableId();
 
@@ -274,7 +276,8 @@ public class TablesServiceImpl implements TablesService {
       String fromTableId,
       String toDatabaseId,
       String toTableId,
-      String tableCreatorUpdater) {
+      String tableCreatorUpdater)
+      throws SystemOnlyLockAccessDeniedException {
     Optional<TableDto> existingTableDto =
         openHouseInternalRepository.findById(
             TableDtoPrimaryKey.builder().databaseId(fromDatabaseId).tableId(fromTableId).build());

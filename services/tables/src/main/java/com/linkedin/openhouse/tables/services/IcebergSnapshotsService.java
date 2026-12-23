@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.services;
 
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
 import com.linkedin.openhouse.tables.model.TableDto;
 import org.springframework.data.util.Pair;
@@ -12,5 +13,6 @@ public interface IcebergSnapshotsService {
       String databaseId,
       String tableId,
       IcebergSnapshotsRequestBody icebergSnapshotRequestBody,
-      String tableCreator);
+      String tableCreator)
+      throws SystemOnlyLockAccessDeniedException;
 }

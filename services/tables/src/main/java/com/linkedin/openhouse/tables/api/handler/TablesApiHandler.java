@@ -3,6 +3,7 @@ package com.linkedin.openhouse.tables.api.handler;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
+import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
@@ -28,7 +29,8 @@ public interface TablesApiHandler {
    * @return the table response body that would be returned to the client.
    */
   ApiResponse<GetTableResponseBody> getTable(
-      String databaseId, String tableId, String actingPrincipal);
+      String databaseId, String tableId, String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException;
 
   /**
    * Function to check whether a table exists for the given databaseId and tableId.
@@ -81,7 +83,7 @@ public interface TablesApiHandler {
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
-      throws OpenHouseCommitStateUnknownException;
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException;
 
   /**
    * Function to Create/Update Table Resource in a given databaseId
@@ -96,7 +98,7 @@ public interface TablesApiHandler {
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
-      throws OpenHouseCommitStateUnknownException;
+      throws OpenHouseCommitStateUnknownException, SystemOnlyLockAccessDeniedException;
 
   /**
    * Function to Delete a Table Resource identified by tableId in a given databaseId
@@ -124,7 +126,8 @@ public interface TablesApiHandler {
       String fromTableId,
       String toDatabaseId,
       String toTableId,
-      String actingPrincipal);
+      String actingPrincipal)
+      throws SystemOnlyLockAccessDeniedException;
   /**
    * Function to update aclPolicy on a Table Resource identified by tableId in a given databaseId.
    *
