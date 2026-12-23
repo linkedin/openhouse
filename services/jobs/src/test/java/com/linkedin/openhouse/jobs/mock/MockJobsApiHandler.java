@@ -8,6 +8,7 @@ import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.jobs.api.handler.JobsApiHandler;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
+import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -16,12 +17,17 @@ import org.springframework.stereotype.Component;
 @Primary
 public class MockJobsApiHandler implements JobsApiHandler {
   @Override
-  public ApiResponse<JobResponseBody> get(String jobId) throws NoSuchJobException {
+  public ApiResponse<JobResponseBody> get(String jobId)
+      throws NoSuchJobException, JobsInternalRepositoryTimeoutException {
     JobResponseBody responseBody =
         RequestConstants.TEST_GET_JOB_RESPONSE_BODY_BUILDER.jobId(jobId).build();
     switch (jobId) {
       case "my_job_4xx":
         throw new NoSuchJobException(jobId);
+      case "my_job_500":
+        throw new JobsInternalRepositoryTimeoutException(
+            "Cannot determine if HTS has persisted the proposed change",
+            new RuntimeException("timeout"));
       case "my_job_2xx":
         return ApiResponse.<JobResponseBody>builder()
             .httpStatus(HttpStatus.OK)
@@ -34,7 +40,7 @@ public class MockJobsApiHandler implements JobsApiHandler {
 
   @Override
   public ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody)
-      throws JobEngineException {
+      throws JobEngineException, JobsInternalRepositoryTimeoutException {
     if (createJobRequestBody.getJobConf() == null) {
       return ApiResponse.<JobResponseBody>builder().httpStatus(HttpStatus.BAD_REQUEST).build();
     }
@@ -53,7 +59,8 @@ public class MockJobsApiHandler implements JobsApiHandler {
 
   @Override
   public ApiResponse<Void> cancel(String jobId)
-      throws JobStateConflictException, NoSuchJobException, JobEngineException {
+      throws JobStateConflictException, NoSuchJobException, JobEngineException,
+          JobsInternalRepositoryTimeoutException {
     switch (jobId) {
       case "my_job_404":
         throw new NoSuchJobException(jobId);

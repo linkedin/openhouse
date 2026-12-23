@@ -5,6 +5,7 @@ import com.linkedin.openhouse.common.exception.JobStateConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.model.JobDto;
+import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 
 /** Service interface for implementing /jobs endpoint. */
 public interface JobsService {
@@ -14,7 +15,7 @@ public interface JobsService {
    * @param jobId a unique job identifier
    * @return JobDto Job object with given jobId
    */
-  JobDto get(String jobId) throws NoSuchJobException;
+  JobDto get(String jobId) throws NoSuchJobException, JobsInternalRepositoryTimeoutException;
 
   /**
    * Given a {@link CreateJobRequestBody}, create a new Job resource.
@@ -22,7 +23,8 @@ public interface JobsService {
    * @param createJobRequestBody request body to create Job object from
    * @return Saved Job object {@link JobDto}
    */
-  JobDto create(CreateJobRequestBody createJobRequestBody) throws JobEngineException;
+  JobDto create(CreateJobRequestBody createJobRequestBody)
+      throws JobEngineException, JobsInternalRepositoryTimeoutException;
 
   /**
    * Cancel job with given jobId. Does nothing if it's in a terminal state (failed, succeeded,
@@ -31,5 +33,6 @@ public interface JobsService {
    * @param jobId unique job identifier
    */
   void cancel(String jobId)
-      throws JobStateConflictException, NoSuchJobException, JobEngineException;
+      throws JobStateConflictException, NoSuchJobException, JobEngineException,
+          JobsInternalRepositoryTimeoutException;
 }

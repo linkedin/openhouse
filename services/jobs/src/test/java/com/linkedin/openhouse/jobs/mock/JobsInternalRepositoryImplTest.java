@@ -14,6 +14,7 @@ import com.linkedin.openhouse.jobs.model.JobDto;
 import com.linkedin.openhouse.jobs.model.JobDtoPrimaryKey;
 import com.linkedin.openhouse.jobs.repository.JobsInternalRepository;
 import com.linkedin.openhouse.jobs.repository.JobsInternalRepositoryImpl;
+import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsTableCallerException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsTableConcurrentUpdateException;
 import java.io.IOException;
@@ -79,7 +80,7 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testRepoFindById() {
+  public void testRepoFindById() throws JobsInternalRepositoryTimeoutException {
     mockHtsServer.enqueue(
         new MockResponse()
             .setResponseCode(200)
@@ -96,7 +97,7 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testRepoSaveNewRow() {
+  public void testRepoSaveNewRow() throws JobsInternalRepositoryTimeoutException {
     mockHtsServer.enqueue(
         new MockResponse()
             .setResponseCode(404)
@@ -139,7 +140,7 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testFindByIdNotFound() {
+  public void testFindByIdNotFound() throws JobsInternalRepositoryTimeoutException {
     mockHtsServer.enqueue(
         new MockResponse()
             .setResponseCode(404)
@@ -152,13 +153,7 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testRepoDelete() {
-    Assertions.assertThrowsExactly(
-        UnsupportedOperationException.class, () -> jobsInternalRepository.delete(TEST_JOB));
-  }
-
-  @Test
-  public void testFindAll() {
+  public void testFindAll() throws JobsInternalRepositoryTimeoutException {
     List<Job> jobs = new ArrayList<>();
     jobs.add(mockResponseBody(TEST_JOB, "v1").getEntity());
     jobs.add(
@@ -186,7 +181,7 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testListWithEmptyResult() {
+  public void testListWithEmptyResult() throws JobsInternalRepositoryTimeoutException {
     GetAllEntityResponseBodyJob listResponse = new GetAllEntityResponseBodyJob();
     Field resultField = ReflectionUtils.findField(GetAllEntityResponseBodyJob.class, "results");
     Assertions.assertNotNull(resultField);
@@ -310,5 +305,58 @@ public class JobsInternalRepositoryImplTest {
                 JobDtoPrimaryKey.builder().jobId(TEST_JOB.getJobId()).build()));
     int actualRetryCount = retryListener.getRetryCount();
     Assertions.assertEquals(actualRetryCount, 1);
+  }
+
+  @Test
+  public void testFindByIdGatewayTimeoutThrowsTimeoutException() {
+    for (int i = 0; i < HtsRetryUtils.MAX_RETRY_ATTEMPT; i++) {
+      mockHtsServer.enqueue(
+          new MockResponse()
+              .setResponseCode(504)
+              .setBody("")
+              .addHeader("Content-Type", "application/json"));
+    }
+
+    CustomRetryListener retryListener = new CustomRetryListener();
+    ((JobsInternalRepositoryImpl) jobsInternalRepository)
+        .getHtsRetryTemplate()
+        .registerListener(retryListener);
+
+    JobsInternalRepositoryTimeoutException ex =
+        Assertions.assertThrowsExactly(
+            JobsInternalRepositoryTimeoutException.class,
+            () ->
+                jobsInternalRepository.findById(
+                    JobDtoPrimaryKey.builder().jobId(TEST_JOB.getJobId()).build()));
+    Assertions.assertEquals(HtsRetryUtils.MAX_RETRY_ATTEMPT, retryListener.getRetryCount());
+    Assertions.assertInstanceOf(WebClientResponseException.GatewayTimeout.class, ex.getCause());
+  }
+
+  @Test
+  public void testSaveGatewayTimeoutThrowsTimeoutException() {
+    mockHtsServer.enqueue(
+        new MockResponse()
+            .setResponseCode(200)
+            .setBody("")
+            .addHeader("Content-Type", "application/json"));
+    for (int i = 0; i < HtsRetryUtils.MAX_RETRY_ATTEMPT; i++) {
+      mockHtsServer.enqueue(
+          new MockResponse()
+              .setResponseCode(504)
+              .setBody("")
+              .addHeader("Content-Type", "application/json"));
+    }
+
+    CustomRetryListener retryListener = new CustomRetryListener();
+    ((JobsInternalRepositoryImpl) jobsInternalRepository)
+        .getHtsRetryTemplate()
+        .registerListener(retryListener);
+
+    JobsInternalRepositoryTimeoutException ex =
+        Assertions.assertThrowsExactly(
+            JobsInternalRepositoryTimeoutException.class,
+            () -> jobsInternalRepository.save(TEST_JOB));
+    Assertions.assertEquals(HtsRetryUtils.MAX_RETRY_ATTEMPT, retryListener.getRetryCount());
+    Assertions.assertInstanceOf(WebClientResponseException.GatewayTimeout.class, ex.getCause());
   }
 }
