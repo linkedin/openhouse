@@ -8,6 +8,7 @@ import com.linkedin.openhouse.jobs.api.handler.JobsApiHandler;
 import com.linkedin.openhouse.jobs.api.spec.request.CreateJobRequestBody;
 import com.linkedin.openhouse.jobs.api.spec.response.JobResponseBody;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
 import io.micrometer.core.annotation.Timed;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -45,7 +46,8 @@ public class JobsController {
       extraTags = {"service", MetricsConstant.JOBS_SERVICE, "action", MetricsConstant.GET})
   public ResponseEntity<JobResponseBody> getJob(
       @Parameter(description = "Job ID", required = true) @PathVariable String jobId)
-      throws NoSuchJobException, JobsInternalRepositoryTimeoutException {
+      throws NoSuchJobException, JobsInternalRepositoryTimeoutException,
+          JobsInternalRepositoryUnavailableException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<JobResponseBody> apiResponse =
         jobsApiHandler.get(jobId);
@@ -76,7 +78,8 @@ public class JobsController {
               schema = @Schema(implementation = CreateJobRequestBody.class))
           @RequestBody
           CreateJobRequestBody createJobRequestBody)
-      throws JobEngineException, JobsInternalRepositoryTimeoutException {
+      throws JobEngineException, JobsInternalRepositoryTimeoutException,
+          JobsInternalRepositoryUnavailableException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<JobResponseBody> apiResponse =
         jobsApiHandler.create(createJobRequestBody);
@@ -102,7 +105,7 @@ public class JobsController {
   public ResponseEntity<Void> cancelJob(
       @Parameter(description = "Job ID", required = true) @PathVariable String jobId)
       throws JobStateConflictException, NoSuchJobException, JobEngineException,
-          JobsInternalRepositoryTimeoutException {
+          JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         jobsApiHandler.cancel(jobId);
 

@@ -15,6 +15,7 @@ import com.linkedin.openhouse.jobs.model.JobDtoPrimaryKey;
 import com.linkedin.openhouse.jobs.repository.JobsInternalRepository;
 import com.linkedin.openhouse.jobs.repository.JobsInternalRepositoryImpl;
 import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryTimeoutException;
+import com.linkedin.openhouse.jobs.repository.exception.JobsInternalRepositoryUnavailableException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsTableCallerException;
 import com.linkedin.openhouse.jobs.repository.exception.JobsTableConcurrentUpdateException;
 import java.io.IOException;
@@ -80,7 +81,8 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testRepoFindById() throws JobsInternalRepositoryTimeoutException {
+  public void testRepoFindById()
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     mockHtsServer.enqueue(
         new MockResponse()
             .setResponseCode(200)
@@ -97,7 +99,8 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testRepoSaveNewRow() throws JobsInternalRepositoryTimeoutException {
+  public void testRepoSaveNewRow()
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     mockHtsServer.enqueue(
         new MockResponse()
             .setResponseCode(404)
@@ -140,7 +143,8 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testFindByIdNotFound() throws JobsInternalRepositoryTimeoutException {
+  public void testFindByIdNotFound()
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     mockHtsServer.enqueue(
         new MockResponse()
             .setResponseCode(404)
@@ -153,7 +157,8 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testFindAll() throws JobsInternalRepositoryTimeoutException {
+  public void testFindAll()
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     List<Job> jobs = new ArrayList<>();
     jobs.add(mockResponseBody(TEST_JOB, "v1").getEntity());
     jobs.add(
@@ -181,7 +186,8 @@ public class JobsInternalRepositoryImplTest {
   }
 
   @Test
-  public void testListWithEmptyResult() throws JobsInternalRepositoryTimeoutException {
+  public void testListWithEmptyResult()
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     GetAllEntityResponseBodyJob listResponse = new GetAllEntityResponseBodyJob();
     Field resultField = ReflectionUtils.findField(GetAllEntityResponseBodyJob.class, "results");
     Assertions.assertNotNull(resultField);
@@ -358,5 +364,58 @@ public class JobsInternalRepositoryImplTest {
             () -> jobsInternalRepository.save(TEST_JOB));
     Assertions.assertEquals(HtsRetryUtils.MAX_RETRY_ATTEMPT, retryListener.getRetryCount());
     Assertions.assertInstanceOf(WebClientResponseException.GatewayTimeout.class, ex.getCause());
+  }
+
+  @Test
+  public void testFindByIdServiceUnavailableThrowsUnavailableException() {
+    for (int i = 0; i < HtsRetryUtils.MAX_RETRY_ATTEMPT; i++) {
+      mockHtsServer.enqueue(
+          new MockResponse()
+              .setResponseCode(503)
+              .setBody("")
+              .addHeader("Content-Type", "application/json"));
+    }
+
+    CustomRetryListener retryListener = new CustomRetryListener();
+    ((JobsInternalRepositoryImpl) jobsInternalRepository)
+        .getHtsRetryTemplate()
+        .registerListener(retryListener);
+
+    JobsInternalRepositoryUnavailableException ex =
+        Assertions.assertThrowsExactly(
+            JobsInternalRepositoryUnavailableException.class,
+            () ->
+                jobsInternalRepository.findById(
+                    JobDtoPrimaryKey.builder().jobId(TEST_JOB.getJobId()).build()));
+    Assertions.assertEquals(HtsRetryUtils.MAX_RETRY_ATTEMPT, retryListener.getRetryCount());
+    Assertions.assertInstanceOf(WebClientResponseException.ServiceUnavailable.class, ex.getCause());
+  }
+
+  @Test
+  public void testSaveServiceUnavailableThrowsUnavailableException() {
+    mockHtsServer.enqueue(
+        new MockResponse()
+            .setResponseCode(200)
+            .setBody("")
+            .addHeader("Content-Type", "application/json"));
+    for (int i = 0; i < HtsRetryUtils.MAX_RETRY_ATTEMPT; i++) {
+      mockHtsServer.enqueue(
+          new MockResponse()
+              .setResponseCode(503)
+              .setBody("")
+              .addHeader("Content-Type", "application/json"));
+    }
+
+    CustomRetryListener retryListener = new CustomRetryListener();
+    ((JobsInternalRepositoryImpl) jobsInternalRepository)
+        .getHtsRetryTemplate()
+        .registerListener(retryListener);
+
+    JobsInternalRepositoryUnavailableException ex =
+        Assertions.assertThrowsExactly(
+            JobsInternalRepositoryUnavailableException.class,
+            () -> jobsInternalRepository.save(TEST_JOB));
+    Assertions.assertEquals(HtsRetryUtils.MAX_RETRY_ATTEMPT, retryListener.getRetryCount());
+    Assertions.assertInstanceOf(WebClientResponseException.ServiceUnavailable.class, ex.getCause());
   }
 }

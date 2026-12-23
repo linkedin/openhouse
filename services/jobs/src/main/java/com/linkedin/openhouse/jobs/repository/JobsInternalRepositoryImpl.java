@@ -17,8 +17,10 @@ import com.linkedin.openhouse.jobs.repository.exception.JobsTableConcurrentUpdat
 import io.netty.resolver.dns.DnsNameResolverTimeoutException;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.retry.RetryCallback;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.retry.support.RetryTemplateBuilder;
 import org.springframework.stereotype.Component;
@@ -67,76 +69,75 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
   }
 
   @Override
-  public JobDto save(JobDto entity) throws JobsInternalRepositoryTimeoutException {
+  public JobDto save(JobDto entity)
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     CreateUpdateEntityRequestBodyJob createUpdateEntityRequestBodyJob =
         new CreateUpdateEntityRequestBodyJob();
     createUpdateEntityRequestBodyJob.setEntity(
         jobsMapper.toJob(entity).version(getCurrentVersion(entity.getJobId()).orElse(null)));
 
-    return getHtsRetryTemplate()
-        .execute(
-            context -> {
-              Optional<JobDto> result;
-              try {
-                result =
-                    jobApi
-                        .putJob(createUpdateEntityRequestBodyJob)
-                        .map(EntityResponseBodyJob::getEntity)
-                        .mapNotNull(jobsMapper::toJobDto)
-                        .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.empty())
-                        .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS));
-              } catch (IllegalStateException e) {
-                throw e;
-              } catch (RuntimeException e) {
-                throw handleHtsHttpError(Exceptions.unwrap(e));
-              }
-              return result.get();
-            });
+    return executeWithRetry(
+            () ->
+                jobApi
+                    .putJob(createUpdateEntityRequestBodyJob)
+                    .map(EntityResponseBodyJob::getEntity)
+                    .mapNotNull(jobsMapper::toJobDto)
+                    .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.empty())
+                    .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS)))
+        .get();
   }
 
   @Override
   public Optional<JobDto> findById(JobDtoPrimaryKey jobDtoPrimaryKey)
-      throws JobsInternalRepositoryTimeoutException {
-    return getHtsRetryTemplate()
-        .execute(
-            context -> {
-              try {
-                return jobApi
-                    .getJob(jobDtoPrimaryKey.getJobId())
-                    .map(EntityResponseBodyJob::getEntity)
-                    .mapNotNull(jobsMapper::toJobDto)
-                    .switchIfEmpty(Mono.empty())
-                    .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.empty())
-                    .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS));
-              } catch (IllegalStateException e) {
-                throw e;
-              } catch (RuntimeException e) {
-                throw handleHtsHttpError(Exceptions.unwrap(e));
-              }
-            });
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
+    return executeWithRetry(
+        () ->
+            jobApi
+                .getJob(jobDtoPrimaryKey.getJobId())
+                .map(EntityResponseBodyJob::getEntity)
+                .mapNotNull(jobsMapper::toJobDto)
+                .switchIfEmpty(Mono.empty())
+                .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.empty())
+                .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS)));
   }
 
   @Override
-  public Iterable<JobDto> findAll() throws JobsInternalRepositoryTimeoutException {
-    return getHtsRetryTemplate()
-        .execute(
-            context -> {
-              try {
-                return jobApi
+  public Iterable<JobDto> findAll()
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
+    return executeWithRetry(
+            () ->
+                jobApi
                     .getAllJobs(ImmutableMap.of())
                     .map(GetAllEntityResponseBodyJob::getResults)
                     .flatMapMany(Flux::fromIterable)
                     .map(jobsMapper::toJobDto)
                     .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.empty())
                     .collectList()
-                    .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                    .get();
-              } catch (IllegalStateException e) {
-                throw e;
-              } catch (RuntimeException e) {
-                throw handleHtsHttpError(Exceptions.unwrap(e));
-              }
-            });
+                    .blockOptional(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS)))
+        .get();
+  }
+
+  private <T> T executeWithRetry(Supplier<T> htsCall)
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
+    RetryCallback<T, Exception> retryCallback =
+        context -> {
+          try {
+            return htsCall.get();
+          } catch (IllegalStateException e) {
+            throw e;
+          } catch (RuntimeException e) {
+            throw handleHtsHttpError(Exceptions.unwrap(e));
+          }
+        };
+    try {
+      return getHtsRetryTemplate().execute(retryCallback);
+    } catch (JobsInternalRepositoryTimeoutException
+        | JobsInternalRepositoryUnavailableException
+        | RuntimeException e) {
+      throw e;
+    } catch (Exception e) {
+      throw new IllegalStateException("Unexpected checked exception from HTS retry execution", e);
+    }
   }
 
   private Optional<String> getCurrentVersion(String jobId) {
@@ -157,7 +158,7 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
    * exceptions compatible in the context of {@link JobsInternalRepository} actions
    */
   private RuntimeException handleHtsHttpError(Throwable e)
-      throws JobsInternalRepositoryTimeoutException {
+      throws JobsInternalRepositoryTimeoutException, JobsInternalRepositoryUnavailableException {
     if (e instanceof WebClientResponseException.Conflict) {
       return new JobsTableConcurrentUpdateException(e.getMessage(), e);
     } else if (e instanceof WebClientResponseException.BadRequest
@@ -171,7 +172,7 @@ public class JobsInternalRepositoryImpl implements JobsInternalRepository {
     } else if (e instanceof WebClientResponseException.InternalServerError
         || e instanceof WebClientResponseException.ServiceUnavailable
         || e instanceof WebClientResponseException.BadGateway) {
-      return new JobsInternalRepositoryUnavailableException(
+      throw new JobsInternalRepositoryUnavailableException(
           "[Server side failure]Error status code for HTS:"
               + ((WebClientResponseException) e).getStatusCode(),
           e);
