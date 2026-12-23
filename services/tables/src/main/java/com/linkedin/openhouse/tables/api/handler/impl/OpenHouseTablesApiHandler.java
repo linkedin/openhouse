@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.api.handler.impl;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
@@ -57,7 +58,7 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   @Override
   public ApiResponse<GetTableResponseBody> getTable(
       String databaseId, String tableId, String actingPrincipal)
-      throws SystemOnlyLockAccessDeniedException {
+      throws ClientCapabilityMissingException, SystemOnlyLockAccessDeniedException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     TableDto tableDto = tableService.getTable(databaseId, tableId, actingPrincipal);
     return ApiResponse.<GetTableResponseBody>builder()
@@ -116,8 +117,9 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreator)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
+      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateCreateTable(
         clusterProperties.getClusterName(), databaseId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =
@@ -135,8 +137,9 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdator)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
+      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException {
     tablesApiValidator.validateUpdateTable(
         clusterProperties.getClusterName(), databaseId, tableId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =

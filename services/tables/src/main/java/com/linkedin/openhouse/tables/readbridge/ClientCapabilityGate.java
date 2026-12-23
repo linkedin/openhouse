@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.readbridge;
 
+import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.tables.config.CatalogRequestContext;
 import com.linkedin.openhouse.tables.config.TablesMvcConstants;
 import com.linkedin.openhouse.tables.model.TableDto;
@@ -42,7 +43,7 @@ public class ClientCapabilityGate {
    *
    * @throws ClientCapabilityMissingException (422) if the client lacks a required capability
    */
-  public void checkLoad(TableDto table) {
+  public void checkLoad(TableDto table) throws ClientCapabilityMissingException {
     require(table.getDatabaseId() + "." + table.getTableId(), required(table.getTableProperties()));
   }
 
@@ -54,7 +55,8 @@ public class ClientCapabilityGate {
    * @throws ClientCapabilityMissingException (422) if the client lacks a required capability
    */
   public void checkWrite(
-      String databaseId, String tableId, Optional<TableDto> stored, Map<String, String> proposed) {
+      String databaseId, String tableId, Optional<TableDto> stored, Map<String, String> proposed)
+      throws ClientCapabilityMissingException {
     Set<String> required = required(proposed);
     stored.ifPresent(table -> required.addAll(required(table.getTableProperties())));
     require(databaseId + "." + tableId, required);
@@ -93,7 +95,7 @@ public class ClientCapabilityGate {
         + ".";
   }
 
-  private void require(String table, Set<String> required) {
+  private void require(String table, Set<String> required) throws ClientCapabilityMissingException {
     if (required.isEmpty()) {
       return;
     }

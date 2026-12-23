@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.services;
 
+import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
@@ -30,7 +31,7 @@ public interface TablesService {
    * @return TableDto.
    */
   TableDto getTable(String databaseId, String tableId, String actingPrincipal)
-      throws SystemOnlyLockAccessDeniedException;
+      throws ClientCapabilityMissingException, SystemOnlyLockAccessDeniedException;
 
   /**
    * Check whether a table identified by databaseId and tableId exists.
@@ -91,8 +92,9 @@ public interface TablesService {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdater,
       Boolean failOnExist)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException;
+      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException;
 
   /**
    * Delete a table represented by databaseId and tableId if actingPrincipal has the right privilege

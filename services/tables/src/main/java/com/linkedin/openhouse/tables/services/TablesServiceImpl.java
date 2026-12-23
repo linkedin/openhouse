@@ -4,6 +4,7 @@ import static com.linkedin.openhouse.common.utils.PageableUtil.createPageable;
 
 import com.linkedin.openhouse.common.api.spec.TableUri;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
+import com.linkedin.openhouse.common.exception.ClientCapabilityMissingException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.HistoricPartitionColumnRemovedException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
@@ -75,7 +76,7 @@ public class TablesServiceImpl implements TablesService {
    */
   @Override
   public TableDto getTable(String databaseId, String tableId, String actingPrincipal)
-      throws SystemOnlyLockAccessDeniedException {
+      throws ClientCapabilityMissingException, SystemOnlyLockAccessDeniedException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -133,8 +134,9 @@ public class TablesServiceImpl implements TablesService {
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdater,
       Boolean failOnExist)
-      throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          OpenHouseCommitStateUnknownException, UnsupportedClientOperationException {
+      throws ClientCapabilityMissingException, HistoricPartitionColumnRemovedException,
+          InvalidSchemaEvolutionException, OpenHouseCommitStateUnknownException,
+          UnsupportedClientOperationException {
     String databaseId = createUpdateTableRequestBody.getDatabaseId();
     String tableId = createUpdateTableRequestBody.getTableId();
 
