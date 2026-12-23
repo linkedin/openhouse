@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTableKey;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
@@ -18,7 +19,8 @@ import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponse
 public interface UserTableHtsApiHandler extends HouseTablesApiHandler<UserTableKey, UserTable> {
 
   /** The soft-delete flag is table-only; views cannot be soft-deleted by design. */
-  ApiResponse<Void> deleteEntity(UserTableKey key, boolean isSoftDelete);
+  ApiResponse<Void> deleteEntity(UserTableKey key, boolean isSoftDelete)
+      throws NoSuchUserTableException;
 
   /** Reads whatever occupies the key, of either type, for collision detection. */
   ApiResponse<EntityResponseBody<UserTable>> getNeutralEntity(UserTableKey key);
@@ -34,5 +36,6 @@ public interface UserTableHtsApiHandler extends HouseTablesApiHandler<UserTableK
 
   /** Views are not renameable, so there is deliberately no {@code renameView}. */
   @Override
-  ApiResponse<Void> renameEntity(UserTable fromEntity, UserTable toEntity);
+  ApiResponse<Void> renameEntity(UserTable fromEntity, UserTable toEntity)
+      throws NoSuchUserTableException;
 }

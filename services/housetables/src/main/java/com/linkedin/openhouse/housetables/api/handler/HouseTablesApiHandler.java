@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
 import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponseBody;
 
@@ -19,7 +20,7 @@ public interface HouseTablesApiHandler<K, V> {
    * @param key The key object to identify the row to obtain.
    * @return the row as part of response body that would be returned to the client.
    */
-  ApiResponse<EntityResponseBody<V>> getEntity(K key);
+  ApiResponse<EntityResponseBody<V>> getEntity(K key) throws NoSuchUserTableException;
 
   // TODO: Generalize this to share among all house tables?
 
@@ -48,7 +49,7 @@ public interface HouseTablesApiHandler<K, V> {
    * @param key The key object to identify the row to delete.
    * @return the row as part of response body that would be returned to the client.
    */
-  ApiResponse<Void> deleteEntity(K key);
+  ApiResponse<Void> deleteEntity(K key) throws NoSuchUserTableException;
 
   /**
    * Function to update or insert a row in a House Table.
@@ -64,5 +65,5 @@ public interface HouseTablesApiHandler<K, V> {
    * @param fromEntity The object to identify the row to rename.
    * @param toEntity The object to rename the row to.
    */
-  ApiResponse<Void> renameEntity(V fromEntity, V toEntity);
+  ApiResponse<Void> renameEntity(V fromEntity, V toEntity) throws NoSuchUserTableException;
 }

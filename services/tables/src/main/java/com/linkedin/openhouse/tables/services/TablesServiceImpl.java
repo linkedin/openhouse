@@ -77,7 +77,8 @@ public class TablesServiceImpl implements TablesService {
    */
   @Override
   public TableDto getTable(String databaseId, String tableId, String actingPrincipal)
-      throws ClientCapabilityMissingException, SystemOnlyLockAccessDeniedException {
+      throws ClientCapabilityMissingException, NoSuchUserTableException,
+          SystemOnlyLockAccessDeniedException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -262,7 +263,8 @@ public class TablesServiceImpl implements TablesService {
   }
 
   @Override
-  public void deleteTable(String databaseId, String tableId, String actingPrincipal) {
+  public void deleteTable(String databaseId, String tableId, String actingPrincipal)
+      throws NoSuchUserTableException {
     TableDtoPrimaryKey tableDtoPrimaryKey =
         TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build();
 
@@ -285,7 +287,7 @@ public class TablesServiceImpl implements TablesService {
       String toDatabaseId,
       String toTableId,
       String tableCreatorUpdater)
-      throws UnsupportedClientOperationException {
+      throws NoSuchUserTableException, UnsupportedClientOperationException {
     Optional<TableDto> existingTableDto =
         openHouseInternalRepository.findById(
             TableDtoPrimaryKey.builder().databaseId(fromDatabaseId).tableId(fromTableId).build());
@@ -326,7 +328,7 @@ public class TablesServiceImpl implements TablesService {
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
       String actingPrincipal)
-      throws UnsupportedClientOperationException {
+      throws NoSuchUserTableException, UnsupportedClientOperationException {
     TableDto tableDto = getTableOrThrow(databaseId, tableId);
     authorizationUtils.checkTablePrivilege(tableDto, actingPrincipal, Privileges.UPDATE_ACL);
 
@@ -366,14 +368,16 @@ public class TablesServiceImpl implements TablesService {
   }
 
   @Override
-  public List<AclPolicy> getAclPolicies(String databaseId, String tableId, String actingPrincipal) {
+  public List<AclPolicy> getAclPolicies(String databaseId, String tableId, String actingPrincipal)
+      throws NoSuchUserTableException {
     TableDto tableDto = getTableOrThrow(databaseId, tableId);
     return authorizationHandler.listAclPolicies(tableDto);
   }
 
   @Override
   public List<AclPolicy> getAclPolicies(
-      String databaseId, String tableId, String actingPrincipal, String userPrincipal) {
+      String databaseId, String tableId, String actingPrincipal, String userPrincipal)
+      throws NoSuchUserTableException {
     TableDto tableDto = getTableOrThrow(databaseId, tableId);
     return authorizationHandler.listAclPolicies(tableDto, userPrincipal);
   }
@@ -393,7 +397,7 @@ public class TablesServiceImpl implements TablesService {
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
       String tableCreatorUpdater)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDto =
         openHouseInternalRepository
@@ -480,7 +484,7 @@ public class TablesServiceImpl implements TablesService {
   @Override
   public void deleteLock(String databaseId, String tableId, String actingPrincipal)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDto =
         openHouseInternalRepository
@@ -529,7 +533,7 @@ public class TablesServiceImpl implements TablesService {
   public void deleteLock(
       String databaseId, String tableId, LockReason reason, String actingPrincipal)
       throws HistoricPartitionColumnRemovedException, InvalidSchemaEvolutionException,
-          LockConflictException, OpenHouseCommitStateUnknownException,
+          LockConflictException, NoSuchUserTableException, OpenHouseCommitStateUnknownException,
           TableCountLimitExceededException, UnsupportedClientOperationException {
     TableDto tableDto =
         openHouseInternalRepository
@@ -596,7 +600,8 @@ public class TablesServiceImpl implements TablesService {
    * @param tableId
    * @return TableDto
    */
-  private TableDto getTableOrThrow(String databaseId, String tableId) {
+  private TableDto getTableOrThrow(String databaseId, String tableId)
+      throws NoSuchUserTableException {
     TableDtoPrimaryKey tableDtoPrimaryKey =
         TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build();
 

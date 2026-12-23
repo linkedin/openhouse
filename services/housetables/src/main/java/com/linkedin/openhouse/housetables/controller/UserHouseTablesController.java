@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.controller;
 
+import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseSoftDeletedUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.OpenHouseUserTableHtsApiHandler;
 import com.linkedin.openhouse.housetables.api.handler.SoftDeletedUserTableHtsApiHandler;
@@ -76,7 +77,8 @@ public class UserHouseTablesController {
       produces = {"application/json"})
   public ResponseEntity<EntityResponseBody<UserTable>> getUserTable(
       @RequestParam(value = "databaseId") String databaseId,
-      @RequestParam(value = "tableId") String tableId) {
+      @RequestParam(value = "tableId") String tableId)
+      throws NoSuchUserTableException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<EntityResponseBody<UserTable>> apiResponse =
         tableHtsApiHandler.getEntity(
@@ -185,7 +187,8 @@ public class UserHouseTablesController {
   @DeleteMapping(value = HTS_TABLES_GENERAL_ENDPOINT)
   public ResponseEntity<Void> deleteTable(
       @RequestParam(value = "databaseId") String databaseId,
-      @RequestParam(value = "tableId") String tableId) {
+      @RequestParam(value = "tableId") String tableId)
+      throws NoSuchUserTableException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse =
         tableHtsApiHandler.deleteEntity(
@@ -222,7 +225,8 @@ public class UserHouseTablesController {
   public ResponseEntity<Void> deleteTable(
       @RequestParam(value = "databaseId") String databaseId,
       @RequestParam(value = "tableId") String tableId,
-      @RequestParam(value = "isSoftDelete") boolean isSoftDelete) {
+      @RequestParam(value = "isSoftDelete") boolean isSoftDelete)
+      throws NoSuchUserTableException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse;
     apiResponse =
         tableHtsApiHandler.deleteEntity(
@@ -282,7 +286,8 @@ public class UserHouseTablesController {
       @RequestParam(value = "fromTableId") String fromTableId,
       @RequestParam(value = "toDatabaseId") String toDatabaseId,
       @RequestParam(value = "toTableId") String toTableId,
-      @RequestParam(value = "metadataLocation") String metadataLocation) {
+      @RequestParam(value = "metadataLocation") String metadataLocation)
+      throws NoSuchUserTableException {
     UserTable fromUserTable =
         UserTable.builder().databaseId(fromDatabaseId).tableId(fromTableId).build();
     UserTable toUserTable =

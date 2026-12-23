@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.services;
 
+import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.dto.model.UserTableDto;
 import com.linkedin.openhouse.housetables.services.model.ExpiredTableCursor;
@@ -26,7 +27,7 @@ public interface UserTablesService {
    * @return {@link UserTableDto}. Avoid using {@link UserTable} directly for decoupling between
    *     service and transport layer.
    */
-  UserTableDto getUserTable(String databaseId, String tableId);
+  UserTableDto getUserTable(String databaseId, String tableId) throws NoSuchUserTableException;
 
   /** Reads the occupant of a key whatever its type, for collision detection. */
   Optional<UserTableDto> getNeutralEntity(String databaseId, String tableId);
@@ -65,7 +66,8 @@ public interface UserTablesService {
    *
    * @return the deletedAtMs of the soft-deleted copy, or empty if no copy was kept
    */
-  Optional<Long> deleteUserTable(String databaseId, String tableId, boolean isSoftDelete);
+  Optional<Long> deleteUserTable(String databaseId, String tableId, boolean isSoftDelete)
+      throws NoSuchUserTableException;
 
   /**
    * Views cannot be soft-deleted by design.
@@ -107,7 +109,8 @@ public interface UserTablesService {
       String fromTableId,
       String toDatabaseId,
       String toTableId,
-      String metadataLocation);
+      String metadataLocation)
+      throws NoSuchUserTableException;
 
   /**
    * Restore a soft-deleted user table identified by its databaseId, tableId, and deletedAtMs

@@ -7,6 +7,7 @@ import com.linkedin.openhouse.internal.catalog.model.HouseTable;
 import com.linkedin.openhouse.internal.catalog.model.HouseTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTablePrimaryKey;
 import com.linkedin.openhouse.internal.catalog.repository.HouseTableRepository;
+import com.linkedin.openhouse.internal.catalog.repository.exception.HouseTableNotFoundException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -228,9 +229,11 @@ public interface HouseTablesH2Repository extends HouseTableRepository {
       // Restore the table to the main repository
       this.save(restoredTable);
     } else {
-      // Throw NoSuchUserTableException when table is not found in soft deleted tables
-      throw new com.linkedin.openhouse.common.exception.NoSuchUserTableException(
-          databaseId, tableId);
+      throw new HouseTableNotFoundException(
+          String.format(
+              "Soft deleted table %s.%s with deletedAtMs %d not found",
+              databaseId, tableId, deletedAtMs),
+          null);
     }
   }
 }

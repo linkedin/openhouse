@@ -2,6 +2,7 @@ package com.linkedin.openhouse.housetables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.common.exception.NoSuchEntityException;
+import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTable;
 import com.linkedin.openhouse.housetables.api.spec.model.UserTableKey;
 import com.linkedin.openhouse.housetables.api.spec.response.EntityResponseBody;
@@ -32,7 +33,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   @Autowired private UserTablesMapper userTablesMapper;
 
   @Override
-  public ApiResponse<EntityResponseBody<UserTable>> getEntity(UserTableKey userTableKey) {
+  public ApiResponse<EntityResponseBody<UserTable>> getEntity(UserTableKey userTableKey)
+      throws NoSuchUserTableException {
     userTablesHtsApiValidator.validateGetEntity(userTableKey);
     return ApiResponse.<EntityResponseBody<UserTable>>builder()
         .httpStatus(HttpStatus.OK)
@@ -78,7 +80,7 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> deleteEntity(UserTableKey userTableKey) {
+  public ApiResponse<Void> deleteEntity(UserTableKey userTableKey) throws NoSuchUserTableException {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
     return deleted(
         userTableService.deleteUserTable(
@@ -86,7 +88,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> deleteEntity(UserTableKey userTableKey, boolean isSoftDelete) {
+  public ApiResponse<Void> deleteEntity(UserTableKey userTableKey, boolean isSoftDelete)
+      throws NoSuchUserTableException {
     userTablesHtsApiValidator.validateDeleteEntity(userTableKey);
     return deleted(
         userTableService.deleteUserTable(
@@ -198,7 +201,8 @@ public class OpenHouseUserTableHtsApiHandler implements UserTableHtsApiHandler {
   }
 
   @Override
-  public ApiResponse<Void> renameEntity(UserTable fromUserTable, UserTable toUserTable) {
+  public ApiResponse<Void> renameEntity(UserTable fromUserTable, UserTable toUserTable)
+      throws NoSuchUserTableException {
     UserTableKey fromUserTableKey =
         UserTableKey.builder()
             .databaseId(fromUserTable.getDatabaseId())

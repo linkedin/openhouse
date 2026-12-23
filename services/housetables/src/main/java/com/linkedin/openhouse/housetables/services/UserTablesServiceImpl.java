@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.iceberg.exceptions.CommitFailedException;
+import org.apache.iceberg.exceptions.NotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -69,7 +70,8 @@ public class UserTablesServiceImpl implements UserTablesService {
   @Autowired private SoftDeletedUserTableHtsJdbcRepository softDeletedUserTableHtsJdbcRepository;
 
   @Override
-  public UserTableDto getUserTable(String databaseId, String tableId) {
+  public UserTableDto getUserTable(String databaseId, String tableId)
+      throws NoSuchUserTableException {
     UserTableRow userTableRow;
 
     try {
@@ -241,7 +243,8 @@ public class UserTablesServiceImpl implements UserTablesService {
       String fromTableId,
       String toDatabaseId,
       String toTableId,
-      String metadataLocation) {
+      String metadataLocation)
+      throws NoSuchUserTableException {
     // No source precheck: the conditional update is the check, closing the TOCTOU window for the
     // source's type and existence.
     // TODO: it does not close the version window. The statement carries no version predicate, so a
@@ -277,13 +280,18 @@ public class UserTablesServiceImpl implements UserTablesService {
   boolean archiveEveryDelete;
 
   @Override
-  @Transactional
-  public Optional<Long> deleteUserTable(String databaseId, String tableId, boolean isSoftDelete) {
+  @Transactional(rollbackFor = NoSuchUserTableException.class)
+  public Optional<Long> deleteUserTable(String databaseId, String tableId, boolean isSoftDelete)
+      throws NoSuchUserTableException {
     UserTableRowPrimaryKey key =
         UserTableRowPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build();
     if (!isSoftDelete && !archiveEveryDelete) {
-      if (htsJdbcRepository.deleteTableById(key) == 0) {
-        throw new NoSuchUserTableException(databaseId, tableId);
+      try {
+        if (htsJdbcRepository.deleteTableById(key) == 0) {
+          throw new NoSuchUserTableException(databaseId, tableId);
+        }
+      } catch (NotFoundException notFoundException) {
+        throw new NoSuchUserTableException(databaseId, tableId, notFoundException);
       }
       return Optional.empty();
     }
