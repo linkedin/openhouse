@@ -105,7 +105,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
   public ApiResponse<GetTableResponseBody> createTable(
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreator) {
+      String tableCreator)
+      throws OpenHouseCommitStateUnknownException {
     // Mock responses for different databaseIds to emulate different responses.
     switch (databaseId) {
       case "d200":
@@ -132,7 +133,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreatorUpdator) {
+      String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetTableResponseBody>builder()

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.LockConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.LockReason;
@@ -54,7 +55,8 @@ class TablesLockServiceTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  void unlockRequiresLockAdminBeforeMutation(boolean reasonTargeted) {
+  void unlockRequiresLockAdminBeforeMutation(boolean reasonTargeted)
+      throws OpenHouseCommitStateUnknownException {
     withLock(
         reasonTargeted
             ? systemOnlyLock()
@@ -77,7 +79,8 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void systemOnlyUsesExistingLockAuthorizationAndMetadataVersion() {
+  void systemOnlyUsesExistingLockAuthorizationAndMetadataVersion()
+      throws OpenHouseCommitStateUnknownException {
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     TableDto saved = savedTable();
     assertEquals(LockReason.SYSTEM_ONLY, saved.getPolicies().getLockState().getReason());
@@ -89,7 +92,8 @@ class TablesLockServiceTest {
 
   @ParameterizedTest
   @CsvSource({"original-uuid,", ",123", "original-uuid,123"})
-  void conditionalLockUsesTheCheckedMetadataVersion(String uuid, Long created) {
+  void conditionalLockUsesTheCheckedMetadataVersion(String uuid, Long created)
+      throws OpenHouseCommitStateUnknownException {
     service.createLock("db", "table", conditionalRequest(uuid, created), OWNER);
     TableDto saved = savedTable();
     assertEquals("metadata-v1", saved.getTableVersion());
@@ -129,7 +133,7 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void matchingSystemOnlyCreationIsIdempotent() {
+  void matchingSystemOnlyCreationIsIdempotent() throws OpenHouseCommitStateUnknownException {
     withLock(systemOnlyLock());
     service.createLock("db", "table", systemOnlyRequest(), OWNER);
     verify(service.authorizationUtils).checkLockTablePrivilege(table, OWNER, Privileges.LOCK_ADMIN);
@@ -157,7 +161,7 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void legacyStillUpdatesLegacy() {
+  void legacyStillUpdatesLegacy() throws OpenHouseCommitStateUnknownException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.createLock("db", "table", legacyRequest(), OWNER);
     LockState lock = savedTable().getPolicies().getLockState();
@@ -177,7 +181,7 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void legacyDeleteStillRemovesNullReasonLock() {
+  void legacyDeleteStillRemovesNullReasonLock() throws OpenHouseCommitStateUnknownException {
     withLock(LockState.builder().locked(true).reason(null).build());
     service.deleteLock("db", "table", OWNER);
     assertNull(savedTable().getPolicies().getLockState());
@@ -214,14 +218,15 @@ class TablesLockServiceTest {
   }
 
   @Test
-  void reasonTargetedUnlockIsANoOpWhenInactive() {
+  void reasonTargetedUnlockIsANoOpWhenInactive() throws OpenHouseCommitStateUnknownException {
     withLock(LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, OWNER);
     verify(service.openHouseInternalRepository, never()).save(any());
   }
 
   @Test
-  void reasonTargetedUnlockUsesExistingAuthorizationAndMetadataVersion() {
+  void reasonTargetedUnlockUsesExistingAuthorizationAndMetadataVersion()
+      throws OpenHouseCommitStateUnknownException {
     withLock(systemOnlyLock());
     service.deleteLock("db", "table", LockReason.SYSTEM_ONLY, "another-admin");
     TableDto saved = savedTable();

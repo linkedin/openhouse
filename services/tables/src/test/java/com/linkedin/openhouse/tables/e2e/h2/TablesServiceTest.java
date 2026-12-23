@@ -11,6 +11,7 @@ import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
 import com.linkedin.openhouse.common.exception.InvalidSchemaEvolutionException;
 import com.linkedin.openhouse.common.exception.NoSuchUserTableException;
+import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
 import com.linkedin.openhouse.common.test.cluster.PropertyOverrideContextInitializer;
 import com.linkedin.openhouse.common.test.schema.ResourceIoHelper;
@@ -104,7 +105,8 @@ public class TablesServiceTest {
   }
 
   private TableDto verifyPutTableRequest(
-      TableDto tableDto, TableDto previousTableDto, boolean isCreate) {
+      TableDto tableDto, TableDto previousTableDto, boolean isCreate)
+      throws OpenHouseCommitStateUnknownException {
     Pair<TableDto, Boolean> putResult;
     putResult =
         tablesService.putTable(buildCreateUpdateTableRequestBody(tableDto), TEST_USER, isCreate);
@@ -116,7 +118,8 @@ public class TablesServiceTest {
     return putResult.getFirst();
   }
 
-  private void verifyPutIdenticalTableRequest(TableDto tableDto, TableDto previousTableDto) {
+  private void verifyPutIdenticalTableRequest(TableDto tableDto, TableDto previousTableDto)
+      throws OpenHouseCommitStateUnknownException {
     Pair<TableDto, Boolean> putResult;
     putResult = tablesService.putTable(buildCreateUpdateTableRequestBody(tableDto), null, false);
     Assertions.assertEquals(tableDto, previousTableDto);
@@ -133,7 +136,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableService() {
+  public void testTableService() throws OpenHouseCommitStateUnknownException {
     // Create Table
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
     TableDto putResultCreateSameDB = verifyPutTableRequest(TABLE_DTO_SAME_DB, null, true);
@@ -183,7 +186,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testInvalidSchemaEvolution() throws IOException {
+  public void testInvalidSchemaEvolution()
+      throws IOException, OpenHouseCommitStateUnknownException {
     // Setup: Create the base tableDTO.
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
 
@@ -207,7 +211,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testSimpleFieldUpdate() throws IOException {
+  public void testSimpleFieldUpdate() throws IOException, OpenHouseCommitStateUnknownException {
     String baseSchema = ResourceIoHelper.getSchemaJsonFromResource("field_update/base.json");
     TableDto baseResult =
         verifyPutTableRequest(decorateSchemaEvolution(TABLE_DTO, baseSchema), null, true);
@@ -242,7 +246,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableCreateFailsIfAlreadyExist() {
+  public void testTableCreateFailsIfAlreadyExist() throws OpenHouseCommitStateUnknownException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertThrows(
         AlreadyExistsException.class,
@@ -252,7 +256,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTablePutDoesNotFailIfAlreadyExist() {
+  public void testTablePutDoesNotFailIfAlreadyExist() throws OpenHouseCommitStateUnknownException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () -> tablesService.putTable(CREATE_TABLE_REQUEST_BODY, TEST_USER, false));
@@ -260,7 +264,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testStagedReplaceChecksUpdateTableMetadataPrivilege() {
+  public void testStagedReplaceChecksUpdateTableMetadataPrivilege()
+      throws OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         TABLE_DTO
             .toBuilder()
@@ -301,7 +306,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableDeleteAlreadyDeleted() {
+  public void testTableDeleteAlreadyDeleted() throws OpenHouseCommitStateUnknownException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     tablesService.deleteTable(TABLE_DTO.getDatabaseId(), TABLE_DTO.getTableId(), TEST_USER);
     Assertions.assertThrows(
@@ -317,7 +322,8 @@ public class TablesServiceTest {
    * findTableRefById lookup and avoids loadTable entirely.
    */
   @Test
-  public void testTableDeleteSucceedsWhenMetadataJsonIsCorrupted() throws IOException {
+  public void testTableDeleteSucceedsWhenMetadataJsonIsCorrupted()
+      throws IOException, OpenHouseCommitStateUnknownException {
     TableDto created = verifyPutTableRequest(TABLE_DTO, null, true);
 
     // tableLocation on TableDto is the metadata.json path (file:/<base>/<filename>.metadata.json).
@@ -349,7 +355,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableExists() {
+  public void testTableExists() throws OpenHouseCommitStateUnknownException {
     Assertions.assertFalse(
         tablesService.tableExists(TABLE_DTO.getDatabaseId(), TABLE_DTO.getTableId()),
         "tableExists should be false before the table is created");
@@ -370,7 +376,8 @@ public class TablesServiceTest {
    * parsing metadata.json — even when metadata.json is corrupted and loadTable would throw.
    */
   @Test
-  public void testTableExistsWhenMetadataJsonIsCorrupted() throws IOException {
+  public void testTableExistsWhenMetadataJsonIsCorrupted()
+      throws IOException, OpenHouseCommitStateUnknownException {
     TableDto created = verifyPutTableRequest(TABLE_DTO, null, true);
 
     try {
@@ -390,7 +397,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTimePartitioning() {
+  public void testTimePartitioning() throws OpenHouseCommitStateUnknownException {
     Schema schema =
         new Schema(
             Types.NestedField.required(1, "stringId", Types.StringType.get()),
@@ -430,7 +437,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTimePartitioningEvolution() {
+  public void testTimePartitioningEvolution() throws OpenHouseCommitStateUnknownException {
     Schema schema =
         new org.apache.iceberg.Schema(
             Types.NestedField.required(1, "stringId", Types.StringType.get()),
@@ -494,7 +501,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testUpdateAclPoliciesOnTable() {
+  public void testUpdateAclPoliciesOnTable() throws OpenHouseCommitStateUnknownException {
     verifyPutTableRequest(SHARED_TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () ->
@@ -541,7 +548,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testGetAclPoliciesOnTable() {
+  public void testGetAclPoliciesOnTable() throws OpenHouseCommitStateUnknownException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () ->
@@ -561,7 +568,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testGetAclPoliciesForPrincipalOnTable() {
+  public void testGetAclPoliciesForPrincipalOnTable() throws OpenHouseCommitStateUnknownException {
     verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertDoesNotThrow(
         () ->
@@ -581,7 +588,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testUpdateAclPoliciesOnUnSharedTable() {
+  public void testUpdateAclPoliciesOnUnSharedTable() throws OpenHouseCommitStateUnknownException {
     verifyPutTableRequest(TABLE_DTO, null, true);
 
     Assertions.assertThrows(
@@ -612,7 +619,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testTableTypePropertyOnTable() {
+  public void testTableTypePropertyOnTable() throws OpenHouseCommitStateUnknownException {
     // test if default tableType is used if tableType is not defined
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().tableType(null).build();
     Assertions.assertNull(tableDtoCopy.getTableType());
@@ -634,7 +641,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testInvalidUpdateTableTypeForExistingTable() {
+  public void testInvalidUpdateTableTypeForExistingTable()
+      throws OpenHouseCommitStateUnknownException {
     // Create Table
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
     Assertions.assertEquals(putResultCreate.getTableType(), TableType.PRIMARY_TABLE);
@@ -654,7 +662,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testReplicaTableCreationWithUUIDFromProperties() {
+  public void testReplicaTableCreationWithUUIDFromProperties()
+      throws OpenHouseCommitStateUnknownException {
     UUID expectedUUID = UUID.randomUUID();
     TableDto tableDtoCopy =
         TABLE_DTO
@@ -686,7 +695,8 @@ public class TablesServiceTest {
 
   /** Test replica table permissions: update requires SYSTEM_ADMIN, delete uses DELETE_TABLE. */
   @Test
-  public void testReplicaTableUpdateAndDeletePermissions() {
+  public void testReplicaTableUpdateAndDeletePermissions()
+      throws OpenHouseCommitStateUnknownException {
     UUID expectedUUID = UUID.randomUUID();
     TableDto tableDtoCopy =
         TABLE_DTO
@@ -739,7 +749,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testPrimaryTableUpdateAsNonSystemAdmin() {
+  public void testPrimaryTableUpdateAsNonSystemAdmin() throws OpenHouseCommitStateUnknownException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     Assertions.assertEquals(tableDtoCopy.getTableType(), TableType.PRIMARY_TABLE);
     TableDto putResultCreate = verifyPutTableRequest(tableDtoCopy, null, true);
@@ -756,7 +766,8 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testSearchTablesWithFieldsRequiresGetTableMetadata() {
+  public void testSearchTablesWithFieldsRequiresGetTableMetadata()
+      throws OpenHouseCommitStateUnknownException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
 
@@ -809,7 +820,7 @@ public class TablesServiceTest {
 
   /** assert lock is created as policy object on createLock call */
   @Test
-  public void testCreateLockOnTable() {
+  public void testCreateLockOnTable() throws OpenHouseCommitStateUnknownException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -840,7 +851,8 @@ public class TablesServiceTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  public void conditionalLockConflictsIfCheckedTableIsDropped(boolean recreate) {
+  public void conditionalLockConflictsIfCheckedTableIsDropped(boolean recreate)
+      throws OpenHouseCommitStateUnknownException {
     TableDto original = verifyPutTableRequest(TABLE_DTO, null, true);
     OpenHouseInternalRepository repository =
         AopTestUtils.getUltimateTargetObject(openHouseInternalRepository);
@@ -892,7 +904,7 @@ public class TablesServiceTest {
 
   /** assert lock is created as policy object on createLock call */
   @Test
-  public void testDeleteLockOnTable() {
+  public void testDeleteLockOnTable() throws OpenHouseCommitStateUnknownException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -918,7 +930,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testFailedOpsOnLockTable() {
+  public void testFailedOpsOnLockTable() throws OpenHouseCommitStateUnknownException {
     TableDto tableDtoCopy = TABLE_DTO.toBuilder().build();
     verifyPutTableRequest(tableDtoCopy, null, true);
     tablesService.createLock(
@@ -952,7 +964,7 @@ public class TablesServiceTest {
   }
 
   @Test
-  public void testRenameTable() {
+  public void testRenameTable() throws OpenHouseCommitStateUnknownException {
     TableDto putResultCreate = verifyPutTableRequest(TABLE_DTO, null, true);
     // Create a table in the same db for conflicts
     TableDto conflictingTable = verifyPutTableRequest(TABLE_DTO_SAME_DB, null, true);

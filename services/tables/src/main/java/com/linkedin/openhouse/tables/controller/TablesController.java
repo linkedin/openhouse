@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.controller;
 
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
+import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -192,7 +193,8 @@ public class TablesController {
               required = true,
               schema = @Schema(implementation = CreateUpdateTableRequestBody.class))
           @RequestBody
-          CreateUpdateTableRequestBody createUpdateTableRequestBody) {
+          CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws OpenHouseCommitStateUnknownException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.createTable(
@@ -233,7 +235,8 @@ public class TablesController {
               required = true,
               schema = @Schema(implementation = CreateUpdateTableRequestBody.class))
           @RequestBody
-          CreateUpdateTableRequestBody createUpdateTableRequestBody) {
+          CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws OpenHouseCommitStateUnknownException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.updateTable(
@@ -425,7 +428,8 @@ public class TablesController {
               required = true,
               schema = @Schema(implementation = CreateUpdateLockRequestBody.class))
           @RequestBody
-          CreateUpdateLockRequestBody createUpdateLockRequestBody) {
+          CreateUpdateLockRequestBody createUpdateLockRequestBody)
+      throws OpenHouseCommitStateUnknownException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.createLock(
@@ -451,7 +455,8 @@ public class TablesController {
       produces = {"application/json"})
   public ResponseEntity<Void> deleteLock(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
-      @Parameter(description = "Table ID", required = true) @PathVariable String tableId) {
+      @Parameter(description = "Table ID", required = true) @PathVariable String tableId)
+      throws OpenHouseCommitStateUnknownException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(databaseId, tableId, extractAuthenticatedUserPrincipal());
     return new ResponseEntity<>(
@@ -478,7 +483,8 @@ public class TablesController {
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String tableId,
       @Parameter(description = "Expected lock reason", required = true) @PathVariable
-          LockReason reason) {
+          LockReason reason)
+      throws OpenHouseCommitStateUnknownException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.deleteLock(
             databaseId, tableId, reason, extractAuthenticatedUserPrincipal());

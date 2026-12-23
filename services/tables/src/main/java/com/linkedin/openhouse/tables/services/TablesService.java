@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.services;
 
+import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.internal.catalog.model.SoftDeletedTableDto;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -83,7 +84,8 @@ public interface TablesService {
   Pair<TableDto, Boolean> putTable(
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdater,
-      Boolean failOnExist);
+      Boolean failOnExist)
+      throws OpenHouseCommitStateUnknownException;
 
   /**
    * Delete a table represented by databaseId and tableId if actingPrincipal has the right privilege
@@ -160,7 +162,8 @@ public interface TablesService {
       String databaseId,
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
-      String tableCreatorUpdator);
+      String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException;
 
   /**
    * Delete a table lock represented by databaseId and tableId if actingPrincipal has the right
@@ -170,7 +173,8 @@ public interface TablesService {
    * @param tableId
    * @param actingPrincipal
    */
-  void deleteLock(String databaseId, String tableId, String actingPrincipal);
+  void deleteLock(String databaseId, String tableId, String actingPrincipal)
+      throws OpenHouseCommitStateUnknownException;
 
   /**
    * Remove a lock only when its reason matches, using existing lock authorization. An inactive lock
@@ -181,7 +185,8 @@ public interface TablesService {
    * @param reason expected lock reason
    * @param actingPrincipal authenticated caller requiring LOCK_ADMIN permission
    */
-  void deleteLock(String databaseId, String tableId, LockReason reason, String actingPrincipal);
+  void deleteLock(String databaseId, String tableId, LockReason reason, String actingPrincipal)
+      throws OpenHouseCommitStateUnknownException;
 
   /**
    * Given a databaseId, return a paginated list of soft deleted {@link TableDto}s.
