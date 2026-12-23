@@ -2,6 +2,7 @@ package com.linkedin.openhouse.jobs.mock;
 
 import com.linkedin.openhouse.common.JobState;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.JobEngineException;
 import com.linkedin.openhouse.common.exception.JobStateConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.jobs.api.handler.JobsApiHandler;
@@ -32,7 +33,8 @@ public class MockJobsApiHandler implements JobsApiHandler {
   }
 
   @Override
-  public ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody) {
+  public ApiResponse<JobResponseBody> create(CreateJobRequestBody createJobRequestBody)
+      throws JobEngineException {
     if (createJobRequestBody.getJobConf() == null) {
       return ApiResponse.<JobResponseBody>builder().httpStatus(HttpStatus.BAD_REQUEST).build();
     }
@@ -51,12 +53,14 @@ public class MockJobsApiHandler implements JobsApiHandler {
 
   @Override
   public ApiResponse<Void> cancel(String jobId)
-      throws JobStateConflictException, NoSuchJobException {
+      throws JobStateConflictException, NoSuchJobException, JobEngineException {
     switch (jobId) {
       case "my_job_404":
         throw new NoSuchJobException(jobId);
       case "my_job_409":
         throw new JobStateConflictException(JobState.SUCCEEDED.name(), JobState.CANCELLED.name());
+      case "my_job_503":
+        throw new JobEngineException("Engine server unavailable");
       case "my_job_2xx":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
       default:

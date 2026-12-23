@@ -6,6 +6,7 @@ import com.linkedin.openhouse.common.exception.JobEngineException;
 import com.linkedin.openhouse.jobs.config.JobLaunchConf;
 import com.linkedin.openhouse.jobs.services.livy.LivyJobHandle;
 import com.linkedin.openhouse.jobs.services.livy.LivyJobsCoordinator;
+import io.netty.handler.timeout.ReadTimeoutException;
 import java.util.Collections;
 import java.util.Map;
 import org.junit.jupiter.api.Assertions;
@@ -19,7 +20,7 @@ import reactor.core.publisher.Mono;
 
 public class LivyJobsCoordinatorTest {
   @Test
-  void testSubmitSuccess() {
+  void testSubmitSuccess() throws JobEngineException {
     final String testExecutionId = "test-id";
     final JsonObject responseBody = new JsonObject();
     final Map<String, String> executionTags = Maps.newHashMap();
@@ -70,10 +71,54 @@ public class LivyJobsCoordinatorTest {
         };
     WebClient client = WebClient.builder().exchangeFunction(exchangeFunction).build();
     LivyJobsCoordinator coordinator = new LivyJobsCoordinator(client);
-    Assertions.assertThrows(
-        JobEngineException.class,
-        () -> {
-          coordinator.submit(conf);
-        });
+    JobEngineException ex =
+        Assertions.assertThrows(JobEngineException.class, () -> coordinator.submit(conf));
+    Assertions.assertEquals("Engine server unavailable", ex.getMessage());
+  }
+
+  @Test
+  void testSubmitClientError() {
+    final JobLaunchConf conf =
+        new JobLaunchConf(
+            "test",
+            "org.test.Test",
+            "test_user",
+            Maps.newHashMap(),
+            Collections.emptyList(),
+            "test.jar",
+            Collections.emptyList(),
+            Maps.newHashMap(),
+            "livy",
+            null);
+    ExchangeFunction exchangeFunction =
+        request -> Mono.just(ClientResponse.create(HttpStatus.BAD_REQUEST).build());
+    WebClient client = WebClient.builder().exchangeFunction(exchangeFunction).build();
+    LivyJobsCoordinator coordinator = new LivyJobsCoordinator(client);
+    JobEngineException ex =
+        Assertions.assertThrows(JobEngineException.class, () -> coordinator.submit(conf));
+    Assertions.assertEquals("Could not submit job", ex.getMessage());
+  }
+
+  @Test
+  void testSubmitTimeout() {
+    final JobLaunchConf conf =
+        new JobLaunchConf(
+            "test",
+            "org.test.Test",
+            "test_user",
+            Maps.newHashMap(),
+            Collections.emptyList(),
+            "test.jar",
+            Collections.emptyList(),
+            Maps.newHashMap(),
+            "livy",
+            null);
+    ExchangeFunction exchangeFunction = request -> Mono.error(ReadTimeoutException.INSTANCE);
+    WebClient client = WebClient.builder().exchangeFunction(exchangeFunction).build();
+    LivyJobsCoordinator coordinator = new LivyJobsCoordinator(client);
+    JobEngineException ex =
+        Assertions.assertThrows(JobEngineException.class, () -> coordinator.submit(conf));
+    Assertions.assertEquals("Engine server timeout", ex.getMessage());
+    Assertions.assertInstanceOf(ReadTimeoutException.class, ex.getCause());
   }
 }

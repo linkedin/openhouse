@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.jobs.controller;
 
+import com.linkedin.openhouse.common.exception.JobEngineException;
 import com.linkedin.openhouse.common.exception.JobStateConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
@@ -73,7 +74,8 @@ public class JobsController {
               required = true,
               schema = @Schema(implementation = CreateJobRequestBody.class))
           @RequestBody
-          CreateJobRequestBody createJobRequestBody) {
+          CreateJobRequestBody createJobRequestBody)
+      throws JobEngineException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<JobResponseBody> apiResponse =
         jobsApiHandler.create(createJobRequestBody);
@@ -98,7 +100,7 @@ public class JobsController {
       extraTags = {"service", MetricsConstant.JOBS_SERVICE, "action", MetricsConstant.CANCEL})
   public ResponseEntity<Void> cancelJob(
       @Parameter(description = "Job ID", required = true) @PathVariable String jobId)
-      throws JobStateConflictException, NoSuchJobException {
+      throws JobStateConflictException, NoSuchJobException, JobEngineException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         jobsApiHandler.cancel(jobId);
 

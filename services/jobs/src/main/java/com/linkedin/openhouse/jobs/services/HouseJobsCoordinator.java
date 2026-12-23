@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.jobs.services;
 
+import com.linkedin.openhouse.common.exception.JobEngineException;
 import com.linkedin.openhouse.jobs.config.JobLaunchConf;
 
 /**
@@ -13,7 +14,7 @@ public interface HouseJobsCoordinator {
    * @param conf - job launch config {@link JobLaunchConf}
    * @return handle object {@link HouseJobHandle} to manage this specific job
    */
-  HouseJobHandle submit(JobLaunchConf conf);
+  HouseJobHandle submit(JobLaunchConf conf) throws JobEngineException;
 
   /**
    * Given an id of the job engine API, creates a job handle.

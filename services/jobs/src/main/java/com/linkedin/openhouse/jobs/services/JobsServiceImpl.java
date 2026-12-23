@@ -2,6 +2,7 @@ package com.linkedin.openhouse.jobs.services;
 
 import com.linkedin.openhouse.cluster.metrics.micrometer.MetricsReporter;
 import com.linkedin.openhouse.common.JobState;
+import com.linkedin.openhouse.common.exception.JobEngineException;
 import com.linkedin.openhouse.common.exception.JobStateConflictException;
 import com.linkedin.openhouse.common.exception.NoSuchJobException;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
@@ -37,7 +38,7 @@ public class JobsServiceImpl implements JobsService {
   }
 
   @Override
-  public JobDto create(CreateJobRequestBody createJobRequestBody) {
+  public JobDto create(CreateJobRequestBody createJobRequestBody) throws JobEngineException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.CREATE);
     String jobId = generateJobId(createJobRequestBody.getJobName());
@@ -66,7 +67,8 @@ public class JobsServiceImpl implements JobsService {
   }
 
   @Override
-  public void cancel(String jobId) throws JobStateConflictException, NoSuchJobException {
+  public void cancel(String jobId)
+      throws JobStateConflictException, NoSuchJobException, JobEngineException {
     METRICS_REPORTER.count(
         MetricsConstant.REQUEST_COUNT, MetricsConstant.ACTION_TAG, MetricsConstant.CANCEL);
     JobDto job =
