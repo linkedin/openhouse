@@ -13,6 +13,7 @@ import com.linkedin.openhouse.tables.api.validator.ViewsApiValidator;
 import com.linkedin.openhouse.tables.controller.ViewsController;
 import com.linkedin.openhouse.tables.dto.mapper.ViewsMapper;
 import com.linkedin.openhouse.tables.exception.ViewErrorCode;
+import com.linkedin.openhouse.tables.exception.ViewExceptionHandler;
 import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
 import com.linkedin.openhouse.tables.mock.properties.AuthorizationPropertiesInitializer;
 import com.linkedin.openhouse.tables.model.ViewDto;
@@ -88,7 +89,7 @@ public class ViewsWriteControllerTest {
 
     mvc =
         MockMvcBuilders.standaloneSetup(controller)
-            .setControllerAdvice(openHouseExceptionHandler)
+            .setControllerAdvice(new ViewExceptionHandler(), openHouseExceptionHandler)
             .addInterceptors(new DummyTokenInterceptor())
             .build();
 

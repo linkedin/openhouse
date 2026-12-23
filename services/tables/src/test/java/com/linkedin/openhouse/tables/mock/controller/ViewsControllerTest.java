@@ -17,6 +17,7 @@ import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateViewRequest
 import com.linkedin.openhouse.tables.api.spec.v0.request.components.ViewRepresentation;
 import com.linkedin.openhouse.tables.controller.ViewsController;
 import com.linkedin.openhouse.tables.exception.ViewErrorCode;
+import com.linkedin.openhouse.tables.exception.ViewExceptionHandler;
 import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
 import com.linkedin.openhouse.tables.mock.MockViewsApiHandler;
 import com.linkedin.openhouse.tables.mock.properties.AuthorizationPropertiesInitializer;
@@ -52,6 +53,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -83,6 +85,7 @@ import org.springframework.web.bind.annotation.RequestParam;
  */
 @SpringBootTest
 @ContextConfiguration(initializers = AuthorizationPropertiesInitializer.class)
+@Import(ViewExceptionHandler.class)
 public class ViewsControllerTest {
 
   private static final String VIEWS_PATH = "/v1/databases/d200/views";
@@ -112,6 +115,8 @@ public class ViewsControllerTest {
 
   @Autowired private ViewsController viewsController;
 
+  @Autowired private ViewExceptionHandler viewExceptionHandler;
+
   @Autowired private OpenHouseExceptionHandler openHouseExceptionHandler;
 
   @Autowired private ClusterProperties clusterProperties;
@@ -131,14 +136,14 @@ public class ViewsControllerTest {
   public void setup() throws IOException, JSONException, ParseException {
     mvc =
         MockMvcBuilders.standaloneSetup(viewsController)
-            .setControllerAdvice(openHouseExceptionHandler)
+            .setControllerAdvice(viewExceptionHandler, openHouseExceptionHandler)
             .addInterceptors(new DummyTokenInterceptor())
             .addFilter(new CachingRequestBodyFilter())
             .build();
 
     mvcThrowingOnUnmappedPath =
         MockMvcBuilders.standaloneSetup(viewsController)
-            .setControllerAdvice(openHouseExceptionHandler)
+            .setControllerAdvice(viewExceptionHandler, openHouseExceptionHandler)
             .addInterceptors(new DummyTokenInterceptor())
             .addFilter(new CachingRequestBodyFilter())
             .addDispatcherServletCustomizer(
@@ -1095,7 +1100,7 @@ public class ViewsControllerTest {
                 .accept(MediaType.APPLICATION_JSON)
                 .header("Authorization", "Bearer " + jwtAccessToken))
         .andExpect(status().isServiceUnavailable())
-        .andExpect(jsonPath("$.message", Matchers.is(MockViewsApiHandler.UNAVAILABLE_MESSAGE)))
+        .andExpect(jsonPath("$.message", Matchers.is("Authorization service unavailable")))
         .andExpect(jsonPath("$.errorCode").doesNotExist());
   }
 
@@ -1110,7 +1115,7 @@ public class ViewsControllerTest {
                 .header(SESSION_ID_HEADER, SESSION_ID)
                 .header("Authorization", "Bearer " + jwtAccessToken))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.message", Matchers.startsWith("Unacceptable JSON")))
+        .andExpect(jsonPath("$.message", Matchers.is("Malformed request body")))
         .andExpect(jsonPath("$.errorCode").doesNotExist());
 
     assertSingleAuditEventWithoutPayload(HttpMethod.POST, VIEWS_PATH, 400);

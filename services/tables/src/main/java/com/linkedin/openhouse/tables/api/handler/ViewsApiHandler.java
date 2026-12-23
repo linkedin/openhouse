@@ -4,6 +4,7 @@ import com.linkedin.openhouse.common.api.spec.ApiResponse;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateViewRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetAllViewsResponseBody;
 import com.linkedin.openhouse.tables.api.spec.v0.response.GetViewResponseBody;
+import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
 
 /**
  * Layer between the /v1 views REST routes and the view service. Implementations hold no business
@@ -27,8 +28,8 @@ public interface ViewsApiHandler {
    * @param actingPrincipal authenticated user
    * @return 200 with the view pointer
    */
-  ApiResponse<GetViewResponseBody> getView(
-      String databaseId, String viewId, String actingPrincipal);
+  ApiResponse<GetViewResponseBody> getView(String databaseId, String viewId, String actingPrincipal)
+      throws ViewRequestValidationFailureException;
 
   /**
    * List views in a database.
@@ -46,7 +47,8 @@ public interface ViewsApiHandler {
    * @return 200 with sparse identifier-only view bodies and an optional continuation token
    */
   ApiResponse<GetAllViewsResponseBody> getAllViews(
-      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal);
+      String databaseId, String pageToken, int size, String sortBy, String actingPrincipal)
+      throws ViewRequestValidationFailureException;
 
   /**
    * Create a view.
@@ -61,7 +63,8 @@ public interface ViewsApiHandler {
    * @return 201 with the created view pointer
    */
   ApiResponse<GetViewResponseBody> createView(
-      CreateUpdateViewRequestBody requestBody, String actingPrincipal);
+      CreateUpdateViewRequestBody requestBody, String actingPrincipal)
+      throws ViewRequestValidationFailureException;
 
   /**
    * Replace a view, creating it when it does not exist.
@@ -75,7 +78,8 @@ public interface ViewsApiHandler {
    * @return 201 when the call created the view, otherwise 200
    */
   ApiResponse<GetViewResponseBody> updateView(
-      CreateUpdateViewRequestBody requestBody, String actingPrincipal);
+      CreateUpdateViewRequestBody requestBody, String actingPrincipal)
+      throws ViewRequestValidationFailureException;
 
   /**
    * Delete a view.
@@ -88,5 +92,6 @@ public interface ViewsApiHandler {
    * @param actingPrincipal authenticated user
    * @return 204 with no body
    */
-  ApiResponse<Void> deleteView(String databaseId, String viewId, String actingPrincipal);
+  ApiResponse<Void> deleteView(String databaseId, String viewId, String actingPrincipal)
+      throws ViewRequestValidationFailureException;
 }

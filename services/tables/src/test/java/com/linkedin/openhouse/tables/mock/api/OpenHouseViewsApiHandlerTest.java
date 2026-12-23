@@ -64,7 +64,8 @@ public class OpenHouseViewsApiHandlerTest {
   }
 
   @Test
-  public void getViewValidatesBeforeCallingTheServiceAndReturns200() {
+  public void getViewValidatesBeforeCallingTheServiceAndReturns200()
+      throws ViewRequestValidationFailureException {
     when(viewsService.getView(
             ViewModelConstants.DATABASE_ID, ViewModelConstants.VIEW_ID, ACTING_PRINCIPAL))
         .thenReturn(viewDto);
@@ -91,7 +92,8 @@ public class OpenHouseViewsApiHandlerTest {
   }
 
   @Test
-  public void getAllViewsForwardsTheServiceResultToTheMapperAndReturns200() {
+  public void getAllViewsForwardsTheServiceResultToTheMapperAndReturns200()
+      throws ViewRequestValidationFailureException {
     ViewListResult serviceResult = ViewModelConstants.viewListResultWithNextPageToken();
     GetAllViewsResponseBody mappedResponse = ViewModelConstants.listResponseWithNextPageToken();
 
@@ -137,7 +139,8 @@ public class OpenHouseViewsApiHandlerTest {
   }
 
   @Test
-  public void getAllViewsForwardsAnAbsentTokenAsNull() {
+  public void getAllViewsForwardsAnAbsentTokenAsNull()
+      throws ViewRequestValidationFailureException {
     when(viewsService.getAllViews(ViewModelConstants.DATABASE_ID, null, 50, null, ACTING_PRINCIPAL))
         .thenReturn(ViewModelConstants.viewListResult());
     when(viewsMapper.toGetAllViewsResponseBody(Mockito.any()))
@@ -152,7 +155,7 @@ public class OpenHouseViewsApiHandlerTest {
   }
 
   @Test
-  public void getAllViewsStopsAtAValidationFailure() {
+  public void getAllViewsStopsAtAValidationFailure() throws ViewRequestValidationFailureException {
     Mockito.doThrow(
             new ViewRequestValidationFailureException(
                 ViewValidationErrorCode.INVALID_VIEW_DEFINITION,
@@ -182,7 +185,8 @@ public class OpenHouseViewsApiHandlerTest {
   }
 
   @Test
-  public void createViewValidatesBeforeCallingTheServiceAndReturns201() {
+  public void createViewValidatesBeforeCallingTheServiceAndReturns201()
+      throws ViewRequestValidationFailureException {
     CreateUpdateViewRequestBody requestBody = ViewModelConstants.createRequestWithoutBaseVersion();
     when(viewsService.putView(requestBody, ACTING_PRINCIPAL, true))
         .thenReturn(Pair.of(viewDto, true));
@@ -201,7 +205,7 @@ public class OpenHouseViewsApiHandlerTest {
   }
 
   @Test
-  public void createViewStopsAtAValidationFailure() {
+  public void createViewStopsAtAValidationFailure() throws ViewRequestValidationFailureException {
     CreateUpdateViewRequestBody requestBody = ViewModelConstants.createRequestWithoutBaseVersion();
     Mockito.doThrow(
             new ViewRequestValidationFailureException(
@@ -218,7 +222,7 @@ public class OpenHouseViewsApiHandlerTest {
   }
 
   @Test
-  public void updateViewStopsAtAValidationFailure() {
+  public void updateViewStopsAtAValidationFailure() throws ViewRequestValidationFailureException {
     CreateUpdateViewRequestBody requestBody = ViewModelConstants.fullyPopulatedRequest();
     Mockito.doThrow(
             new ViewRequestValidationFailureException(
@@ -235,7 +239,8 @@ public class OpenHouseViewsApiHandlerTest {
   }
 
   @Test
-  public void updateViewSelectsStatusFromTheServiceCreatedFlag() {
+  public void updateViewSelectsStatusFromTheServiceCreatedFlag()
+      throws ViewRequestValidationFailureException {
     CreateUpdateViewRequestBody requestBody = ViewModelConstants.fullyPopulatedRequest();
     when(viewsMapper.toGetViewResponseBody(viewDto)).thenReturn(responseBody);
 
@@ -264,7 +269,8 @@ public class OpenHouseViewsApiHandlerTest {
   }
 
   @Test
-  public void deleteViewValidatesBeforeCallingTheServiceAndReturns204() {
+  public void deleteViewValidatesBeforeCallingTheServiceAndReturns204()
+      throws ViewRequestValidationFailureException {
     ApiResponse<Void> apiResponse =
         handler.deleteView(
             ViewModelConstants.DATABASE_ID, ViewModelConstants.VIEW_ID, ACTING_PRINCIPAL);

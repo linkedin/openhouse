@@ -44,6 +44,12 @@ public class ViewExceptionHandler {
     return respond(exception.getHttpStatus(), exception.getMessage());
   }
 
+  @ExceptionHandler(ViewRequestValidationFailureException.class)
+  public ResponseEntity<ErrorResponseBody> handleViewRequestValidationFailure(
+      ViewRequestValidationFailureException exception) {
+    return respond(exception.getHttpStatus(), exception.getMessage());
+  }
+
   @ExceptionHandler(AccessDeniedException.class)
   public ResponseEntity<ErrorResponseBody> handleAccessDenied(AccessDeniedException exception) {
     String message = exception.getMessage();
