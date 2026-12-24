@@ -7,7 +7,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** DTO for {@code table_operations_history} — append-only operation results. */
+/** Worker result for a retained operation. */
 @Data
 @Builder
 @NoArgsConstructor
@@ -26,7 +26,7 @@ public class TableOperationsHistory {
   /** Denormalized table name for display. */
   private String tableName;
 
-  /** The type of maintenance operation this history row records. */
+  /** The type of maintenance operation that ran. */
   private OperationType operationType;
 
   /** When the operation completed, as recorded by the complete endpoint. */
@@ -37,20 +37,6 @@ public class TableOperationsHistory {
 
   /** Why the operation failed, as reported by the executor; {@code null} for SUCCESS. */
   private String failureReason;
-
-  /** Convert to the internal-model counterpart. */
-  public TableOperationsHistoryDto toModel() {
-    return TableOperationsHistoryDto.builder()
-        .id(id)
-        .tableUuid(tableUuid)
-        .databaseName(databaseName)
-        .tableName(tableName)
-        .operationType(operationType == null ? null : operationType.toModel())
-        .completedAt(completedAt)
-        .status(status == null ? null : status.toModel())
-        .failureReason(failureReason)
-        .build();
-  }
 
   /** Build a wire DTO from the internal-model counterpart. */
   public static TableOperationsHistory fromModel(TableOperationsHistoryDto h) {

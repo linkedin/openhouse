@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.linkedin.openhouse.optimizer.db.OperationType;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository;
-import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.service.OptimizerDataService;
 import java.time.Instant;
@@ -42,7 +41,6 @@ class ControllerErrorHandlingTest {
   @Autowired MockMvc mockMvc;
   @Autowired TableOperationsRepository operationsRepository;
   @Autowired TableMetricsRepository metricsRepository;
-  @Autowired TableOperationsHistoryRepository historyRepository;
   @Autowired OptimizerDataService service;
 
   @Test
@@ -109,10 +107,11 @@ class ControllerErrorHandlingTest {
   @Test
   void updateOperation_happyPath_returns201() throws Exception {
     String id = UUID.randomUUID().toString();
+    String tableUuid = UUID.randomUUID().toString();
     operationsRepository.save(
         TableOperationsRow.builder()
             .id(id)
-            .tableUuid(UUID.randomUUID().toString())
+            .tableUuid(tableUuid)
             .databaseName("db1")
             .tableName("tbl1")
             .operationType(OperationType.ORPHAN_FILES_DELETION)
@@ -185,7 +184,6 @@ class ControllerErrorHandlingTest {
                 assertThat(row.getValue()).isNull();
               });
     } finally {
-      historyRepository.findById(id).ifPresent(historyRepository::delete);
       service.deleteTableData(tableUuid);
     }
   }

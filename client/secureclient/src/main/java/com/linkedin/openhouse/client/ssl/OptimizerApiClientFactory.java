@@ -34,11 +34,7 @@ public final class OptimizerApiClientFactory extends WebClientFactory {
     return ApiClient.buildWebClientBuilder(defaultObjectMapper);
   }
 
-  /**
-   * Creates the optimizer-specific {@link ApiClient} that the generated {@code
-   * TableOperationsControllerApi} / {@code TableStatsControllerApi} / {@code
-   * TableOperationsHistoryControllerApi} wrap.
-   */
+  /** Creates the {@link ApiClient} used by the generated optimizer APIs. */
   public ApiClient createApiClient(@NonNull String baseUrl, String token, String truststoreLocation)
       throws MalformedURLException, SSLException {
     WebClient webClient = createWebClient(baseUrl, token, truststoreLocation);

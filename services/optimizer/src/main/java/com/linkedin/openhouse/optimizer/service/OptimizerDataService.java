@@ -88,11 +88,8 @@ public interface OptimizerDataService {
   Optional<TableStatsDto> getTableStats(String tableUuid);
 
   /**
-   * Delete the current optimizer state for {@code tableUuid} — its stats row and its queued/active
-   * operations — so a dropped table is no longer analyzed or scheduled. History (stats history and
-   * operations history) is kept: it ages out by TTL and remains available for historical/offline
-   * use. Idempotent: deleting a table with no rows is a no-op. Called when a table is dropped. Does
-   * <em>not</em> trigger analysis.
+   * Delete current stats, metrics and operations (including results) for a dropped table. Keeps
+   * per-commit stats history. Idempotent; does not trigger analysis.
    */
   void deleteTableData(String tableUuid);
 
@@ -114,17 +111,4 @@ public interface OptimizerDataService {
    * @param limit maximum number of rows to return
    */
   List<TableStatsHistoryDto> getStatsHistory(String tableUuid, Optional<Instant> since, int limit);
-
-  // --- TableOperationsHistoryDto ---
-
-  /** Append the result or return the one already recorded for this operation. */
-  TableOperationsHistoryDto appendHistory(TableOperationsHistoryDto history);
-
-  /**
-   * Return the most recent history rows for a table UUID, newest first.
-   *
-   * @param tableUuid the stable table UUID
-   * @param limit maximum number of rows to return
-   */
-  List<TableOperationsHistoryDto> getHistory(String tableUuid, int limit);
 }
