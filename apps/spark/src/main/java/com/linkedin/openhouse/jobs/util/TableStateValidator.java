@@ -17,7 +17,8 @@ public final class TableStateValidator {
 
   private TableStateValidator() {}
 
-  public static void validateTableInDB(SparkSession spark, TableIdentifier ti) {
+  public static void validateTableInDB(SparkSession spark, TableIdentifier ti)
+      throws TableValidationException {
     List<Row> tables =
         spark
             .sql(
@@ -34,7 +35,7 @@ public final class TableStateValidator {
   }
 
   // perform post job validation
-  public static void run(SparkSession spark, String fqtn) {
+  public static void run(SparkSession spark, String fqtn) throws TableValidationException {
     String quotedFqtn = SparkJobUtil.getQuotedFqtn(fqtn);
     try {
       validateTableInDB(spark, TableIdentifier.parse(fqtn));

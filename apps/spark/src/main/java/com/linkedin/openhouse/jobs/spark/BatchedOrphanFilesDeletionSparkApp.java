@@ -298,7 +298,7 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
      * intact after deletion. A failure here is treated as a failed operation: it's logged, counted,
      * and re-thrown so the outer {@link #call()} marks {@code success=false}.
      */
-    private void validate(String fqtn) {
+    private void validate(String fqtn) throws TableValidationException {
       try {
         TableStateValidator.run(ops.spark(), fqtn);
       } catch (TableValidationException e) {

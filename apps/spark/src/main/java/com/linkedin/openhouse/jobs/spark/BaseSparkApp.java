@@ -2,6 +2,7 @@ package com.linkedin.openhouse.jobs.spark;
 
 import com.linkedin.openhouse.client.ssl.WebClientFactory;
 import com.linkedin.openhouse.common.metrics.OtelEmitter;
+import com.linkedin.openhouse.jobs.exception.TableValidationException;
 import com.linkedin.openhouse.jobs.spark.state.StateManager;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -70,7 +71,7 @@ public abstract class BaseSparkApp extends BaseApp {
   /**
    * runValidation performs post job validations. Override it to implement job specific validations
    */
-  protected void runValidations(Operations ops) {
+  protected void runValidations(Operations ops) throws TableValidationException {
     log.info("Default validation for spark app {}", this.getClass().getSimpleName());
   }
 
