@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.repository;
 
+import com.linkedin.openhouse.optimizer.db.HistoryStatus;
 import com.linkedin.openhouse.optimizer.db.OperationStatus;
 import com.linkedin.openhouse.optimizer.db.OperationType;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
@@ -16,15 +17,28 @@ import org.springframework.transaction.annotation.Transactional;
 /** Spring Data JPA repository for {@code table_operations} rows in the optimizer DB. */
 public interface TableOperationsRepository extends JpaRepository<TableOperationsRow, String> {
 
-  /** Expire only the observed claim, before a completion, a new job id or another expiry wins. */
+  /** Only the first worker result wins. An expiry alone does not preclude a late result. */
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "UPDATE TableOperationsRow r SET r.outcome = :outcome, r.completedAt = :completedAt, "
+          + "r.failureReason = :failureReason, r.nextEligibleAt = :retryAt "
+          + "WHERE r.id = :id AND r.outcome IS NULL")
+  int recordCompletion(
+      @Param("id") String id,
+      @Param("outcome") HistoryStatus outcome,
+      @Param("completedAt") Instant completedAt,
+      @Param("failureReason") String failureReason,
+      @Param("retryAt") Instant retryAt);
+
+  /** A callback or a late job id may have arrived since the analyzer read this submission. */
   @Transactional
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query(
       "UPDATE TableOperationsRow r SET r.nextEligibleAt = :retryAt "
-          + "WHERE r.id = :id AND r.scheduledAt = :claimedAt AND r.nextEligibleAt IS NULL "
-          + "AND r.status = com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED "
-          + "AND (r.jobId = :jobId OR (r.jobId IS NULL AND :jobId IS NULL)) "
-          + "AND NOT EXISTS (SELECT h.id FROM TableOperationsHistoryRow h WHERE h.id = :id)")
+          + "WHERE r.id = :id AND r.status = com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED "
+          + "AND r.scheduledAt = :claimedAt AND r.outcome IS NULL AND r.nextEligibleAt IS NULL "
+          + "AND (r.jobId = :jobId OR (r.jobId IS NULL AND :jobId IS NULL))")
   int recordExpiry(
       @Param("id") String id,
       @Param("claimedAt") Instant claimedAt,

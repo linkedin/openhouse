@@ -2,6 +2,7 @@ package com.linkedin.openhouse.optimizer.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.linkedin.openhouse.optimizer.db.HistoryStatus;
 import com.linkedin.openhouse.optimizer.db.OperationStatus;
 import com.linkedin.openhouse.optimizer.db.OperationType;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
@@ -306,6 +307,60 @@ class TableOperationsRepositoryTest {
     } finally {
       repository.deleteAll(repository.findAllById(List.of(pendingId, scheduledId)));
     }
+  }
+
+  @Test
+  void completionPreservesTheJobIdAndPreventsAConflictingResult() {
+    Instant completedAt = Instant.parse("2026-05-20T16:42:43Z");
+    Instant retryAt = completedAt.plusSeconds(3600);
+    repository.save(scheduledRow("attempt", "tbl").toBuilder().jobId(null).build());
+    repository.updateBatch(
+        List.of("attempt"),
+        OperationStatus.SCHEDULED,
+        OperationStatus.SCHEDULED,
+        Optional.empty(),
+        Optional.of("late-job-id"));
+    assertThat(
+            repository.recordCompletion(
+                "attempt", HistoryStatus.FAILED, completedAt, "first failure", retryAt))
+        .isOne();
+    assertThat(
+            repository.recordCompletion(
+                "attempt", HistoryStatus.SUCCESS, completedAt.plusSeconds(1), null, null))
+        .isZero();
+    TableOperationsRow stored = repository.findById("attempt").orElseThrow();
+    assertThat(stored.getJobId()).isEqualTo("late-job-id");
+    assertThat(stored.getOutcome()).isEqualTo(HistoryStatus.FAILED);
+    assertThat(stored.getFailureReason()).isEqualTo("first failure");
+    assertThat(stored.getCompletedAt()).isEqualTo(completedAt);
+    assertThat(stored.getNextEligibleAt()).isEqualTo(retryAt);
+  }
+
+  @Test
+  void expiryCannotOverwriteAResultAnotherExpiryOrALateJobId() {
+    Instant retryAt = Instant.parse("2026-05-20T16:42:43Z");
+    TableOperationsRow claimed = scheduledRow("claimed", "tbl").toBuilder().jobId(null).build();
+    repository.save(claimed);
+    repository.save(
+        claimed
+            .toBuilder()
+            .id("reported")
+            .outcome(HistoryStatus.SUCCESS)
+            .completedAt(retryAt.minusSeconds(1))
+            .build());
+    repository.save(claimed.toBuilder().id("launched").jobId("job").build());
+
+    Instant scheduled = claimed.getScheduledAt();
+    assertThat(repository.recordExpiry("reported", scheduled, null, retryAt)).isZero();
+    assertThat(repository.recordExpiry("launched", scheduled, null, retryAt)).isZero();
+    assertThat(repository.recordExpiry("launched", scheduled, "job", retryAt)).isOne();
+    assertThat(repository.recordExpiry("claimed", scheduled.minusSeconds(1), null, retryAt))
+        .isZero();
+    assertThat(repository.recordExpiry("claimed", scheduled, null, retryAt)).isOne();
+    assertThat(repository.recordExpiry("claimed", scheduled, null, retryAt.plusSeconds(1)))
+        .isZero();
+    assertThat(repository.findById("claimed").orElseThrow().getNextEligibleAt()).isEqualTo(retryAt);
+    assertThat(repository.findById("reported").orElseThrow().getNextEligibleAt()).isNull();
   }
 
   // --- helpers ---

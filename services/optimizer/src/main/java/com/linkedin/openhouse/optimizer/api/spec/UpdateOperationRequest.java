@@ -11,10 +11,10 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 
 /**
- * Request body for {@code POST /v1/table-operations/update}.
+ * Request body for {@code POST /v1/optimizer/operations/{id}/update}.
  *
  * <p>Reports the outcome of a single operation update. The service looks up the operation row by
- * {@link #operationId} and writes a history entry for it.
+ * {@link #operationId} and records the result on that row.
  *
  * <p>A single Spark job typically processes N tables and yields N independent (status) outcomes —
  * one per operation. Callers issue one update request per operation; the service does not

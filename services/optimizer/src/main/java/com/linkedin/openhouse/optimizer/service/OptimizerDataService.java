@@ -38,10 +38,8 @@ public interface OptimizerDataService {
       int limit);
 
   /**
-   * Update an operation by writing a history entry. Looks up the operation row by {@code
-   * operationId}, copies its table metadata into a new history row with the supplied terminal
-   * {@code status}, and saves it. Returns the history record, or empty if the operation does not
-   * exist.
+   * Record the worker's outcome and retry time on the operation. Replays return the first recorded
+   * result. Returns empty if the operation does not exist.
    */
   default Optional<TableOperationsHistoryDto> updateOperation(
       String operationId, HistoryStatusDto status, String failureReason) {
@@ -61,9 +59,8 @@ public interface OptimizerDataService {
   }
 
   /**
-   * Update an operation by writing a history entry, publishing worker-reported observations, and
-   * emitting a unified {@link com.linkedin.openhouse.optimizer.model.OperationEventDto} lifecycle
-   * event (with optional truncated {@code failureStackTrace}).
+   * Record an outcome with optional worker telemetry. Only a new completion publishes observations
+   * and an operation event after commit. The stack trace is sent only to the event sinks.
    */
   Optional<TableOperationsHistoryDto> updateOperation(
       String operationId,

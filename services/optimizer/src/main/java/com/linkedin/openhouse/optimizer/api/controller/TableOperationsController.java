@@ -47,9 +47,8 @@ public class TableOperationsController {
 
   /**
    * Report an update to an operation. {@code id} comes from the URL; the body's {@code operationId}
-   * must match (the controller rejects mismatched requests with 400). The backend looks up the
-   * operation row, writes a history entry with the operation's table metadata, and returns 201
-   * Created with the history row, or 404 if the operation does not exist.
+   * must match (the controller rejects mismatched requests with 400). The first committed result
+   * wins. Return 201 with that result on every replay, or 404 if the operation does not exist.
    */
   @ApiResponses(
       value = {

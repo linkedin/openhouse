@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.model;
 
 import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
+import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import java.time.Instant;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -42,6 +43,20 @@ public class TableOperationsHistoryDto {
 
   /** Why the operation failed, as reported by the executor; {@code null} for SUCCESS. */
   private String failureReason;
+
+  /** Project the worker response from the operation that owns the result. */
+  public static TableOperationsHistoryDto fromRow(TableOperationsRow row) {
+    return TableOperationsHistoryDto.builder()
+        .id(row.getId())
+        .tableUuid(row.getTableUuid())
+        .databaseName(row.getDatabaseName())
+        .tableName(row.getTableName())
+        .operationType(OperationTypeDto.fromDb(row.getOperationType()))
+        .completedAt(row.getCompletedAt())
+        .status(HistoryStatusDto.fromDb(row.getOutcome()))
+        .failureReason(row.getFailureReason())
+        .build();
+  }
 
   /** Convert to the corresponding DB row. */
   public TableOperationsHistoryRow toRow() {

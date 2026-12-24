@@ -148,6 +148,60 @@ class OptimizerSchemaMigrationsTest {
         .containsExactlyInAnyOrderElementsOf(definitionLines(tables(database)));
   }
 
+  @Test
+  void upgradeCopiesOnlyMatchingAttemptResultsAndPreservesTheArchive() throws SQLException {
+    String database = "operation_results";
+    createDatabase(database);
+    startService(
+        database, "--spring.flyway.target=20261208000000", "--spring.jpa.hibernate.ddl-auto=none");
+    try (Connection connection = connect(database);
+        Statement statement = connection.createStatement()) {
+      statement.execute(
+          "INSERT INTO table_operations (id, table_uuid, database_name, table_name, operation_type, status, created_at, attempts, next_eligible_at) VALUES "
+              + "('first','t','db','tbl','TABLE_STATS_COLLECTION','SCHEDULED',NOW(),3,'2026-12-01 11:00:00'),"
+              + "('retry','t','db','tbl','TABLE_STATS_COLLECTION','SCHEDULED',NOW(),4,NULL),"
+              + "('wrong-table','t','db','tbl','TABLE_STATS_COLLECTION','SCHEDULED',NOW(),1,NULL),"
+              + "('wrong-type','t','db','tbl','TABLE_STATS_COLLECTION','SCHEDULED',NOW(),1,NULL)");
+      statement.execute(
+          "INSERT INTO table_operations_history (id, table_uuid, database_name, table_name, operation_type, status, completed_at, failure_reason) VALUES "
+              + "('first','t','db','tbl','TABLE_STATS_COLLECTION','FAILED','2026-12-01 10:00:00.123456','boom'),"
+              + "('old','t','db','tbl','TABLE_STATS_COLLECTION','SUCCESS','2026-12-01 10:30:00',NULL),"
+              + "('wrong-table','other','db','tbl','TABLE_STATS_COLLECTION','SUCCESS','2026-12-01 10:30:00',NULL),"
+              + "('wrong-type','t','db','tbl','ORPHAN_FILES_DELETION','SUCCESS','2026-12-01 10:30:00',NULL)");
+    }
+    List<String> definition = tables(database).get("table_operations_history");
+    List<List<String>> archive = rows(database, "table_operations_history");
+    startService(database);
+    assertThat(tables(database).get("table_operations_history")).isEqualTo(definition);
+    assertThat(rows(database, "table_operations_history"))
+        .containsExactlyInAnyOrderElementsOf(archive);
+    try (Connection connection = connect(database);
+        Statement statement = connection.createStatement();
+        ResultSet result =
+            statement.executeQuery(
+                "SELECT id, outcome, failure_reason, completed_at, attempts, next_eligible_at FROM table_operations ORDER BY id")) {
+      assertThat(result.next()).isTrue();
+      assertThat(result.getString("id")).isEqualTo("first");
+      assertThat(result.getString("outcome")).isEqualTo("FAILED");
+      assertThat(result.getString("failure_reason")).isEqualTo("boom");
+      assertThat(result.getString("completed_at")).isEqualTo("2026-12-01 10:00:00.123456");
+      assertThat(result.getInt("attempts")).isEqualTo(3);
+      assertThat(result.getTimestamp("next_eligible_at")).isNotNull();
+      assertThat(result.next()).isTrue();
+      assertThat(result.getString("id")).isEqualTo("retry");
+      assertThat(result.getString("outcome")).isNull();
+      assertThat(result.getTimestamp("completed_at")).isNull();
+      assertThat(result.getInt("attempts")).isEqualTo(4);
+      for (String id : List.of("wrong-table", "wrong-type")) {
+        assertThat(result.next()).isTrue();
+        assertThat(result.getString("id")).isEqualTo(id);
+        assertThat(result.getString("outcome")).isNull();
+        assertThat(result.getTimestamp("completed_at")).isNull();
+      }
+      assertThat(result.next()).isFalse();
+    }
+  }
+
   /**
    * Starts the service on the database and stops it. The service migrates the database unless the
    * settings turn Flyway off.

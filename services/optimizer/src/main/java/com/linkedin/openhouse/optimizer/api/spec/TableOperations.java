@@ -41,6 +41,12 @@ public class TableOperations {
   /** Job ID returned by the Jobs Service after successful submission. */
   private String jobId;
 
+  /** Worker outcome, independent of the scheduler's claim status. */
+  private HistoryStatus outcome;
+
+  private Instant completedAt;
+  private String failureReason;
+
   /** Convert to the internal-model counterpart. */
   public TableOperationDto toModel() {
     return TableOperationDto.builder()
@@ -53,6 +59,9 @@ public class TableOperations {
         .createdAt(createdAt)
         .scheduledAt(scheduledAt)
         .jobId(jobId)
+        .outcome(outcome == null ? null : outcome.toModel())
+        .completedAt(completedAt)
+        .failureReason(failureReason)
         .build();
   }
 
@@ -71,6 +80,9 @@ public class TableOperations {
         .createdAt(op.getCreatedAt())
         .scheduledAt(op.getScheduledAt())
         .jobId(op.getJobId())
+        .outcome(HistoryStatus.fromModel(op.getOutcome()))
+        .completedAt(op.getCompletedAt())
+        .failureReason(op.getFailureReason())
         .build();
   }
 }

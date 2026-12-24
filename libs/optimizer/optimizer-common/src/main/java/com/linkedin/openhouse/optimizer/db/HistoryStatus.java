@@ -1,7 +1,7 @@
 package com.linkedin.openhouse.optimizer.db;
 
 /**
- * DB-layer enum for the {@code status} column of {@code table_operations_history}.
+ * Worker result stored in {@code table_operations.outcome}.
  *
  * <p>Self-contained: no references to api/ or model/ types.
  */

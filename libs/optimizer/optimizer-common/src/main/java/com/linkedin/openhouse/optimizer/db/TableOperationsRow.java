@@ -25,8 +25,6 @@ import org.hibernate.annotations.ColumnDefault;
  * drop+recreate). The application enforces one active (PENDING / SCHEDULED) row per {@code
  * (table_uuid, operation_type)} at a time.
  *
- * <p>Per-operation metric columns will be added here as operations are onboarded.
- *
  * <p>Self-contained DB-layer type: enums are {@link OperationType} / {@link OperationStatus} from
  * the same package, JPA-bound as strings.
  */
@@ -43,6 +41,8 @@ import org.hibernate.annotations.ColumnDefault;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PROTECTED)
 public class TableOperationsRow {
+
+  public static final int FAILURE_REASON_MAX_LENGTH = 1024;
 
   /** Client-generated UUID identifying this specific operation recommendation. */
   @Id
@@ -79,25 +79,34 @@ public class TableOperationsRow {
   @Column(name = "scheduled_at", columnDefinition = "TIMESTAMP(6)")
   private Instant scheduledAt;
 
-  /** Spark job ID written by the scheduler at claim time. Internal-only; never exposed on wire. */
+  /** Set when the Jobs Service acknowledges the launch. */
   @Column(name = "job_id", length = 255)
   private String jobId;
 
   /**
    * Number of attempts in the current retry sequence for this {@code (table_uuid, operation_type)}:
    * 1 for the first attempt (including the first after a success), incremented per retry, and reset
-   * to 1 once a run succeeds. Drives the retry backoff independently of the history windows.
+   * to 1 once a run succeeds.
    */
   @Column(name = "attempts", nullable = false)
   @ColumnDefault("1")
   private int attempts;
 
   /**
-   * Earliest time this operation's {@code (table_uuid, operation_type)} may be (re)scheduled, set
-   * when an attempt reaches a terminal outcome (reported success/failure, or expiry). {@code null}
-   * means eligible now. Gating on this makes a reported failure retry after its backoff instead of
-   * waiting out the stale-timeout, and a dead job back off instead of rescheduling immediately.
+   * Earliest retry after a result or expiry. An unsettled operation with no retry time still blocks
+   * the next attempt.
    */
   @Column(name = "next_eligible_at", columnDefinition = "TIMESTAMP(6)")
   private Instant nextEligibleAt;
+
+  /** Worker result, distinct from the scheduler's claim status. Absent on a timeout. */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "outcome", length = 20)
+  private HistoryStatus outcome;
+
+  @Column(name = "completed_at", columnDefinition = "TIMESTAMP(6)")
+  private Instant completedAt;
+
+  @Column(name = "failure_reason", length = FAILURE_REASON_MAX_LENGTH)
+  private String failureReason;
 }
