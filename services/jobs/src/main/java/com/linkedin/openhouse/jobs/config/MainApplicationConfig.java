@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.jobs.config;
 
 import com.linkedin.openhouse.cluster.metrics.TagUtils;
+import com.linkedin.openhouse.cluster.storage.exception.ConfigMismatchException;
 import com.linkedin.openhouse.cluster.storage.filesystem.FsStorageProvider;
 import com.linkedin.openhouse.common.config.BaseApplicationConfig;
 import com.linkedin.openhouse.common.metrics.MetricsConstant;
@@ -38,7 +39,7 @@ public class MainApplicationConfig extends BaseApplicationConfig {
   }
 
   @Bean
-  JobsRegistry createJobsRegistry() {
+  JobsRegistry createJobsRegistry() throws ConfigMismatchException {
     return JobsRegistry.from(jobsProperties, fsStorageProvider.storageProperties());
   }
 

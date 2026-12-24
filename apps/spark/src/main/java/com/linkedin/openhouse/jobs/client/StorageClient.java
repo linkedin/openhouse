@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.jobs.client;
 
+import com.linkedin.openhouse.cluster.storage.exception.ConfigMismatchException;
 import com.linkedin.openhouse.cluster.storage.filesystem.FsStorageProvider;
 import com.linkedin.openhouse.jobs.util.DirectoryMetadata;
 import java.util.ArrayList;
@@ -47,7 +48,7 @@ public class StorageClient {
     return fileStatus.getOwner();
   }
 
-  protected FileSystem fs() {
+  protected FileSystem fs() throws ConfigMismatchException {
     return fsStorageProvider.storageClient();
   }
 

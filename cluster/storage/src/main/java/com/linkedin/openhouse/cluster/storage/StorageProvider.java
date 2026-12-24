@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.cluster.storage;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
+import com.linkedin.openhouse.cluster.storage.exception.ConfigMismatchException;
 
 /**
  * Interface between OpenHouse to underlying storage layer. Objects like {@link ClusterProperties}
@@ -27,5 +28,5 @@ public interface StorageProvider<T> {
    * @return The storage client handle. Typical example includes {@link *
    *     org.apache.hadoop.fs.FileSystem} and GCP's Storage class.
    */
-  T storageClient();
+  T storageClient() throws ConfigMismatchException;
 }
