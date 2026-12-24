@@ -22,8 +22,7 @@ public interface TableOperationsRepository extends JpaRepository<TableOperations
   @Query(
       "UPDATE TableOperationsRow r SET r.nextEligibleAt = :retryAt "
           + "WHERE r.id = :id AND r.scheduledAt = :claimedAt AND r.nextEligibleAt IS NULL "
-          + "AND r.status IN (com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULING, "
-          + "com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED) "
+          + "AND r.status = com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED "
           + "AND (r.jobId = :jobId OR (r.jobId IS NULL AND :jobId IS NULL)) "
           + "AND NOT EXISTS (SELECT h.id FROM TableOperationsHistoryRow h WHERE h.id = :id)")
   int recordExpiry(
@@ -96,10 +95,10 @@ public interface TableOperationsRepository extends JpaRepository<TableOperations
    * underlying transitions are:
    *
    * <ul>
-   *   <li>PENDING → SCHEDULING: pass {@code scheduledAt = Optional.of(claimedAt)}; the watermark
+   *   <li>PENDING → SCHEDULED: pass {@code scheduledAt = Optional.of(claimedAt)}; the watermark
    *       lets {@link #find} resolve the precise set of rows this caller claimed.
-   *   <li>SCHEDULING → SCHEDULED: pass {@code jobId = Optional.of(...)}.
-   *   <li>SCHEDULING → PENDING: pass both empty; {@code scheduledAt} stays at the prior claim's
+   *   <li>SCHEDULED → SCHEDULED: pass {@code jobId = Optional.of(...)} after a successful launch.
+   *   <li>SCHEDULED → PENDING: pass both empty; {@code scheduledAt} stays at the prior claim's
    *       watermark (overwritten on the next claim) and {@code jobId} stays null.
    * </ul>
    */
