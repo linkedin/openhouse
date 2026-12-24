@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.IcebergSnapshotsRequestBody;
@@ -143,7 +144,8 @@ class SystemOnlyLockPolicyServiceTest {
     "stagedReplace,lock",
     "stagedReplace,message"
   })
-  void systemActionWritesPreserveTheExistingLock(String operation, String omitted) {
+  void systemActionWritesPreserveTheExistingLock(String operation, String omitted)
+      throws OpenHouseCommitStateUnknownException {
     enableSystemAction();
     Policies policies;
     switch (omitted) {
@@ -165,7 +167,8 @@ class SystemOnlyLockPolicyServiceTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"update", "snapshot"})
-  void inactiveSystemOnlyDoesNotAddPolicyPreservationRules(String operation) {
+  void inactiveSystemOnlyDoesNotAddPolicyPreservationRules(String operation)
+      throws OpenHouseCommitStateUnknownException {
     systemOnly = LockState.builder().locked(false).reason(LockReason.SYSTEM_ONLY).build();
     current =
         current
@@ -193,7 +196,8 @@ class SystemOnlyLockPolicyServiceTest {
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
   }
 
-  private void write(String operation, CreateUpdateTableRequestBody request) {
+  private void write(String operation, CreateUpdateTableRequestBody request)
+      throws OpenHouseCommitStateUnknownException {
     switch (operation) {
       case "update":
         tables.putTable(request, "owner", false);

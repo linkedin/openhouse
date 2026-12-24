@@ -128,7 +128,8 @@ public class TablesServiceImpl implements TablesService {
   public Pair<TableDto, Boolean> putTable(
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
       String tableCreatorUpdater,
-      Boolean failOnExist) {
+      Boolean failOnExist)
+      throws OpenHouseCommitStateUnknownException {
     String databaseId = createUpdateTableRequestBody.getDatabaseId();
     String tableId = createUpdateTableRequestBody.getTableId();
 
@@ -202,8 +203,8 @@ public class TablesServiceImpl implements TablesService {
     return saveTableDto(tableDtoToSave, tableDto);
   }
 
-  private Pair<TableDto, Boolean> saveTableDto(
-      TableDto tableDtoToSave, Optional<TableDto> tableDto) {
+  private Pair<TableDto, Boolean> saveTableDto(TableDto tableDtoToSave, Optional<TableDto> tableDto)
+      throws OpenHouseCommitStateUnknownException {
     try {
       return Pair.of(openHouseInternalRepository.save(tableDtoToSave), !tableDto.isPresent());
     } catch (BadRequestException e) {
@@ -378,7 +379,8 @@ public class TablesServiceImpl implements TablesService {
       String databaseId,
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
-      String tableCreatorUpdater) {
+      String tableCreatorUpdater)
+      throws OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -462,7 +464,8 @@ public class TablesServiceImpl implements TablesService {
    * @param actingPrincipal
    */
   @Override
-  public void deleteLock(String databaseId, String tableId, String actingPrincipal) {
+  public void deleteLock(String databaseId, String tableId, String actingPrincipal)
+      throws OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())
@@ -479,7 +482,7 @@ public class TablesServiceImpl implements TablesService {
     removeLock(tableDto);
   }
 
-  private void removeLock(TableDto tableDto) {
+  private void removeLock(TableDto tableDto) throws OpenHouseCommitStateUnknownException {
     Policies policies = tableDto.getPolicies();
     if (policies != null && policies.getLockState() != null && policies.getLockState().isLocked()) {
       Policies policiesToSave;
@@ -505,7 +508,8 @@ public class TablesServiceImpl implements TablesService {
    */
   @Override
   public void deleteLock(
-      String databaseId, String tableId, LockReason reason, String actingPrincipal) {
+      String databaseId, String tableId, LockReason reason, String actingPrincipal)
+      throws OpenHouseCommitStateUnknownException {
     TableDto tableDto =
         openHouseInternalRepository
             .findById(TableDtoPrimaryKey.builder().databaseId(databaseId).tableId(tableId).build())

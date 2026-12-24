@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.common.exception.RequestValidationFailureException;
 import com.linkedin.openhouse.common.exception.SystemOnlyLockAccessDeniedException;
 import com.linkedin.openhouse.common.exception.UnsupportedClientOperationException;
@@ -125,7 +126,8 @@ class LockEvaluationServiceTest {
         "SYSTEM_ONLY,SyStEm,true,true"
       },
       nullValues = "NULL")
-  void readAndOrdinaryWriteMatrix(String reason, String header, boolean canRead, boolean canWrite) {
+  void readAndOrdinaryWriteMatrix(String reason, String header, boolean canRead, boolean canWrite)
+      throws OpenHouseCommitStateUnknownException {
     lock(reason);
     declaration(header);
     if (canRead) {
@@ -163,7 +165,8 @@ class LockEvaluationServiceTest {
     "rename,false",
     "rename,true"
   })
-  void systemOnlyReplacementAndRenameRequireDeclaration(String operation, boolean enabled) {
+  void systemOnlyReplacementAndRenameRequireDeclaration(String operation, boolean enabled)
+      throws OpenHouseCommitStateUnknownException {
     lock("SYSTEM_ONLY");
     declaration(enabled ? "SYSTEM" : null);
     if (enabled) {
@@ -198,7 +201,8 @@ class LockEvaluationServiceTest {
   }
 
   @Test
-  void systemOnlySystemActionRequiresDataPermissionsNotLockAdmin() {
+  void systemOnlySystemActionRequiresDataPermissionsNotLockAdmin()
+      throws OpenHouseCommitStateUnknownException {
     lock("SYSTEM_ONLY");
     declaration("SYSTEM");
     permissions.remove(Privileges.LOCK_ADMIN);
@@ -311,7 +315,8 @@ class LockEvaluationServiceTest {
   }
 
   @Test
-  void messageDoesNotChooseTheLockReasonAndInactiveLocksDoNotBlock() {
+  void messageDoesNotChooseTheLockReasonAndInactiveLocksDoNotBlock()
+      throws OpenHouseCommitStateUnknownException {
     current =
         current
             .toBuilder()
@@ -387,7 +392,7 @@ class LockEvaluationServiceTest {
         "owner");
   }
 
-  private void write(String operation) {
+  private void write(String operation) throws OpenHouseCommitStateUnknownException {
     switch (operation) {
       case "tableReplace":
         tables.putTable(request().toBuilder().stageReplace(true).build(), "owner", true);

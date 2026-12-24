@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
@@ -78,7 +79,8 @@ public interface TablesApiHandler {
   ApiResponse<GetTableResponseBody> createTable(
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreator);
+      String tableCreator)
+      throws OpenHouseCommitStateUnknownException;
 
   /**
    * Function to Create/Update Table Resource in a given databaseId
@@ -92,7 +94,8 @@ public interface TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreatorUpdator);
+      String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException;
 
   /**
    * Function to Delete a Table Resource identified by tableId in a given databaseId
@@ -172,7 +175,8 @@ public interface TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
-      String tableCreatorUpdator);
+      String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException;
 
   /**
    * Function to Delete a Table lock Resource identified by tableId in a given databaseId
@@ -182,7 +186,8 @@ public interface TablesApiHandler {
    * @param tableCreatorUpdator
    * @return empty body on successful delete
    */
-  ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator);
+  ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException;
 
   /**
    * Remove a table lock only when its reason matches, using existing lock authorization.
@@ -194,7 +199,8 @@ public interface TablesApiHandler {
    * @return empty body when the matching lock is removed or already inactive
    */
   ApiResponse<Void> deleteLock(
-      String databaseId, String tableId, LockReason reason, String tableCreatorUpdator);
+      String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException;
 
   /**
    * Function to perform a paginated search on soft deleted tables in a given database ID, with

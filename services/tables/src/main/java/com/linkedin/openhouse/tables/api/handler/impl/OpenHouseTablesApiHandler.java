@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.api.handler.impl;
 
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.OpenHouseCommitStateUnknownException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -108,7 +109,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
   public ApiResponse<GetTableResponseBody> createTable(
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreator) {
+      String tableCreator)
+      throws OpenHouseCommitStateUnknownException {
     tablesApiValidator.validateCreateTable(
         clusterProperties.getClusterName(), databaseId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =
@@ -125,7 +127,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreatorUpdator) {
+      String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException {
     tablesApiValidator.validateUpdateTable(
         clusterProperties.getClusterName(), databaseId, tableId, createUpdateTableRequestBody);
     Pair<TableDto, Boolean> putResult =
@@ -205,15 +208,16 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
-      String tableCreatorUpdator) {
+      String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException {
     tablesApiValidator.validateCreateLock(databaseId, tableId, createUpdateLockRequestBody);
     tableService.createLock(databaseId, tableId, createUpdateLockRequestBody, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.CREATED).build();
   }
 
   @Override
-  public ApiResponse<Void> deleteLock(
-      String databaseId, String tableId, String tableCreatorUpdator) {
+  public ApiResponse<Void> deleteLock(String databaseId, String tableId, String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -221,7 +225,8 @@ public class OpenHouseTablesApiHandler implements TablesApiHandler {
 
   @Override
   public ApiResponse<Void> deleteLock(
-      String databaseId, String tableId, LockReason reason, String tableCreatorUpdator) {
+      String databaseId, String tableId, LockReason reason, String tableCreatorUpdator)
+      throws OpenHouseCommitStateUnknownException {
     tablesApiValidator.validateGetTable(databaseId, tableId);
     tableService.deleteLock(databaseId, tableId, reason, tableCreatorUpdator);
     return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();

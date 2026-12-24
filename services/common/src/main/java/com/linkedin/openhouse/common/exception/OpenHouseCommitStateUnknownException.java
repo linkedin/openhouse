@@ -4,7 +4,7 @@ import lombok.Getter;
 
 /** Specifically mapped to {@link org.apache.iceberg.exceptions.CommitStateUnknownException} */
 @Getter
-public class OpenHouseCommitStateUnknownException extends RuntimeException {
+public class OpenHouseCommitStateUnknownException extends Exception {
   private String tableId;
 
   private Throwable cause;
