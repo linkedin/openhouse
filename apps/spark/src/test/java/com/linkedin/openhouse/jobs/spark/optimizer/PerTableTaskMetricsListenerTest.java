@@ -152,7 +152,7 @@ class PerTableTaskMetricsListenerTest {
             attrsCaptor.capture());
 
     for (Attributes attrs : attrsCaptor.getAllValues()) {
-      assertEquals("ORPHAN_FILES_DELETION", attrs.get(AttributeKey.stringKey("scope")));
+      assertEquals("ORPHAN_FILES_DELETION", attrs.get(AttributeKey.stringKey("operation_type")));
       assertEquals(AppConstants.SUCCESS, attrs.get(AttributeKey.stringKey(AppConstants.STATUS)));
       assertNull(attrs.get(AttributeKey.stringKey(AppConstants.TABLE_NAME)));
       assertNull(attrs.get(AttributeKey.stringKey("table_uuid")));

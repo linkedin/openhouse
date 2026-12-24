@@ -7,6 +7,7 @@ import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import com.linkedin.openhouse.optimizer.metrics.TableMetricSpec;
+import com.linkedin.openhouse.optimizer.metrics.TableMetrics;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.MetricDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
@@ -166,9 +167,15 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
                     .filter(obs -> isValidForRegisteredSeries(row, operationType, obs))
                     .map(obs -> enrichMetric(row, operationType, completedAt, obs))
                     .collect(Collectors.toList());
-            if (!enriched.isEmpty()) {
+            List<TableMetricDto> stateRows =
+                enriched.stream()
+                    .filter(o -> !TableMetrics.isRunMetric(o.getMetric()))
+                    .collect(Collectors.toList());
+            if (!stateRows.isEmpty()) {
               metricsRepository.upsertAll(
-                  enriched.stream().map(TableMetricDto::toRow).collect(Collectors.toList()));
+                  stateRows.stream().map(TableMetricDto::toRow).collect(Collectors.toList()));
+            }
+            if (!enriched.isEmpty()) {
               eventPublisher.publishEvent(
                   new AfterCommitMetricsListener.TableMetricsCommittedEvent(enriched));
             }

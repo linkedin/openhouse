@@ -323,6 +323,8 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
       }
       if (metricsListener != null) {
         long wallMs = System.currentTimeMillis() - startMs;
+        PerTableTaskMetricsListener.TableTaskMetrics taskMetrics =
+            metricsListener.finishGroup(groupId, wallMs);
         PerTableTaskMetricsListener.emit(
             otelEmitter,
             METRICS_SCOPE,
@@ -331,7 +333,8 @@ public class BatchedOrphanFilesDeletionSparkApp extends BaseSparkApp {
             fqtn,
             entry.getOperationId().orElse(null),
             entry.getTableUuid().orElse(null),
-            metricsListener.finishGroup(groupId, wallMs));
+            taskMetrics);
+        result = result.withAdditionalTableMetrics(taskMetrics.toObservations());
       }
       reportResult(entry, result, client);
       return result.isSuccess();
