@@ -139,7 +139,7 @@ public class NamespacesController {
   public ResponseEntity<NamespaceMetadataResponse> updateNamespace(
       @PathVariable("namespaceName") String namespaceName,
       @Valid @RequestBody UpdateNamespaceRequestBody request)
-      throws NotFoundException {
+      throws NotFoundException, InvalidNamespaceDocumentException {
     com.linkedin.openhouse.common.api.spec.ApiResponse<NamespaceMetadataResponse> response =
         namespacesApiHandler.updateNamespace(namespaceName, request);
     return new ResponseEntity<>(

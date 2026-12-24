@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.housetables.mock;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -7,6 +8,7 @@ import static org.mockito.Mockito.*;
 import com.linkedin.openhouse.cluster.configs.ClusterProperties;
 import com.linkedin.openhouse.common.exception.AlreadyExistsException;
 import com.linkedin.openhouse.common.exception.EntityConcurrentModificationException;
+import com.linkedin.openhouse.housetables.model.InvalidNamespaceDocumentException;
 import com.linkedin.openhouse.housetables.model.NamespaceMetadata;
 import com.linkedin.openhouse.housetables.model.NamespaceRow;
 import com.linkedin.openhouse.housetables.repository.impl.jdbc.NamespaceHtsJdbcRepository;
@@ -279,6 +281,27 @@ class NamespacesServiceFailureTest {
     when(repository.findByNamespaceName("foo")).thenThrow(failure);
     assertThatThrownBy(() -> namespacesService.getNamespace("foo")).isSameAs(failure);
     verify(transactionManager).rollback(any());
+  }
+
+  @Test
+  void invalidNamespaceDocumentMarksTransactionRollbackOnly() {
+    SimpleTransactionStatus status = new SimpleTransactionStatus();
+    when(transactionManager.getTransaction(any())).thenReturn(status);
+    NamespaceRow row = new NamespaceRow("Foo", Map.of("keep", "one"));
+    when(repository.findByNamespaceName("foo")).thenReturn(Optional.of(row));
+    NamespaceMetadata invalidDocument =
+        NamespaceMetadata.builder()
+            .namespaceUuid(row.getNamespaceUuid())
+            .namespaceName("wrong")
+            .revision(Long.toString(row.getVersion()))
+            .properties(Map.of("keep", "two"))
+            .build();
+
+    assertThatThrownBy(() -> namespacesService.updateNamespace("foo", invalidDocument))
+        .isInstanceOf(InvalidNamespaceDocumentException.class);
+    assertThat(status.isRollbackOnly()).isTrue();
+    verify(entityManager, never()).lock(any(), any());
+    verify(repository, never()).flush();
   }
 
   private static NamespaceMetadata document(NamespaceRow row) {

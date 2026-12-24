@@ -6,6 +6,7 @@ import com.linkedin.openhouse.common.exception.checked.NotFoundException;
 import com.linkedin.openhouse.housetables.api.spec.request.CreateNamespaceRequestBody;
 import com.linkedin.openhouse.housetables.api.spec.request.UpdateNamespaceRequestBody;
 import com.linkedin.openhouse.housetables.api.spec.response.NamespaceMetadataResponse;
+import com.linkedin.openhouse.housetables.model.InvalidNamespaceDocumentException;
 import com.linkedin.openhouse.housetables.model.NamespaceMetadata;
 import com.linkedin.openhouse.housetables.services.NamespacesService;
 import org.springframework.http.HttpStatus;
@@ -60,7 +61,8 @@ public class OpenHouseNamespacesApiHandler implements NamespacesApiHandler {
 
   @Override
   public ApiResponse<NamespaceMetadataResponse> updateNamespace(
-      String namespaceName, UpdateNamespaceRequestBody request) throws NotFoundException {
+      String namespaceName, UpdateNamespaceRequestBody request)
+      throws NotFoundException, InvalidNamespaceDocumentException {
     NamespaceMetadata result =
         namespacesService.updateNamespace(
             namespaceName,

@@ -115,19 +115,25 @@ public class NamespacesServiceImpl implements NamespacesService {
     }
   }
 
+  @FunctionalInterface
+  private interface UpdateOutcome {
+    NamespaceMetadata get() throws NotFoundException, InvalidNamespaceDocumentException;
+  }
+
   @Override
   public NamespaceMetadata updateNamespace(
       String namespaceName, NamespaceMetadata namespaceMetadata)
-      throws NotFoundException, RequestValidationFailureException {
+      throws NotFoundException, InvalidNamespaceDocumentException,
+          RequestValidationFailureException {
     requireJdbcBackend();
     try {
       NamespaceMetadata updated =
           transactions
-              .execute(
+              .<UpdateOutcome>execute(
                   status ->
                       repository
                           .findByNamespaceName(namespaceName)
-                          .map(
+                          .<UpdateOutcome>map(
                               namespace -> {
                                 if (!namespace
                                         .getNamespaceUuid()
@@ -141,7 +147,10 @@ public class NamespacesServiceImpl implements NamespacesService {
                                         .getNamespaceName()
                                         .equals(namespaceMetadata.getNamespaceName())
                                     || namespaceMetadata.getProperties() == null) {
-                                  throw new InvalidNamespaceDocumentException();
+                                  status.setRollbackOnly();
+                                  return () -> {
+                                    throw new InvalidNamespaceDocumentException();
+                                  };
                                 }
                                 NamespacePropertyLimits.validate(namespaceMetadata.getProperties());
                                 long version;
@@ -156,9 +165,15 @@ public class NamespacesServiceImpl implements NamespacesService {
                                   repository.flush();
                                   version = namespace.getVersion();
                                 }
-                                return metadata(namespace, version);
+                                NamespaceMetadata result = metadata(namespace, version);
+                                return () -> result;
+                              })
+                          .orElse(
+                              () -> {
+                                throw new NotFoundException(
+                                    "Namespace not found: " + namespaceName);
                               }))
-              .orElseThrow(() -> new NotFoundException("Namespace not found: " + namespaceName));
+              .get();
       log.info(
           "Updated namespace {} (UUID {}) to revision {}",
           updated.getNamespaceName(),
