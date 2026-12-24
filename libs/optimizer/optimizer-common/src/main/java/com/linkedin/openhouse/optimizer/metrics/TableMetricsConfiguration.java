@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.metrics;
 
+import com.linkedin.openhouse.optimizer.db.OperationType;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.stream.Collectors;
@@ -10,7 +11,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Spring Boot wiring for the external observation fan-out pipeline.
+ * Spring Boot wiring for the external metric fan-out pipeline and code-registered metric specs.
  *
  * <p>Current-state persistence to {@code table_metrics} runs inside the optimizer service's
  * database transaction. Deployments add external post-commit sinks (e.g. LinkedIn Kafka) simply by
@@ -36,5 +37,21 @@ public class TableMetricsConfiguration {
         Duration.ofMillis(sinkTimeoutMs),
         maxThreads,
         queueCapacityPerThread);
+  }
+
+  @Bean
+  public TableMetricSpec statsDueAtSpec() {
+    return TableMetricSpec.ageBuckets(OperationType.TABLE_STATS_COLLECTION, TableMetrics.DUE_AT);
+  }
+
+  @Bean
+  public TableMetricSpec ofdDueAtSpec() {
+    return TableMetricSpec.ageBuckets(OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_AT);
+  }
+
+  @Bean
+  public TableMetricSpec ofdDueBytesSpec() {
+    return TableMetricSpec.sum(
+        OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_BYTES, TableMetrics.UNIT_BYTES);
   }
 }

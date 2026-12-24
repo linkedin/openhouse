@@ -6,6 +6,7 @@ import com.linkedin.openhouse.optimizer.api.spec.TableMetric;
 import com.linkedin.openhouse.optimizer.api.spec.TableOperations;
 import com.linkedin.openhouse.optimizer.api.spec.TableOperationsHistory;
 import com.linkedin.openhouse.optimizer.api.spec.UpdateOperationRequest;
+import com.linkedin.openhouse.optimizer.metrics.TableMetricSpec;
 import com.linkedin.openhouse.optimizer.model.MetricDto;
 import com.linkedin.openhouse.optimizer.service.OptimizerDataService;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -38,7 +39,6 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 public class TableOperationsController {
 
-  static final String METRIC_VALIDATION_DROPPED = "optimizer.metrics.validation.dropped";
   private static final int MAX_METRIC_NAME_LENGTH = 64;
   private static final int MAX_UNIT_LENGTH = 16;
 
@@ -123,7 +123,7 @@ public class TableOperationsController {
   private void recordDroppedMetric(String operationId, String reason, String metric) {
     MeterRegistry registry = meterRegistryProvider.getIfAvailable();
     if (registry != null) {
-      registry.counter(METRIC_VALIDATION_DROPPED, "reason", reason).increment();
+      registry.counter(TableMetricSpec.METRIC_VALIDATION_DROPPED, "reason", reason).increment();
     }
     log.warn(
         "Dropping invalid metric entry (reason={}, metric={}) on operation {} callback",

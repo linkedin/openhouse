@@ -20,7 +20,7 @@ import lombok.NoArgsConstructor;
  *
  * <p>This table is a <strong>latest-state snapshot</strong>, not a time-series log: each new
  * observation overwrites the existing row in place for {@code (table_uuid, source, metric)} so the
- * periodic exporter can scan {@code idx_table_metrics_export} in O(tables) for MDM/Observe without
+ * periodic exporter can aggregate over {@code idx_table_metrics_export} for MDM/Observe without
  * scanning {@code table_operations}. Historical time-series lives in external sinks (Kafka / InLogs
  * / ETL) and MDM.
  */

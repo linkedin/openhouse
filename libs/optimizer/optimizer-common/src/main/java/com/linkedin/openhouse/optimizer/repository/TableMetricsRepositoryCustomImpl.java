@@ -2,8 +2,13 @@ package com.linkedin.openhouse.optimizer.repository;
 
 import com.linkedin.openhouse.optimizer.db.TableMetricsRow;
 import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
 import javax.persistence.Query;
@@ -12,8 +17,8 @@ import org.hibernate.type.StandardBasicTypes;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Custom fragment implementing atomic multi-row {@code INSERT ... ON DUPLICATE KEY UPDATE} for
- * {@link TableMetricsRepository}.
+ * Custom fragment implementing atomic multi-row {@code INSERT ... ON DUPLICATE KEY UPDATE} and
+ * dynamic cumulative age-bucket aggregation for {@link TableMetricsRepository}.
  */
 public class TableMetricsRepositoryCustomImpl implements TableMetricsRepositoryCustom {
 
@@ -50,6 +55,51 @@ public class TableMetricsRepositoryCustomImpl implements TableMetricsRepositoryC
       executeBatch(rows.subList(start, end));
     }
     entityManager.clear();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public AgeBucketSummary summarizeAgeBuckets(
+      String source, String metric, Instant now, List<Duration> windows) {
+    List<String> selects = new ArrayList<>();
+    selects.add("COUNT(r)");
+    selects.add(sumWhen("r.value IS NOT NULL AND r.value <= 0.0"));
+    for (int i = 0; i < windows.size(); i++) {
+      selects.add(sumWhen("r.observedAt >= :t" + i));
+      selects.add(
+          sumWhen("r.observedAt >= :t" + i + " AND (r.value IS NULL OR r.value >= :ms" + i + ")"));
+    }
+    String jpql =
+        "SELECT "
+            + String.join(", ", selects)
+            + " FROM TableMetricsRow r WHERE r.source = :source AND r.metric = :metric";
+
+    Query query = entityManager.createQuery(jpql);
+    query.setParameter("source", source);
+    query.setParameter("metric", metric);
+    for (int i = 0; i < windows.size(); i++) {
+      Instant cutoff = now.minus(windows.get(i));
+      query.setParameter("t" + i, cutoff);
+      query.setParameter("ms" + i, (double) cutoff.toEpochMilli());
+    }
+
+    Object[] cols = (Object[]) query.getSingleResult();
+    int col = 0;
+    long total = toLong(cols[col++]);
+    long broken = toLong(cols[col++]);
+    Map<Duration, BucketCount> byWindow = new LinkedHashMap<>();
+    for (Duration window : windows) {
+      byWindow.put(window, new BucketCount(toLong(cols[col++]), toLong(cols[col++])));
+    }
+    return new AgeBucketSummary(total, broken, byWindow);
+  }
+
+  private static String sumWhen(String predicate) {
+    return "COALESCE(SUM(CASE WHEN " + predicate + " THEN 1L ELSE 0L END), 0L)";
+  }
+
+  private static long toLong(Object value) {
+    return ((Number) value).longValue();
   }
 
   private void executeBatch(List<TableMetricsRow> batch) {

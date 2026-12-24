@@ -13,18 +13,37 @@ import org.springframework.transaction.annotation.Transactional;
 public interface TableMetricsRepository
     extends JpaRepository<TableMetricsRow, TableMetricsId>, TableMetricsRepositoryCustom {
 
-  /** Return all latest observations for {@code tableUuid}. */
+  /** Return all latest metrics for {@code tableUuid}. */
   List<TableMetricsRow> findByTableUuid(String tableUuid);
 
-  /** Return all latest observations for {@code (tableUuid, source)}. */
+  /** Return all latest metrics for {@code (tableUuid, source)}. */
   List<TableMetricsRow> findByTableUuidAndSource(String tableUuid, String source);
 
   /**
-   * Delete all observations for {@code tableUuid}. Used when a table is dropped so stale rows do
-   * not linger in the exporter's denominator.
+   * Delete all metrics for {@code tableUuid}. Used when a table is dropped so stale rows do not
+   * linger in the exporter's denominator.
    */
   @Transactional
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query("DELETE FROM TableMetricsRow r WHERE r.tableUuid = :tableUuid")
   int deleteByTableUuid(@Param("tableUuid") String tableUuid);
+
+  /**
+   * Aggregate for sum metrics (e.g. {@code due_bytes}), designed to be served by {@code
+   * idx_table_metrics_export (source, metric, observed_at, value)}.
+   */
+  @Query(
+      "SELECT "
+          + "COUNT(r) AS totalCount, "
+          + "COALESCE(SUM(COALESCE(r.value, 0.0)), 0.0) AS valueSum "
+          + "FROM TableMetricsRow r "
+          + "WHERE r.source = :source AND r.metric = :metric")
+  SumSummary summarizeSum(@Param("source") String source, @Param("metric") String metric);
+
+  /** Projection returned by {@link #summarizeSum}. */
+  interface SumSummary {
+    long getTotalCount();
+
+    double getValueSum();
+  }
 }
