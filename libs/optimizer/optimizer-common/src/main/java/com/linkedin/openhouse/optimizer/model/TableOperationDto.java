@@ -46,7 +46,7 @@ public class TableOperationDto {
   /** When the scheduler last submitted a job for this operation. */
   private Instant scheduledAt;
 
-  /** Job ID returned by the Jobs Service after the scheduler submitted; null until SCHEDULED. */
+  /** Job ID returned by the Jobs Service; null until launch is acknowledged. */
   private String jobId;
 
   /**
@@ -54,8 +54,12 @@ public class TableOperationDto {
    */
   private int attempts;
 
-  /** Earliest time this (table, op) may be (re)scheduled; {@code null} means eligible now. */
+  /** Earliest retry after a result or expiry, if a retry time has been recorded. */
   private Instant nextEligibleAt;
+
+  private HistoryStatusDto outcome;
+  private Instant completedAt;
+  private String failureReason;
 
   /** Create a new PENDING operation for the given table and operation type. */
   public static TableOperationDto pending(
@@ -93,6 +97,9 @@ public class TableOperationDto {
         .jobId(jobId)
         .attempts(attempts)
         .nextEligibleAt(nextEligibleAt)
+        .outcome(outcome == null ? null : outcome.toDb())
+        .completedAt(completedAt)
+        .failureReason(failureReason)
         .build();
   }
 
@@ -113,6 +120,9 @@ public class TableOperationDto {
         .jobId(row.getJobId())
         .attempts(row.getAttempts())
         .nextEligibleAt(row.getNextEligibleAt())
+        .outcome(HistoryStatusDto.fromDb(row.getOutcome()))
+        .completedAt(row.getCompletedAt())
+        .failureReason(row.getFailureReason())
         .build();
   }
 }

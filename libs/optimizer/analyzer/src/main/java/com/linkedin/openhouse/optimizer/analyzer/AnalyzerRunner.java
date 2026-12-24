@@ -311,24 +311,26 @@ public class AnalyzerRunner {
     if (!analyzer.isEnabled(table)) {
       return false;
     }
-    if (currentOp.isPresent()
-        && latestHistory.map(h -> !h.getId().equals(currentOp.get().getId())).orElse(true)
-        && recordExpiryBackoff(analyzer, currentOp.get())) {
+    if (currentOp.isPresent() && recordExpiryBackoff(analyzer, currentOp.get())) {
       return false;
     }
     int consecutiveFailures = countConsecutiveNonSuccess(table, analyzer, currentOp, latestHistory);
     if (!analyzer.shouldSchedule(table, currentOp, latestHistory, consecutiveFailures)) {
       return false;
     }
-    return createPending(analyzer, table, nextAttempts(currentOp, latestHistory));
+    int attempts =
+        currentOp
+            .filter(op -> op.getOutcome() != HistoryStatusDto.SUCCESS)
+            .map(TableOperationDto::getAttempts)
+            .orElse(0);
+    return createPending(analyzer, table, attempts + 1);
   }
 
-  /**
-   * Back off both unacknowledged launches and jobs that never reported. Defer this pass even if
-   * another writer won: the loaded operation is stale.
-   */
+  /** Defer this pass even if another writer won: the loaded operation is stale. */
   private boolean recordExpiryBackoff(OperationAnalyzer analyzer, TableOperationDto op) {
-    if (op.getNextEligibleAt() != null || !analyzer.isActiveOpTimedOut(op)) {
+    if (op.getOutcome() != null
+        || op.getNextEligibleAt() != null
+        || !analyzer.isActiveOpTimedOut(op)) {
       return false;
     }
     Instant timedOutAt = Instant.now();
@@ -363,23 +365,6 @@ public class AnalyzerRunner {
             .failureReason("Operation timed out without callback after stale deadline")
             .build());
     return true;
-  }
-
-  /**
-   * Attempt number for the next PENDING: reset to 1 when the current operation succeeded, otherwise
-   * one past its attempt (carried forward on the operation row). The current operation succeeded
-   * only if the latest history entry is a SUCCESS with its id: an operation that timed out writes
-   * no history, so an older operation's success must not reset the count.
-   */
-  private static int nextAttempts(
-      Optional<TableOperationDto> currentOp, Optional<TableOperationsHistoryDto> latestHistory) {
-    boolean currentOpSucceeded =
-        latestHistory
-            .filter(h -> h.getStatus() == HistoryStatusDto.SUCCESS)
-            .flatMap(h -> currentOp.filter(op -> op.getId().equals(h.getId())))
-            .isPresent();
-    int prior = currentOpSucceeded ? 0 : currentOp.map(TableOperationDto::getAttempts).orElse(0);
-    return prior + 1;
   }
 
   /**

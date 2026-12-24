@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzerRunner;
+import com.linkedin.openhouse.optimizer.db.HistoryStatus;
 import com.linkedin.openhouse.optimizer.db.TableMetricsRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
@@ -100,6 +101,11 @@ class OptimizerDataServiceImplTest {
     assertThat(result.get().getOperationType()).isEqualTo(OperationTypeDto.ORPHAN_FILES_DELETION);
     assertThat(result.get().getDatabaseName()).isEqualTo("db1");
     assertThat(result.get().getCompletedAt()).isNotNull();
+    assertThat(service.updateOperation(operationId, HistoryStatusDto.FAILED, "late"))
+        .isEqualTo(result);
+    assertThat(service.getHistory(tableUuid, 10)).containsExactly(result.orElseThrow());
+    assertThat(operationsRepository.findById(operationId).map(TableOperationsHistoryDto::fromRow))
+        .isEqualTo(result);
   }
 
   @Test
@@ -151,21 +157,14 @@ class OptimizerDataServiceImplTest {
             .scheduledAt(Instant.now())
             .jobId("spark-job-789")
             .build());
-    String overlong =
-        "x"
-            .repeat(
-                com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow
-                        .FAILURE_REASON_MAX_LENGTH
-                    + 500);
+    String overlong = "x".repeat(TableOperationsRow.FAILURE_REASON_MAX_LENGTH + 500);
 
     Optional<TableOperationsHistoryDto> result =
         service.updateOperation(operationId, HistoryStatusDto.FAILED, overlong);
 
     assertThat(result).isPresent();
     assertThat(result.get().getFailureReason())
-        .hasSize(
-            com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow
-                .FAILURE_REASON_MAX_LENGTH);
+        .hasSize(TableOperationsRow.FAILURE_REASON_MAX_LENGTH);
   }
 
   @Test
@@ -260,8 +259,7 @@ class OptimizerDataServiceImplTest {
             .createdAt(Instant.now())
             .scheduledAt(Instant.now())
             .build());
-    // No analyzer handles the type (empty) → nothing is written; the row's next_eligible_at stays
-    // null.
+    // Without a registered analyzer the result still supplies the inputs for a later cadence check.
     when(analyzerRunner.nextEligibleAt(any(), any(Instant.class), eq(true), eq(0)))
         .thenReturn(Optional.empty());
 
@@ -269,6 +267,71 @@ class OptimizerDataServiceImplTest {
 
     TableOperationsRow updated = operationsRepository.findById(operationId).orElseThrow();
     assertThat(updated.getNextEligibleAt()).isNull();
+    assertThat(updated.getOutcome()).isEqualTo(HistoryStatus.SUCCESS);
+    assertThat(updated.getCompletedAt()).isNotNull();
+  }
+
+  @Test
+  void legacyResultAndCallbackShareTheSameAttempt() {
+    String id = UUID.randomUUID().toString();
+    String tableUuid = UUID.randomUUID().toString();
+    Instant completedAt = Instant.parse("2026-12-01T10:00:00.123456Z");
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(id)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.TABLE_STATS_COLLECTION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(completedAt.minusSeconds(60))
+            .attempts(1)
+            .build());
+    TableOperationsHistoryDto first =
+        TableOperationsHistoryDto.builder()
+            .id(id)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(OperationTypeDto.TABLE_STATS_COLLECTION)
+            .status(HistoryStatusDto.FAILED)
+            .completedAt(completedAt)
+            .failureReason("boom")
+            .build();
+    Instant retryAt = completedAt.plusSeconds(3600);
+    when(analyzerRunner.nextEligibleAt(
+            OperationTypeDto.TABLE_STATS_COLLECTION, completedAt, false, 1))
+        .thenReturn(Optional.of(retryAt));
+
+    assertThat(service.appendHistory(first)).isEqualTo(first);
+    assertThat(service.updateOperation(id, HistoryStatusDto.SUCCESS, null)).contains(first);
+    assertThat(service.getHistory(tableUuid, 10)).containsExactly(first);
+    TableOperationsRow stored = operationsRepository.findById(id).orElseThrow();
+    assertThat(stored.getNextEligibleAt()).isEqualTo(retryAt);
+    assertThat(stored.getOutcome()).isEqualTo(HistoryStatus.FAILED);
+    assertThat(stored.getCompletedAt()).isEqualTo(completedAt);
+    assertThat(stored.getFailureReason()).isEqualTo("boom");
+  }
+
+  @Test
+  void legacyHistorySurvivesWithoutARetainedOperation() {
+    String tableUuid = UUID.randomUUID().toString();
+    TableOperationsHistoryDto history =
+        TableOperationsHistoryDto.builder()
+            .id(UUID.randomUUID().toString())
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(OperationTypeDto.TABLE_STATS_COLLECTION)
+            .status(HistoryStatusDto.SUCCESS)
+            .completedAt(Instant.parse("2026-12-01T10:00:00Z"))
+            .build();
+
+    assertThat(service.appendHistory(history)).isEqualTo(history);
+    assertThat(service.appendHistory(history.toBuilder().status(HistoryStatusDto.FAILED).build()))
+        .isEqualTo(history);
+    assertThat(service.getHistory(tableUuid, 10)).containsExactly(history);
+    assertThat(operationsRepository.findById(history.getId())).isEmpty();
   }
 
   private TableOperationsRow scheduledOperation() {
@@ -296,6 +359,29 @@ class OptimizerDataServiceImplTest {
 
   private static MetricDto dueBytes(double value) {
     return MetricDto.builder().metric("due_bytes").value(value).unit("bytes").build();
+  }
+
+  @Test
+  void onlyOneExpiryWinsEvenWhenTheAnalyzerHadNoRetryTimeForACompletion() {
+    TableOperationsRow completed = scheduledOperation();
+    TableOperationsRow expired = scheduledOperation();
+    service.updateOperation(completed.getId(), HistoryStatusDto.SUCCESS, null);
+    Instant retry = Instant.now().plusSeconds(3600);
+    assertThat(
+            operationsRepository.recordExpiry(
+                completed.getId(), completed.getScheduledAt(), completed.getJobId(), retry))
+        .isZero();
+    assertThat(
+            operationsRepository.recordExpiry(
+                expired.getId(), expired.getScheduledAt(), expired.getJobId(), retry))
+        .isOne();
+    assertThat(
+            operationsRepository.recordExpiry(
+                expired.getId(),
+                expired.getScheduledAt(),
+                expired.getJobId(),
+                retry.plusSeconds(60)))
+        .isZero();
   }
 
   @Test
@@ -376,6 +462,13 @@ class OptimizerDataServiceImplTest {
       assertThat(service.appendHistory(first.toBuilder().status(HistoryStatusDto.SUCCESS).build()))
           .isEqualTo(first);
       assertThat(service.getHistory(row.getTableUuid(), 10)).containsExactly(first);
+      assertThat(operationsRepository.findById(id).map(TableOperationsHistoryDto::fromRow))
+          .contains(first);
+      // Retiring an archive row must not allow another completion or another event.
+      operationsHistoryRepository.deleteById(id);
+      assertThat(service.updateOperation(id, HistoryStatusDto.SUCCESS, null, List.of(dueBytes(0))))
+          .contains(first);
+      assertThat(service.getHistory(row.getTableUuid(), 10)).isEmpty();
       assertThat(operationsRepository.findById(id).orElseThrow().getNextEligibleAt())
           .isEqualTo(retryAt);
       assertThat(metricsRepository.findByTableUuid(row.getTableUuid()))
@@ -425,6 +518,8 @@ class OptimizerDataServiceImplTest {
       TableOperationsHistoryDto winner = success.get(20, TimeUnit.SECONDS);
       assertThat(other.get(20, TimeUnit.SECONDS)).isEqualTo(winner);
       assertThat(service.getHistory(row.getTableUuid(), 10)).containsExactly(winner);
+      assertThat(operationsRepository.findById(row.getId()).map(TableOperationsHistoryDto::fromRow))
+          .contains(winner);
       double expectedBytes = winner.getStatus() == HistoryStatusDto.SUCCESS ? 0.0 : 42.0;
       assertThat(metricsRepository.findByTableUuid(row.getTableUuid()))
           .extracting(TableMetricsRow::getValue)
@@ -434,6 +529,7 @@ class OptimizerDataServiceImplTest {
       verify(operationEventPublisher).publish(event.capture());
       assertThat(event.getValue().getOperationId()).isEqualTo(row.getId());
       assertThat(event.getValue().getEventTime()).isEqualTo(winner.getCompletedAt());
+      assertThat(event.getValue().getFailureReason()).isEqualTo(winner.getFailureReason());
       assertThat(event.getValue().getEventType())
           .isEqualTo(
               winner.getStatus() == HistoryStatusDto.SUCCESS
@@ -447,36 +543,13 @@ class OptimizerDataServiceImplTest {
   }
 
   @Test
-  void onlyOneExpiryWinsEvenWhenTheAnalyzerHadNoRetryTimeForACompletion() {
-    TableOperationsRow completed = scheduledOperation();
-    TableOperationsRow expired = scheduledOperation();
-    service.updateOperation(completed.getId(), HistoryStatusDto.SUCCESS, null);
-    Instant retry = Instant.now().plusSeconds(3600);
-    assertThat(
-            operationsRepository.recordExpiry(
-                completed.getId(), completed.getScheduledAt(), completed.getJobId(), retry))
-        .isZero();
-    assertThat(
-            operationsRepository.recordExpiry(
-                expired.getId(), expired.getScheduledAt(), expired.getJobId(), retry))
-        .isOne();
-    assertThat(
-            operationsRepository.recordExpiry(
-                expired.getId(),
-                expired.getScheduledAt(),
-                expired.getJobId(),
-                retry.plusSeconds(60)))
-        .isZero();
-  }
-
-  @Test
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   void failedMetricWriteRollsBackCompletionAndAllowsRetry() {
     TableOperationsRow row = scheduledOperation();
     when(analyzerRunner.nextEligibleAt(any(), any(), eq(true), eq(1)))
         .thenReturn(Optional.of(Instant.now().plus(1, ChronoUnit.DAYS)));
     try {
-      // Bypass HTTP validation to exercise a real MySQL error after the history insert.
+      // Bypass HTTP validation to exercise a real MySQL error after recording the outcome.
       MetricDto invalid = dueBytes(42).toBuilder().unit("x".repeat(17)).build();
       assertThatThrownBy(
               () ->
@@ -484,8 +557,10 @@ class OptimizerDataServiceImplTest {
                       row.getId(), HistoryStatusDto.SUCCESS, null, List.of(invalid)))
           .isInstanceOf(DataIntegrityViolationException.class);
       assertThat(service.getHistory(row.getTableUuid(), 10)).isEmpty();
-      assertThat(operationsRepository.findById(row.getId()).orElseThrow().getNextEligibleAt())
-          .isNull();
+      TableOperationsRow rolledBack = operationsRepository.findById(row.getId()).orElseThrow();
+      assertThat(rolledBack.getOutcome()).isNull();
+      assertThat(rolledBack.getCompletedAt()).isNull();
+      assertThat(rolledBack.getNextEligibleAt()).isNull();
       assertThat(metricsRepository.findByTableUuid(row.getTableUuid())).isEmpty();
       verify(tableMetricsPublisher, never()).publish(any());
       verify(operationEventPublisher, never()).publish(any(OperationEventDto.class));
@@ -494,6 +569,8 @@ class OptimizerDataServiceImplTest {
       assertThat(service.getHistory(row.getTableUuid(), 10))
           .extracting(TableOperationsHistoryDto::getStatus)
           .containsExactly(HistoryStatusDto.SUCCESS);
+      assertThat(operationsRepository.findById(row.getId()).orElseThrow().getOutcome())
+          .isEqualTo(HistoryStatus.SUCCESS);
       assertThat(metricsRepository.findByTableUuid(row.getTableUuid()))
           .extracting(TableMetricsRow::getValue)
           .containsExactly(42.0);
@@ -702,6 +779,43 @@ class OptimizerDataServiceImplTest {
   }
 
   @Test
+  void updateOperation_dropsRegisteredSeriesWithWrongUnitButKeepsOtherMetrics() {
+    String opId = UUID.randomUUID().toString();
+    String tableUuid = UUID.randomUUID().toString();
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(opId)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("spark-job-units")
+            .build());
+
+    Optional<TableOperationsHistoryDto> result =
+        service.updateOperation(
+            opId,
+            HistoryStatusDto.SUCCESS,
+            null,
+            List.of(
+                // Registered series with a seconds timestamp and a non-byte unit: rejected.
+                MetricDto.builder().metric("due_at").value(1.7e9).unit("epoch_s").build(),
+                MetricDto.builder().metric("due_bytes").value(1.0).unit("kb").build(),
+                // Unregistered metric names keep producer-defined units.
+                MetricDto.builder().metric("custom_latency").value(3.0).unit("seconds").build()));
+
+    assertThat(result).isPresent();
+    assertThat(result.get().getStatus()).isEqualTo(HistoryStatusDto.SUCCESS);
+    List<TableMetricsRow> stored = metricsRepository.findByTableUuid(tableUuid);
+    assertThat(stored).hasSize(1);
+    assertThat(stored.get(0).getMetric()).isEqualTo("custom_latency");
+    assertThat(stored.get(0).getUnit()).isEqualTo("seconds");
+  }
+
+  @Test
   void updateOperation_publishesAndUpsertsEnrichedTableMetrics() {
     String op1 = UUID.randomUUID().toString();
     String op2 = UUID.randomUUID().toString();
@@ -788,43 +902,6 @@ class OptimizerDataServiceImplTest {
   }
 
   @Test
-  void updateOperation_dropsRegisteredSeriesWithWrongUnitButKeepsOtherMetrics() {
-    String opId = UUID.randomUUID().toString();
-    String tableUuid = UUID.randomUUID().toString();
-    operationsRepository.save(
-        TableOperationsRow.builder()
-            .id(opId)
-            .tableUuid(tableUuid)
-            .databaseName("db1")
-            .tableName("tbl1")
-            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION)
-            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
-            .createdAt(Instant.now())
-            .scheduledAt(Instant.now())
-            .jobId("spark-job-units")
-            .build());
-
-    Optional<TableOperationsHistoryDto> result =
-        service.updateOperation(
-            opId,
-            HistoryStatusDto.SUCCESS,
-            null,
-            List.of(
-                // Registered series with a seconds timestamp and a non-byte unit: rejected.
-                MetricDto.builder().metric("due_at").value(1.7e9).unit("epoch_s").build(),
-                MetricDto.builder().metric("due_bytes").value(1.0).unit("kb").build(),
-                // Unregistered metric names keep producer-defined units.
-                MetricDto.builder().metric("custom_latency").value(3.0).unit("seconds").build()));
-
-    assertThat(result).isPresent();
-    assertThat(result.get().getStatus()).isEqualTo(HistoryStatusDto.SUCCESS);
-    List<TableMetricsRow> stored = metricsRepository.findByTableUuid(tableUuid);
-    assertThat(stored).hasSize(1);
-    assertThat(stored.get(0).getMetric()).isEqualTo("custom_latency");
-    assertThat(stored.get(0).getUnit()).isEqualTo("seconds");
-  }
-
-  @Test
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   void updateOperation_publishesToExternalSinksOnlyAfterCommit() {
     clearInvocations(tableMetricsPublisher, operationEventPublisher);
@@ -853,6 +930,7 @@ class OptimizerDataServiceImplTest {
           });
       verify(tableMetricsPublisher, never()).publish(any());
       assertThat(service.getHistory(tableUuid, 10)).isEmpty();
+      assertThat(operationsRepository.findById(opId).orElseThrow().getOutcome()).isNull();
       assertThat(metricsRepository.findByTableUuid(tableUuid)).isEmpty();
       verify(operationEventPublisher, never()).publish(any(OperationEventDto.class));
 

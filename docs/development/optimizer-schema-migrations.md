@@ -6,6 +6,7 @@ committed with its entity change.
 
 The optimizer can share a database with HouseTables. Migrations may only change these tables:
 
+- `table_metrics`
 - `table_operations`
 - `table_operations_history`
 - `table_stats`
@@ -18,6 +19,47 @@ Do not change HouseTables' schema or data.
 |------|------|
 | `libs/optimizer/optimizer-common/src/main/java/com/linkedin/openhouse/optimizer/db/` | Defines the columns with `@Column` and the indexes with `@Table(indexes = ...)`. These entities map the tables the migrations create. |
 | `libs/optimizer/optimizer-common/src/main/resources/db/migration/` | Contains the migrations. These ship in the optimizer-common jar. Only the service runs them. |
+
+## Operation results
+
+Each attempt has its own `table_operations.id`. The first committed result sets `outcome`,
+`completed_at`, `failure_reason` and the retry time. A repeated worker callback returns the
+original result, even if it reports a different outcome. `GET /v1/optimizer/operations/{id}`
+exposes the result separately from the scheduler's `status`.
+
+The service also writes the same result to `table_operations_history` in the same transaction.
+Keep the history table and its grants while the analyzer and existing clients still use it.
+A timeout sets a retry time, not a worker outcome, so a late callback can still complete its
+own attempt.
+
+### Upgrade and rollback
+
+Deploy metrics and operation events first, without the result columns. Complete the event feed
+and traffic checks below against the existing history table before starting this migration.
+
+1. Check grants on both operation tables and `table_metrics`. Back up both operation tables.
+   Pause analysis and scheduling, drain running jobs and stop all old service writers. Do not mix
+   writers during backfill.
+2. Start the service first. Flyway adds nullable columns and copies results matching operation
+   id, table UUID and operation type. Unmatched history stays in the old table. Verify the
+   outcomes, completion times, failure reasons and retry times before resuming the updated apps.
+   Keep the scheduler version that writes `SCHEDULED` on claim. Older schedulers can recreate
+   `SCHEDULING` rows that the new apps cannot read.
+3. To roll back, stop writers and use the older release against the expanded schema. Before
+   upgrading again, reconcile any results written only to history back onto their operations.
+   Flyway does not repeat the backfill. Resolve conflicting results with the data owner.
+
+### Verify the event feed before retiring history
+
+Keep the MySQL history writer on while the service, scheduler and analyzer publish to the
+historical dataset. Verify all four event types arrive. Over the same time window, compare
+worker results by cluster and operation id in both directions. Match `SUCCEEDED` to `SUCCESS`
+and `FAILED` to `FAILED`, and truncate MySQL completion times to the event's millisecond
+precision. Allow for delivery lag. Check for conflicting results and duplicate costs as well
+as missing events.
+
+`LAUNCH_FAILED` and `TIMED_OUT` are diagnostics, not worker results. A late result may share
+their operation id. Check traffic on both operations-history routes before retiring them.
 
 ## Tests
 

@@ -2,6 +2,7 @@ package com.linkedin.openhouse.optimizer.service;
 
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzeRequest;
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzerRunner;
+import com.linkedin.openhouse.optimizer.db.HistoryStatus;
 import com.linkedin.openhouse.optimizer.db.TableMetricsRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
@@ -139,83 +140,103 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
       String failureReason,
       String failureStackTrace,
       @NonNull List<MetricDto> metrics) {
-    try {
-      return transactions.execute(
-          tx -> {
-            Optional<TableOperationsRow> operation = operationsRepository.findById(operationId);
-            if (operation.isEmpty()) {
-              return Optional.empty();
-            }
-            TableOperationsRow row = operation.get();
-            boolean succeeded = status == HistoryStatusDto.SUCCESS;
-            Instant completedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
-            OperationTypeDto operationType = OperationTypeDto.fromDb(row.getOperationType());
-            TableOperationsHistoryDto history =
-                TableOperationsHistoryDto.builder()
-                    .id(row.getId())
-                    .tableUuid(row.getTableUuid())
-                    .databaseName(row.getDatabaseName())
-                    .tableName(row.getTableName())
-                    .operationType(operationType)
-                    .completedAt(completedAt)
-                    .status(status)
-                    .failureReason(succeeded ? null : boundFailureReason(failureReason))
-                    .build();
-            Optional<TableOperationsHistoryDto> replay = insertOrReplay(tx, history);
-            if (replay.isPresent()) {
-              return replay;
-            }
-            analyzerRunner
-                .nextEligibleAt(operationType, completedAt, succeeded, row.getAttempts())
-                .ifPresent(
-                    nextEligibleAt ->
-                        operationsRepository.save(
-                            row.toBuilder().nextEligibleAt(nextEligibleAt).build()));
-            List<TableMetricDto> stateTableMetrics = new ArrayList<>();
-            Map<String, Double> runMetrics = new LinkedHashMap<>();
-            for (MetricDto obs : metrics) {
-              if (TableMetrics.isRunMetric(obs.getMetric())) {
-                if (obs.getValue() != null) {
-                  runMetrics.put(TableMetrics.stripRunPrefix(obs.getMetric()), obs.getValue());
-                }
-              } else if (isValidForRegisteredSeries(row, operationType, obs)) {
-                stateTableMetrics.add(enrichMetric(row, operationType, completedAt, obs));
-              }
-            }
-            if (!stateTableMetrics.isEmpty()) {
-              metricsRepository.upsertAll(
-                  stateTableMetrics.stream()
-                      .map(TableMetricDto::toRow)
-                      .collect(Collectors.toList()));
-              eventPublisher.publishEvent(
-                  new AfterCommitMetricsListener.TableMetricsCommittedEvent(stateTableMetrics));
-            }
-            OperationEventDto event =
-                OperationEventDto.builder()
-                    .cluster(clusterName)
-                    .operationId(row.getId())
-                    .tableUuid(row.getTableUuid())
-                    .databaseName(row.getDatabaseName())
-                    .tableName(row.getTableName())
-                    .operationType(operationType.name())
-                    .eventType(
-                        succeeded
-                            ? OperationEventDto.EventType.SUCCEEDED
-                            : OperationEventDto.EventType.FAILED)
-                    .eventTime(completedAt)
-                    .jobId(row.getJobId())
-                    .attempts(row.getAttempts())
-                    .failureReason(history.getFailureReason())
-                    .failureStackTrace(succeeded ? null : boundStackTrace(failureStackTrace))
-                    .runMetrics(
-                        runMetrics.isEmpty() ? null : Collections.unmodifiableMap(runMetrics))
-                    .build();
-            eventPublisher.publishEvent(event);
-            return Optional.of(history);
-          });
-    } catch (HistoryInsertFailure failure) {
-      return Optional.of(recordedResult(operationId, failure));
+    return recordCompletion(
+        operationId, status, failureReason, Instant.now(), failureStackTrace, metrics);
+  }
+
+  private Optional<TableOperationsHistoryDto> recordCompletion(
+      String operationId,
+      HistoryStatusDto status,
+      String failureReason,
+      Instant reportedAt,
+      String failureStackTrace,
+      List<MetricDto> metrics) {
+    Optional<TableOperationsRow> current = operationsRepository.findById(operationId);
+    if (current.isEmpty() || current.get().getOutcome() != null) {
+      return current.map(TableOperationsHistoryDto::fromRow);
     }
+
+    TableOperationsRow row = current.get();
+    Instant completedAt = reportedAt.truncatedTo(ChronoUnit.MICROS);
+    OperationTypeDto type = OperationTypeDto.fromDb(row.getOperationType());
+    boolean succeeded = status == HistoryStatusDto.SUCCESS;
+    Instant retryAt =
+        analyzerRunner.nextEligibleAt(type, completedAt, succeeded, row.getAttempts()).orElse(null);
+    Optional<TableOperationsHistoryDto> result =
+        transactions.execute(
+            tx -> {
+              int recorded =
+                  operationsRepository.recordCompletion(
+                      operationId,
+                      status.toDb(),
+                      completedAt,
+                      succeeded ? null : boundFailureReason(failureReason),
+                      retryAt);
+              if (recorded == 0) {
+                return Optional.empty();
+              }
+              TableOperationsRow completed =
+                  operationsRepository.findById(operationId).orElseThrow();
+              TableOperationsHistoryDto response = TableOperationsHistoryDto.fromRow(completed);
+              entityManager.persist(response.toRow());
+              historyRepository.flush();
+              publishCompletion(completed, type, succeeded ? null : failureStackTrace, metrics);
+              return Optional.of(response);
+            });
+    // A competing completion or deletion won. Read after leaving the conditional update's snapshot.
+    return result.or(
+        () -> operationsRepository.findById(operationId).map(TableOperationsHistoryDto::fromRow));
+  }
+
+  private void publishCompletion(
+      TableOperationsRow row,
+      OperationTypeDto type,
+      String failureStackTrace,
+      List<MetricDto> metrics) {
+    Map<String, Double> runMetrics = recordMetrics(row, type, metrics);
+    eventPublisher.publishEvent(
+        OperationEventDto.builder()
+            .cluster(clusterName)
+            .operationId(row.getId())
+            .tableUuid(row.getTableUuid())
+            .databaseName(row.getDatabaseName())
+            .tableName(row.getTableName())
+            .operationType(type.name())
+            .eventType(
+                row.getOutcome() == HistoryStatus.SUCCESS
+                    ? OperationEventDto.EventType.SUCCEEDED
+                    : OperationEventDto.EventType.FAILED)
+            .eventTime(row.getCompletedAt())
+            .jobId(row.getJobId())
+            .attempts(row.getAttempts())
+            .failureReason(row.getFailureReason())
+            .failureStackTrace(boundStackTrace(failureStackTrace))
+            .runMetrics(runMetrics)
+            .build());
+  }
+
+  private Map<String, Double> recordMetrics(
+      TableOperationsRow row, OperationTypeDto type, List<MetricDto> metrics) {
+    if (metrics.isEmpty()) {
+      return null;
+    }
+    List<TableMetricDto> state = new ArrayList<>();
+    Map<String, Double> runMetrics = new LinkedHashMap<>();
+    for (MetricDto obs : metrics) {
+      if (TableMetrics.isRunMetric(obs.getMetric())) {
+        if (obs.getValue() != null) {
+          runMetrics.put(TableMetrics.stripRunPrefix(obs.getMetric()), obs.getValue());
+        }
+      } else if (isValidForRegisteredSeries(row, type, obs)) {
+        state.add(enrichMetric(row, type, row.getCompletedAt(), obs));
+      }
+    }
+    if (!state.isEmpty()) {
+      metricsRepository.upsertAll(
+          state.stream().map(TableMetricDto::toRow).collect(Collectors.toList()));
+      eventPublisher.publishEvent(new AfterCommitMetricsListener.TableMetricsCommittedEvent(state));
+    }
+    return runMetrics.isEmpty() ? null : Collections.unmodifiableMap(runMetrics);
   }
 
   /**
@@ -269,14 +290,14 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   /**
    * Enforce the {@code failure_reason} column bound server-side. The Spark caller already
    * truncates, but a longer value would otherwise be rejected by MySQL strict mode and fail the
-   * history insert, losing the operation's terminal status along with its message.
+   * completion update, losing the operation's terminal status along with its message.
    */
   private static String boundFailureReason(String failureReason) {
     if (failureReason == null
-        || failureReason.length() <= TableOperationsHistoryRow.FAILURE_REASON_MAX_LENGTH) {
+        || failureReason.length() <= TableOperationsRow.FAILURE_REASON_MAX_LENGTH) {
       return failureReason;
     }
-    return failureReason.substring(0, TableOperationsHistoryRow.FAILURE_REASON_MAX_LENGTH);
+    return failureReason.substring(0, TableOperationsRow.FAILURE_REASON_MAX_LENGTH);
   }
 
   @Override
@@ -423,12 +444,25 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   public TableOperationsHistoryDto appendHistory(TableOperationsHistoryDto history) {
     Instant completedAt =
         history.getCompletedAt() != null ? history.getCompletedAt() : Instant.now();
-    TableOperationsHistoryDto result =
+    Optional<TableOperationsHistoryDto> result =
+        recordCompletion(
+            history.getId(),
+            history.getStatus(),
+            history.getFailureReason(),
+            completedAt,
+            null,
+            Collections.emptyList());
+    if (result.isPresent()) {
+      return result.get();
+    }
+
+    // The legacy endpoint also accepts history for operations no longer retained.
+    TableOperationsHistoryDto archived =
         history.toBuilder().completedAt(completedAt.truncatedTo(ChronoUnit.MICROS)).build();
     try {
-      return transactions.execute(tx -> insertOrReplay(tx, result).orElse(result));
+      return transactions.execute(tx -> insertOrReplay(tx, archived).orElse(archived));
     } catch (HistoryInsertFailure failure) {
-      return recordedResult(result.getId(), failure);
+      return recordedResult(archived.getId(), failure);
     }
   }
 

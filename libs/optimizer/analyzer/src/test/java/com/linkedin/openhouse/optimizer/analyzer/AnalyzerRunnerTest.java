@@ -449,24 +449,15 @@ class AnalyzerRunnerTest {
             .createdAt(Instant.now().minusSeconds(10_000))
             .scheduledAt(Instant.now().minusSeconds(9_000))
             .attempts(4)
+            .outcome(com.linkedin.openhouse.optimizer.db.HistoryStatus.SUCCESS)
+            .completedAt(Instant.now().minusSeconds(8_000))
             .build();
 
     when(statsRepo.find(eq(Optional.of(DB)), eq(Optional.empty()), eq(Optional.empty()), any()))
         .thenReturn(List.of(statsEntity));
     stubOpsFind(List.of(priorOp));
-    // Latest run SUCCEEDED → the streak resets regardless of the prior attempt count.
-    when(historyRepo.findLatest(eq(OFD_DB), any()))
-        .thenReturn(
-            List.of(
-                TableOperationsHistoryRow.builder()
-                    .id("prior-op")
-                    .tableUuid("uuid-1")
-                    .databaseName(DB)
-                    .tableName("tbl1")
-                    .operationType(OFD_DB)
-                    .completedAt(Instant.now().minusSeconds(8_000))
-                    .status(com.linkedin.openhouse.optimizer.db.HistoryStatus.SUCCESS)
-                    .build()));
+    // Expiring the history row cannot change the current attempt's result.
+    when(historyRepo.findLatest(eq(OFD_DB), any())).thenReturn(Collections.emptyList());
     when(analyzer.isEnabled(expectedTable)).thenReturn(true);
     when(analyzer.shouldSchedule(eq(expectedTable), any(), any(), anyInt())).thenReturn(true);
 

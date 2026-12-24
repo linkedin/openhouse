@@ -129,6 +129,12 @@ class ControllerErrorHandlingTest {
                 .content(body))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.status").value("SUCCESS"));
+    mockMvc
+        .perform(get("/v1/optimizer/operations/" + id))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SCHEDULED"))
+        .andExpect(jsonPath("$.outcome").value("SUCCESS"))
+        .andExpect(jsonPath("$.completedAt").exists());
   }
 
   @Test
