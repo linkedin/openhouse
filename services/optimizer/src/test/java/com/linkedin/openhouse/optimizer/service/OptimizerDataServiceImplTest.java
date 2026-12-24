@@ -1,21 +1,28 @@
 package com.linkedin.openhouse.optimizer.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzerRunner;
+import com.linkedin.openhouse.optimizer.db.TableMetricsRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
+import com.linkedin.openhouse.optimizer.metrics.TableMetricsPublisher;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.MetricDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
+import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
@@ -26,13 +33,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @TestPropertySource(locations = "classpath:optimizer-mysql-testcontainers.properties")
@@ -44,9 +59,12 @@ class OptimizerDataServiceImplTest {
   @Autowired TableStatsRepository statsRepository;
   @Autowired TableStatsHistoryRepository statsHistoryRepository;
   @Autowired TableOperationsHistoryRepository operationsHistoryRepository;
+  @Autowired TableMetricsRepository metricsRepository;
+  @Autowired TransactionTemplate transactionTemplate;
 
   // Replace the real analyzer so the trigger is observable and no analysis runs during these tests.
   @MockBean AnalyzerRunner analyzerRunner;
+  @MockBean TableMetricsPublisher tableMetricsPublisher;
 
   // --- updateOperation ---
 
@@ -247,6 +265,197 @@ class OptimizerDataServiceImplTest {
     assertThat(updated.getNextEligibleAt()).isNull();
   }
 
+  private TableOperationsRow scheduledOperation() {
+    return operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(UUID.randomUUID().toString())
+            .tableUuid(UUID.randomUUID().toString())
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.TABLE_STATS_COLLECTION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("spark-job")
+            .attempts(1)
+            .build());
+  }
+
+  private void deleteOperation(TableOperationsRow row) {
+    operationsHistoryRepository
+        .findById(row.getId())
+        .ifPresent(operationsHistoryRepository::delete);
+    service.deleteTableData(row.getTableUuid());
+  }
+
+  private static MetricDto dueBytes(double value) {
+    return MetricDto.builder().metric("due_bytes").value(value).unit("bytes").build();
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void replayInCallerTransactionPreservesThePendingCommit() {
+    TableOperationsRow row = scheduledOperation();
+    try {
+      TableOperationsHistoryDto first =
+          transactionTemplate.execute(
+              tx -> {
+                TableOperationsHistoryDto result =
+                    service
+                        .updateOperation(
+                            row.getId(), HistoryStatusDto.FAILED, "first", List.of(dueBytes(42)))
+                        .orElseThrow();
+                assertThat(service.updateOperation(row.getId(), HistoryStatusDto.SUCCESS, null))
+                    .contains(result);
+                verify(tableMetricsPublisher, never()).publish(any());
+                return result;
+              });
+
+      assertThat(service.getHistory(row.getTableUuid(), 10)).containsExactly(first);
+      verify(tableMetricsPublisher).publish(any());
+    } finally {
+      deleteOperation(row);
+    }
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void callbackAfterHistoryPostReturnsOriginalResultWithoutPublishingMetrics() {
+    TableOperationsRow row = scheduledOperation();
+    try {
+      TableOperationsHistoryDto first =
+          service.appendHistory(
+              TableOperationsHistoryDto.builder()
+                  .id(row.getId())
+                  .tableUuid(row.getTableUuid())
+                  .databaseName(row.getDatabaseName())
+                  .tableName(row.getTableName())
+                  .operationType(OperationTypeDto.TABLE_STATS_COLLECTION)
+                  .status(HistoryStatusDto.FAILED)
+                  .failureReason("boom")
+                  .build());
+
+      assertThat(
+              service.updateOperation(
+                  row.getId(), HistoryStatusDto.SUCCESS, null, List.of(dueBytes(0))))
+          .contains(first);
+      assertThat(service.getHistory(row.getTableUuid(), 10)).containsExactly(first);
+      assertThat(metricsRepository.findByTableUuid(row.getTableUuid())).isEmpty();
+      verify(tableMetricsPublisher, never()).publish(any());
+    } finally {
+      deleteOperation(row);
+    }
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void replayPreservesFirstResultRetryTimeAndMetrics() {
+    TableOperationsRow row = scheduledOperation();
+    Instant retryAt = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS);
+    when(analyzerRunner.nextEligibleAt(any(), any(), eq(false), eq(1)))
+        .thenReturn(Optional.of(retryAt));
+    when(analyzerRunner.nextEligibleAt(any(), any(), eq(true), eq(1)))
+        .thenReturn(Optional.of(retryAt.plus(1, ChronoUnit.DAYS)));
+    try {
+      String id = row.getId();
+      List<MetricDto> metrics = List.of(dueBytes(42));
+      TableOperationsHistoryDto first =
+          service.updateOperation(id, HistoryStatusDto.FAILED, "boom", metrics).orElseThrow();
+      assertThat(service.updateOperation(id, HistoryStatusDto.FAILED, "boom", metrics))
+          .contains(first);
+      assertThat(service.updateOperation(id, HistoryStatusDto.SUCCESS, null, List.of(dueBytes(0))))
+          .contains(first);
+      assertThat(service.appendHistory(first.toBuilder().status(HistoryStatusDto.SUCCESS).build()))
+          .isEqualTo(first);
+      assertThat(service.getHistory(row.getTableUuid(), 10)).containsExactly(first);
+      assertThat(operationsRepository.findById(id).orElseThrow().getNextEligibleAt())
+          .isEqualTo(retryAt);
+      assertThat(metricsRepository.findByTableUuid(row.getTableUuid()))
+          .singleElement()
+          .satisfies(
+              metric -> {
+                assertThat(metric.getValue()).isEqualTo(42.0);
+                assertThat(metric.getObservedAt()).isEqualTo(first.getCompletedAt());
+              });
+      verify(tableMetricsPublisher).publish(any());
+    } finally {
+      deleteOperation(row);
+    }
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void concurrentCallbacksReturnTheSameResultAndPublishOnlyTheWinningMetrics() throws Exception {
+    TableOperationsRow row = scheduledOperation();
+    ExecutorService workers = Executors.newFixedThreadPool(2);
+    CyclicBarrier start = new CyclicBarrier(2);
+    try {
+      Future<TableOperationsHistoryDto> success =
+          workers.submit(
+              () -> {
+                start.await(10, TimeUnit.SECONDS);
+                return service
+                    .updateOperation(
+                        row.getId(), HistoryStatusDto.SUCCESS, null, List.of(dueBytes(0)))
+                    .orElseThrow();
+              });
+      Future<TableOperationsHistoryDto> failure =
+          workers.submit(
+              () -> {
+                start.await(10, TimeUnit.SECONDS);
+                return service
+                    .updateOperation(
+                        row.getId(), HistoryStatusDto.FAILED, "boom", List.of(dueBytes(42)))
+                    .orElseThrow();
+              });
+      TableOperationsHistoryDto winner = success.get(20, TimeUnit.SECONDS);
+      assertThat(failure.get(20, TimeUnit.SECONDS)).isEqualTo(winner);
+      assertThat(service.getHistory(row.getTableUuid(), 10)).containsExactly(winner);
+      double expectedBytes = winner.getStatus() == HistoryStatusDto.SUCCESS ? 0.0 : 42.0;
+      assertThat(metricsRepository.findByTableUuid(row.getTableUuid()))
+          .extracting(TableMetricsRow::getValue)
+          .containsExactly(expectedBytes);
+      verify(tableMetricsPublisher).publish(any());
+    } finally {
+      workers.shutdownNow();
+      workers.awaitTermination(10, TimeUnit.SECONDS);
+      deleteOperation(row);
+    }
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void failedMetricWriteRollsBackCompletionAndAllowsRetry() {
+    TableOperationsRow row = scheduledOperation();
+    when(analyzerRunner.nextEligibleAt(any(), any(), eq(true), eq(1)))
+        .thenReturn(Optional.of(Instant.now().plus(1, ChronoUnit.DAYS)));
+    try {
+      // Bypass HTTP validation to exercise a real MySQL error after the history insert.
+      MetricDto invalid = dueBytes(42).toBuilder().unit("x".repeat(17)).build();
+      assertThatThrownBy(
+              () ->
+                  service.updateOperation(
+                      row.getId(), HistoryStatusDto.SUCCESS, null, List.of(invalid)))
+          .isInstanceOf(DataIntegrityViolationException.class);
+      assertThat(service.getHistory(row.getTableUuid(), 10)).isEmpty();
+      assertThat(operationsRepository.findById(row.getId()).orElseThrow().getNextEligibleAt())
+          .isNull();
+      assertThat(metricsRepository.findByTableUuid(row.getTableUuid())).isEmpty();
+      verify(tableMetricsPublisher, never()).publish(any());
+
+      service.updateOperation(row.getId(), HistoryStatusDto.SUCCESS, null, List.of(dueBytes(42)));
+      assertThat(service.getHistory(row.getTableUuid(), 10))
+          .extracting(TableOperationsHistoryDto::getStatus)
+          .containsExactly(HistoryStatusDto.SUCCESS);
+      assertThat(metricsRepository.findByTableUuid(row.getTableUuid()))
+          .extracting(TableMetricsRow::getValue)
+          .containsExactly(42.0);
+      verify(tableMetricsPublisher).publish(any());
+    } finally {
+      deleteOperation(row);
+    }
+  }
+
   // --- upsertTableStats ---
 
   @Test
@@ -442,5 +651,131 @@ class OptimizerDataServiceImplTest {
     assertThat(service.getTableStats(UUID.randomUUID().toString())).isEmpty();
     // No rows for this UUID; delete must be a safe no-op (no exception).
     service.deleteTableData(UUID.randomUUID().toString());
+  }
+
+  @Test
+  void updateOperation_publishesAndUpsertsEnrichedTableMetrics() {
+    String op1 = UUID.randomUUID().toString();
+    String op2 = UUID.randomUUID().toString();
+    String tableUuid = UUID.randomUUID().toString();
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(op1)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("spark-job-1")
+            .build());
+
+    Instant obsTime1 = Instant.parse("2026-12-08T01:00:00Z");
+    service.updateOperation(
+        op1,
+        HistoryStatusDto.SUCCESS,
+        null,
+        List.of(
+            MetricDto.builder()
+                .metric("due_at")
+                .value(3_600_000.0)
+                .unit("epoch_ms")
+                .observedAt(obsTime1)
+                .build(),
+            MetricDto.builder().metric("due_bytes").value(2048.0).unit("bytes").build()));
+
+    List<TableMetricsRow> afterFirst = metricsRepository.findByTableUuid(tableUuid);
+    assertThat(afterFirst).hasSize(2);
+    TableMetricsRow overdueTime =
+        afterFirst.stream().filter(r -> "due_at".equals(r.getMetric())).findFirst().orElseThrow();
+    assertThat(overdueTime.getDatabaseName()).isEqualTo("db1");
+    assertThat(overdueTime.getTableName()).isEqualTo("tbl1");
+    assertThat(overdueTime.getSource())
+        .isEqualTo(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION.name());
+    assertThat(overdueTime.getValue()).isEqualTo(3_600_000.0);
+    assertThat(overdueTime.getUnit()).isEqualTo("epoch_ms");
+    assertThat(overdueTime.getObservedAt()).isEqualTo(obsTime1);
+    assertThat(overdueTime.getJobId()).isEqualTo("spark-job-1");
+
+    TableMetricsRow overdueBytes =
+        afterFirst.stream()
+            .filter(r -> "due_bytes".equals(r.getMetric()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(overdueBytes.getObservedAt())
+        .isEqualTo(operationsHistoryRepository.findById(op1).orElseThrow().getCompletedAt());
+    assertThat(overdueBytes.getValue()).isEqualTo(2048.0);
+
+    // Second callback upserts latest value in place for the same (tableUuid, operationType,
+    // metric).
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(op2)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("spark-job-2")
+            .build());
+    service.updateOperation(
+        op2,
+        HistoryStatusDto.SUCCESS,
+        null,
+        List.of(MetricDto.builder().metric("due_at").value(0.0).unit("epoch_ms").build()));
+
+    List<TableMetricsRow> afterSecond = metricsRepository.findByTableUuid(tableUuid);
+    assertThat(afterSecond).hasSize(2);
+    TableMetricsRow updatedTime =
+        afterSecond.stream().filter(r -> "due_at".equals(r.getMetric())).findFirst().orElseThrow();
+    assertThat(updatedTime.getValue()).isEqualTo(0.0);
+    assertThat(updatedTime.getJobId()).isEqualTo("spark-job-2");
+
+    // Dropping the table deletes current observations too.
+    service.deleteTableData(tableUuid);
+    assertThat(metricsRepository.findByTableUuid(tableUuid)).isEmpty();
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void updateOperation_publishesToExternalSinksOnlyAfterCommit() {
+    clearInvocations(tableMetricsPublisher);
+    String tableUuid = UUID.randomUUID().toString();
+    String opId = UUID.randomUUID().toString();
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(opId)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("spark-job-tx")
+            .build());
+    List<MetricDto> metrics =
+        List.of(MetricDto.builder().metric("due_bytes").value(512.0).unit("bytes").build());
+    try {
+      // Rolled-back outer transaction must NOT publish to external sinks.
+      transactionTemplate.executeWithoutResult(
+          tx -> {
+            service.updateOperation(opId, HistoryStatusDto.SUCCESS, null, metrics);
+            tx.setRollbackOnly();
+          });
+      verify(tableMetricsPublisher, never()).publish(any());
+      assertThat(service.getHistory(tableUuid, 10)).isEmpty();
+      assertThat(metricsRepository.findByTableUuid(tableUuid)).isEmpty();
+
+      // Committed transaction DOES publish to external sinks.
+      service.updateOperation(opId, HistoryStatusDto.SUCCESS, null, metrics);
+      verify(tableMetricsPublisher).publish(any());
+    } finally {
+      operationsHistoryRepository.findById(opId).ifPresent(operationsHistoryRepository::delete);
+      service.deleteTableData(tableUuid);
+    }
   }
 }

@@ -25,6 +25,12 @@ openApi {
   apiDocsUrl.set("http://localhost:8003/v3/api-docs")
 }
 
+// Springdoc otherwise reuses the previous spec after a controller or request model changes.
+tasks.matching { it.name == 'generateOpenApiDocs' }.configureEach {
+  inputs.files(sourceSets.main.allJava.matching { include '**/optimizer/api/**' })
+      .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
   implementation project(':libs:optimizer:optimizer-common')
   // Host the analyzer beans in the service process so a stats upsert can trigger commit-driven

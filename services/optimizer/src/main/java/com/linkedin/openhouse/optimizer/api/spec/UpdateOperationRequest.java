@@ -1,9 +1,14 @@
 package com.linkedin.openhouse.optimizer.api.spec;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
+import java.util.Collections;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.NonNull;
 
 /**
  * Request body for {@code POST /v1/table-operations/update}.
@@ -51,4 +56,14 @@ public class UpdateOperationRequest {
    * without pulling Spark executor logs; bounded to the column length (truncated server-side).
    */
   private String failureReason;
+
+  /**
+   * Optional generic {@code (metric, value, unit)} observations reported by the worker for this
+   * operation. Enriched with table identity and published through the optimizer's sink-agnostic
+   * {@code TableMetricsPublisher}.
+   */
+  @Builder.Default
+  @NonNull
+  @JsonSetter(nulls = Nulls.AS_EMPTY, contentNulls = Nulls.SKIP)
+  private List<TableMetric> metrics = Collections.emptyList();
 }

@@ -2,17 +2,23 @@ package com.linkedin.openhouse.optimizer.api.controller;
 
 import com.linkedin.openhouse.optimizer.api.spec.OperationStatus;
 import com.linkedin.openhouse.optimizer.api.spec.OperationType;
+import com.linkedin.openhouse.optimizer.api.spec.TableMetric;
 import com.linkedin.openhouse.optimizer.api.spec.TableOperations;
 import com.linkedin.openhouse.optimizer.api.spec.TableOperationsHistory;
 import com.linkedin.openhouse.optimizer.api.spec.UpdateOperationRequest;
+import com.linkedin.openhouse.optimizer.model.MetricDto;
 import com.linkedin.openhouse.optimizer.service.OptimizerDataService;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
@@ -26,12 +32,18 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /** REST controller for {@code table_operations}. */
+@Slf4j
 @RestController
 @RequestMapping("/v1/optimizer/operations")
 @RequiredArgsConstructor
 public class TableOperationsController {
 
+  static final String METRIC_VALIDATION_DROPPED = "optimizer.metrics.validation.dropped";
+  private static final int MAX_METRIC_NAME_LENGTH = 64;
+  private static final int MAX_UNIT_LENGTH = 16;
+
   private final OptimizerDataService service;
+  private final ObjectProvider<MeterRegistry> meterRegistryProvider;
 
   /**
    * Report an update to an operation. {@code id} comes from the URL; the body's {@code operationId}
@@ -61,8 +73,9 @@ public class TableOperationsController {
     if (request.getStatus() == null) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "status is required");
     }
+    List<MetricDto> metrics = sanitizeAndConvertMetrics(id, request.getMetrics());
     return service
-        .updateOperation(id, request.getStatus().toModel(), request.getFailureReason())
+        .updateOperation(id, request.getStatus().toModel(), request.getFailureReason(), metrics)
         .map(
             history ->
                 ResponseEntity.status(HttpStatus.CREATED)
@@ -71,6 +84,52 @@ public class TableOperationsController {
             () ->
                 new ResponseStatusException(
                     HttpStatus.NOT_FOUND, String.format("no operation with id %s", id)));
+  }
+
+  /**
+   * Drop malformed or oversized metric entries rather than rejecting the callback with 400 so a bad
+   * metric payload never blocks advancing the operation's state.
+   */
+  private List<MetricDto> sanitizeAndConvertMetrics(
+      String operationId, @NonNull List<TableMetric> metrics) {
+    return metrics.stream()
+        .filter(obs -> isValidMetric(operationId, obs))
+        .map(TableMetric::toModel)
+        .collect(Collectors.toList());
+  }
+
+  private boolean isValidMetric(String operationId, @NonNull TableMetric obs) {
+    String metric = obs.getMetric();
+    String unit = obs.getUnit();
+    if (!StringUtils.hasText(metric)) {
+      recordDroppedMetric(operationId, "missing_metric", metric);
+      return false;
+    }
+    if (!StringUtils.hasText(unit)) {
+      recordDroppedMetric(operationId, "missing_unit", metric);
+      return false;
+    }
+    if (metric.codePointCount(0, metric.length()) > MAX_METRIC_NAME_LENGTH) {
+      recordDroppedMetric(operationId, "metric_too_long", metric);
+      return false;
+    }
+    if (unit.codePointCount(0, unit.length()) > MAX_UNIT_LENGTH) {
+      recordDroppedMetric(operationId, "unit_too_long", metric);
+      return false;
+    }
+    return true;
+  }
+
+  private void recordDroppedMetric(String operationId, String reason, String metric) {
+    MeterRegistry registry = meterRegistryProvider.getIfAvailable();
+    if (registry != null) {
+      registry.counter(METRIC_VALIDATION_DROPPED, "reason", reason).increment();
+    }
+    log.warn(
+        "Dropping invalid metric entry (reason={}, metric={}) on operation {} callback",
+        reason,
+        metric,
+        operationId);
   }
 
   /** Fetch a single operation row by its ID, regardless of status. Returns 404 if not found. */

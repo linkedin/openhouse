@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.service;
 
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.MetricDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
@@ -8,8 +9,10 @@ import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsHistoryDto;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import lombok.NonNull;
 
 /**
  * Service interface for optimizer data operations.
@@ -40,8 +43,20 @@ public interface OptimizerDataService {
    * {@code status}, and saves it. Returns the history record, or empty if the operation does not
    * exist.
    */
+  default Optional<TableOperationsHistoryDto> updateOperation(
+      String operationId, HistoryStatusDto status, String failureReason) {
+    return updateOperation(operationId, status, failureReason, Collections.emptyList());
+  }
+
+  /**
+   * Record the first result and its metrics atomically. A replay returns the recorded result
+   * without changing retry timing, updating metrics or publishing another event.
+   */
   Optional<TableOperationsHistoryDto> updateOperation(
-      String operationId, HistoryStatusDto status, String failureReason);
+      String operationId,
+      HistoryStatusDto status,
+      String failureReason,
+      @NonNull List<MetricDto> metrics);
 
   /**
    * Return the operation row for {@code id} regardless of status, or empty if it does not exist.
@@ -91,7 +106,7 @@ public interface OptimizerDataService {
 
   // --- TableOperationsHistoryDto ---
 
-  /** Append a completed-job result record. */
+  /** Append the result or return the one already recorded for this operation. */
   TableOperationsHistoryDto appendHistory(TableOperationsHistoryDto history);
 
   /**

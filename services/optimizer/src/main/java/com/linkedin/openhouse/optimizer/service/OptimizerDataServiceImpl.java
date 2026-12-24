@@ -3,30 +3,43 @@ package com.linkedin.openhouse.optimizer.service;
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzeRequest;
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzerRunner;
 import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
+import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.MetricDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
+import com.linkedin.openhouse.optimizer.model.TableMetricDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsHistoryDto;
+import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
+import javax.persistence.EntityExistsException;
+import javax.persistence.EntityManager;
+import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -39,14 +52,42 @@ import reactor.core.scheduler.Schedulers;
  */
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class OptimizerDataServiceImpl implements OptimizerDataService {
 
   private final TableOperationsRepository operationsRepository;
   private final TableOperationsHistoryRepository historyRepository;
+  private final EntityManager entityManager;
+  private final TransactionTemplate transactions;
   private final TableStatsRepository statsRepository;
   private final TableStatsHistoryRepository statsHistoryRepository;
+  private final TableMetricsRepository metricsRepository;
   private final AnalyzerRunner analyzerRunner;
+  private final ApplicationEventPublisher eventPublisher;
+  private final String clusterName;
+
+  @Autowired
+  public OptimizerDataServiceImpl(
+      TableOperationsRepository operationsRepository,
+      TableOperationsHistoryRepository historyRepository,
+      EntityManager entityManager,
+      TransactionTemplate transactions,
+      TableStatsRepository statsRepository,
+      TableStatsHistoryRepository statsHistoryRepository,
+      TableMetricsRepository metricsRepository,
+      AnalyzerRunner analyzerRunner,
+      ApplicationEventPublisher eventPublisher,
+      @Value("${cluster.name:unknown}") String clusterName) {
+    this.operationsRepository = operationsRepository;
+    this.historyRepository = historyRepository;
+    this.entityManager = entityManager;
+    this.transactions = transactions;
+    this.statsRepository = statsRepository;
+    this.statsHistoryRepository = statsHistoryRepository;
+    this.metricsRepository = metricsRepository;
+    this.analyzerRunner = analyzerRunner;
+    this.eventPublisher = eventPublisher;
+    this.clusterName = clusterName;
+  }
 
   // --- TableOperations ---
 
@@ -74,42 +115,74 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   }
 
   @Override
-  @Transactional
   public Optional<TableOperationsHistoryDto> updateOperation(
-      String operationId, HistoryStatusDto status, String failureReason) {
-    return operationsRepository
-        .findById(operationId)
-        .map(
-            row -> {
-              boolean succeeded = status == HistoryStatusDto.SUCCESS;
-              TableOperationsHistoryDto saved =
-                  TableOperationsHistoryDto.fromRow(
-                      historyRepository.save(
-                          TableOperationsHistoryDto.builder()
-                              .id(row.getId())
-                              .tableUuid(row.getTableUuid())
-                              .databaseName(row.getDatabaseName())
-                              .tableName(row.getTableName())
-                              .operationType(OperationTypeDto.fromDb(row.getOperationType()))
-                              .completedAt(Instant.now())
-                              .status(status)
-                              .failureReason(succeeded ? null : boundFailureReason(failureReason))
-                              .build()
-                              .toRow()));
-              // Write the next retry time on the operation row from this outcome, so a reported
-              // failure retries after its backoff instead of waiting out the stale-timeout.
-              analyzerRunner
-                  .nextEligibleAt(
-                      OperationTypeDto.fromDb(row.getOperationType()),
-                      Instant.now(),
-                      succeeded,
-                      row.getAttempts())
-                  .ifPresent(
-                      nextEligibleAt ->
-                          operationsRepository.save(
-                              row.toBuilder().nextEligibleAt(nextEligibleAt).build()));
-              return saved;
-            });
+      String operationId,
+      HistoryStatusDto status,
+      String failureReason,
+      @NonNull List<MetricDto> metrics) {
+    try {
+      return transactions.execute(
+          tx -> {
+            Optional<TableOperationsRow> operation = operationsRepository.findById(operationId);
+            if (operation.isEmpty()) {
+              return Optional.empty();
+            }
+            TableOperationsRow row = operation.get();
+            boolean succeeded = status == HistoryStatusDto.SUCCESS;
+            Instant completedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+            OperationTypeDto operationType = OperationTypeDto.fromDb(row.getOperationType());
+            TableOperationsHistoryDto history =
+                TableOperationsHistoryDto.builder()
+                    .id(row.getId())
+                    .tableUuid(row.getTableUuid())
+                    .databaseName(row.getDatabaseName())
+                    .tableName(row.getTableName())
+                    .operationType(operationType)
+                    .completedAt(completedAt)
+                    .status(status)
+                    .failureReason(succeeded ? null : boundFailureReason(failureReason))
+                    .build();
+            Optional<TableOperationsHistoryDto> replay = insertOrReplay(tx, history);
+            if (replay.isPresent()) {
+              return replay;
+            }
+            analyzerRunner
+                .nextEligibleAt(operationType, completedAt, succeeded, row.getAttempts())
+                .ifPresent(
+                    nextEligibleAt ->
+                        operationsRepository.save(
+                            row.toBuilder().nextEligibleAt(nextEligibleAt).build()));
+            List<TableMetricDto> enriched =
+                metrics.stream()
+                    .map(obs -> enrichMetric(row, operationType, completedAt, obs))
+                    .collect(Collectors.toList());
+            if (!enriched.isEmpty()) {
+              metricsRepository.upsertAll(
+                  enriched.stream().map(TableMetricDto::toRow).collect(Collectors.toList()));
+              eventPublisher.publishEvent(
+                  new AfterCommitMetricsListener.TableMetricsCommittedEvent(enriched));
+            }
+            return Optional.of(history);
+          });
+    } catch (HistoryInsertFailure failure) {
+      return Optional.of(recordedResult(operationId, failure));
+    }
+  }
+
+  TableMetricDto enrichMetric(
+      TableOperationsRow row, OperationTypeDto operationType, Instant completedAt, MetricDto obs) {
+    return TableMetricDto.builder()
+        .cluster(clusterName)
+        .tableUuid(row.getTableUuid())
+        .databaseName(row.getDatabaseName())
+        .tableName(row.getTableName())
+        .source(operationType.name())
+        .observedAt(obs.getObservedAt() != null ? obs.getObservedAt() : completedAt)
+        .metric(obs.getMetric())
+        .value(obs.getValue())
+        .unit(obs.getUnit())
+        .jobId(row.getJobId())
+        .build();
   }
 
   /**
@@ -208,17 +281,20 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   @Override
   @Transactional
   public void deleteTableData(String tableUuid) {
-    // Purge only the table's current state: its stats row (so the analyzer stops seeing it) and its
-    // queued/active operations (so nothing is scheduled for a vanished table). Both deletes are
+    // Purge only the table's current state: its stats row (so the analyzer stops seeing it), its
+    // queued/active operations (so nothing is scheduled for a vanished table), and its current
+    // metrics (so dropped tables do not become stale in the MDM exporter). All deletes are
     // idempotent and run in one transaction. History (stats and operations) is kept for historical
     // and offline (CDC) use and ages out by TTL. No analysis is triggered: the table is gone.
     int stats = statsRepository.deleteByTableUuid(tableUuid);
     int operations = operationsRepository.deleteByTableUuid(tableUuid);
+    int metrics = metricsRepository.deleteByTableUuid(tableUuid);
     log.info(
-        "Deleted current optimizer state for tableUuid {}: stats={}, operations={}",
+        "Deleted current optimizer state for tableUuid {}: stats={}, operations={}, metrics={}",
         tableUuid,
         stats,
-        operations);
+        operations,
+        metrics);
   }
 
   @Override
@@ -244,15 +320,53 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   // --- TableOperationsHistoryDto ---
 
   @Override
-  @Transactional
   public TableOperationsHistoryDto appendHistory(TableOperationsHistoryDto history) {
-    TableOperationsHistoryDto toWrite =
-        history
-            .toBuilder()
-            .completedAt(
-                history.getCompletedAt() != null ? history.getCompletedAt() : Instant.now())
-            .build();
-    return TableOperationsHistoryDto.fromRow(historyRepository.save(toWrite.toRow()));
+    Instant completedAt =
+        history.getCompletedAt() != null ? history.getCompletedAt() : Instant.now();
+    TableOperationsHistoryDto result =
+        history.toBuilder().completedAt(completedAt.truncatedTo(ChronoUnit.MICROS)).build();
+    try {
+      return transactions.execute(tx -> insertOrReplay(tx, result).orElse(result));
+    } catch (HistoryInsertFailure failure) {
+      return recordedResult(result.getId(), failure);
+    }
+  }
+
+  private Optional<TableOperationsHistoryDto> insertOrReplay(
+      TransactionStatus tx, TableOperationsHistoryDto result) {
+    // Never invalidate a caller's transaction by trying to insert its own result again.
+    if (!tx.isNewTransaction()) {
+      Optional<TableOperationsHistoryRow> existing = historyRepository.findById(result.getId());
+      if (existing.isPresent()) {
+        return existing.map(TableOperationsHistoryDto::fromRow);
+      }
+    }
+    try {
+      // The ID is assigned, so save() would merge. Flush before updating retry time or metrics.
+      entityManager.persist(result.toRow());
+      historyRepository.flush();
+    } catch (DataIntegrityViolationException | EntityExistsException failure) {
+      if (!tx.isNewTransaction()) {
+        throw failure;
+      }
+      throw new HistoryInsertFailure(failure);
+    }
+    return Optional.empty();
+  }
+
+  private TableOperationsHistoryDto recordedResult(
+      String operationId, HistoryInsertFailure failure) {
+    // Only a result found after rollback proves the failed insert was a replay.
+    return historyRepository
+        .findById(operationId)
+        .map(TableOperationsHistoryDto::fromRow)
+        .orElseThrow(() -> failure);
+  }
+
+  private static final class HistoryInsertFailure extends DataIntegrityViolationException {
+    HistoryInsertFailure(RuntimeException cause) {
+      super("Could not insert operation history", cause);
+    }
   }
 
   @Override

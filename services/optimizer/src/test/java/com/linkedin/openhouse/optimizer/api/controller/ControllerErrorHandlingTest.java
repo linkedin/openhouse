@@ -1,13 +1,18 @@
 package com.linkedin.openhouse.optimizer.api.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.linkedin.openhouse.optimizer.db.OperationType;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
+import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository;
+import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
+import com.linkedin.openhouse.optimizer.service.OptimizerDataService;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -17,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -35,6 +41,9 @@ class ControllerErrorHandlingTest {
 
   @Autowired MockMvc mockMvc;
   @Autowired TableOperationsRepository operationsRepository;
+  @Autowired TableMetricsRepository metricsRepository;
+  @Autowired TableOperationsHistoryRepository historyRepository;
+  @Autowired OptimizerDataService service;
 
   @Test
   void updateOperation_notFound_returns404() throws Exception {
@@ -120,5 +129,104 @@ class ControllerErrorHandlingTest {
                 .content(body))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.status").value("SUCCESS"));
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void updateOperation_replayReturnsTheOriginalResponseAndMetrics() throws Exception {
+    String id = UUID.randomUUID().toString();
+    String tableUuid = UUID.randomUUID().toString();
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(id)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(OperationType.TABLE_STATS_COLLECTION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("job-obs")
+            .build());
+    String body =
+        String.format(
+            "{\"operationId\":\"%s\",\"status\":\"SUCCESS\","
+                + "\"metrics\":[{\"metric\":\"due_at\",\"value\":null,\"unit\":\"epoch_ms\"}]}",
+            id);
+    try {
+      String path = "/v1/optimizer/operations/" + id + "/update";
+      String first =
+          mockMvc
+              .perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+              .andExpect(status().isCreated())
+              .andExpect(jsonPath("$.status").value("SUCCESS"))
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      String replay =
+          String.format(
+              "{\"operationId\":\"%s\",\"status\":\"FAILED\",\"failureReason\":\"late\"}", id);
+      mockMvc
+          .perform(post(path).contentType(MediaType.APPLICATION_JSON).content(replay))
+          .andExpect(status().isCreated())
+          .andExpect(content().json(first, true));
+      assertThat(metricsRepository.findByTableUuid(tableUuid))
+          .singleElement()
+          .satisfies(
+              row -> {
+                assertThat(row.getMetric()).isEqualTo("due_at");
+                assertThat(row.getUnit()).isEqualTo("epoch_ms");
+                assertThat(row.getValue()).isNull();
+              });
+    } finally {
+      historyRepository.findById(id).ifPresent(historyRepository::delete);
+      service.deleteTableData(tableUuid);
+    }
+  }
+
+  @Test
+  void updateOperation_invalidOrOversizedMetricsAreDroppedWithoutFailingStateAdvance()
+      throws Exception {
+    String id = UUID.randomUUID().toString();
+    String tableUuid = UUID.randomUUID().toString();
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(id)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(OperationType.TABLE_STATS_COLLECTION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("job-obs")
+            .build());
+    String tooLongMetric = "m".repeat(65);
+    String tooLongUnit = "u".repeat(17);
+    String body =
+        String.format(
+            "{\"operationId\":\"%s\",\"status\":\"SUCCESS\",\"metrics\":["
+                + "{\"metric\":\" \",\"value\":0.0,\"unit\":\"ms\"},"
+                + "{\"metric\":\"due_bytes\",\"value\":0.0},"
+                + "{\"metric\":\"%s\",\"value\":1.0,\"unit\":\"ms\"},"
+                + "{\"metric\":\"due_bytes\",\"value\":1.0,\"unit\":\"%s\"},"
+                + "{\"metric\":\"due_at\",\"value\":0.0,\"unit\":\"epoch_ms\"}"
+                + "]}",
+            id, tooLongMetric, tooLongUnit);
+    mockMvc
+        .perform(
+            post("/v1/optimizer/operations/" + id + "/update")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("SUCCESS"));
+    assertThat(metricsRepository.findByTableUuid(tableUuid))
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.getMetric()).isEqualTo("due_at");
+              assertThat(row.getUnit()).isEqualTo("epoch_ms");
+              assertThat(row.getValue()).isEqualTo(0.0);
+            });
   }
 }
