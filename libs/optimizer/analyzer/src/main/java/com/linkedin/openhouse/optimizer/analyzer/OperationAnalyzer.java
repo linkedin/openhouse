@@ -3,7 +3,6 @@ package com.linkedin.openhouse.optimizer.analyzer;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
-import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -66,10 +65,8 @@ public interface OperationAnalyzer {
   }
 
   /**
-   * Whether the given active op is a submitted job that has timed out — passed its deadline with no
-   * success: the launch deadline if it has no job id, otherwise the stale-timeout. This "logical
-   * timeout" is derived, never persisted; the per-table retry backoff counts it as a non-success
-   * alongside explicitly FAILED history.
+   * Whether a submission passed its deadline without a result or retry time. Claims without a job
+   * id use the launch deadline; submitted jobs use the stale timeout.
    *
    * @param op an existing operation record for this (table, type)
    */
@@ -83,20 +80,6 @@ public interface OperationAnalyzer {
    */
   Instant nextEligibleAt(Instant from, boolean succeeded, int attempts);
 
-  /**
-   * Returns {@code true} if a new or refreshed operation record should be upserted.
-   *
-   * @param table the table entry
-   * @param currentOp the existing active operation record, or empty if none exists
-   * @param latestHistory the most recent history entry for this (table, type), or empty
-   * @param consecutiveFailures number of consecutive non-success submissions ending at the latest
-   *     one — explicitly FAILED history plus logical timeouts (submitted-without-success); {@code
-   *     0} when the latest submission succeeded. Used by the per-table retry backoff to space out
-   *     retries and signal a chronically-failing table.
-   */
-  boolean shouldSchedule(
-      TableDto table,
-      Optional<TableOperationDto> currentOp,
-      Optional<TableOperationsHistoryDto> latestHistory,
-      int consecutiveFailures);
+  /** Whether to recommend work given the latest attempt for this table and operation type. */
+  boolean shouldSchedule(TableDto table, Optional<TableOperationDto> currentOp);
 }

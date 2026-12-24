@@ -143,6 +143,8 @@ class OptimizerSchemaMigrationsTest {
         database, "--spring.flyway.enabled=false", "--spring.jpa.hibernate.ddl-auto=create");
     Map<String, List<String>> migratedTables = new TreeMap<>(emptyDatabaseTables);
     migratedTables.remove("optimizer_schema_history");
+    // The retired table has no runtime entity. Its definition and data are checked on upgrade.
+    migratedTables.remove("table_operations_history");
     assertThat(definitionLines(migratedTables))
         .as("The migrations' tables (actual) and the entities' tables (expected)")
         .containsExactlyInAnyOrderElementsOf(definitionLines(tables(database)));

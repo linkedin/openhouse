@@ -3,49 +3,19 @@ package com.linkedin.openhouse.optimizer.analyzer;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
-import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Time-based scheduling policy. An analyzer delegates to {@link CadencePolicy} to decide whether to
  * re-issue a recommendation for a table.
  *
- * <p>Two independent guards:
- *
- * <ol>
- *   <li><b>Active-op guard.</b> The analyzer stays out of any table that already has a <i>live</i>
- *       operation — those belong to the scheduler. A {@code CANCELED} row never blocks. A {@code
- *       PENDING} row (not yet claimed) always blocks. A {@code SCHEDULED} row blocks only until its
- *       <b>deadline</b>: once a submitted job fails to reach a terminal SUCCESS/FAILED within
- *       {@code activeOpStaleTimeout} — it died, hung, or its completion callback was missed — the
- *       row is treated as dead and no longer blocks, so the table is rescheduled rather than wedged
- *       forever. The timeout length encodes the bias: short for cheap/idempotent work (prefer an
- *       extra job), long for expensive/mutating work (prefer a missed job over a duplicate). A
- *       {@code SCHEDULED} row with no job id has the shorter {@link #LAUNCH_DEADLINE}: its job
- *       request failed, or its scheduler stopped before it wrote the job id.
- *   <li><b>Cadence guard.</b> With no live op, the decision is based on the most recent completed
- *       history entry: re-evaluate after {@code successRetryInterval} on success, or after {@code
- *       failureRetryInterval} on failure (shorter, for quick recovery).
- *   <li><b>Per-table retry backoff.</b> Once a table accrues {@code failureStreakThreshold}
- *       consecutive FAILED runs, the failure interval grows exponentially per additional failure
- *       (capped at {@code failureBackoffMax}) so a chronically-failing table stops burning jobs. A
- *       single SUCCESS resets the streak, restoring the flat interval — automatic recovery.
- * </ol>
- *
- * <p>The deadline here is derived from the op's {@code scheduledAt} plus {@code
- * activeOpStaleTimeout}. A future enhancement can store an explicit per-operation deadline at
- * schedule time to support per-table overrides (e.g. a larger table gets a longer deadline); this
- * policy already treats the stale timeout as that default deadline.
- *
- * <p>TODO (heartbeats): the fixed {@code activeOpStaleTimeout} cannot distinguish a dead job from a
- * healthy long-running one, so a legitimately slow job that crosses the deadline is rescheduled
- * while still making progress (a "zombie"). A heartbeat from the running job would push its
- * deadline forward so healthy long jobs keep ownership — gated on an {@code attempt_generation}
- * match so a superseded zombie cannot renew and clobber its replacement. Out of scope here; see the
- * PR #812 review discussion.
+ * <p>The worker callback records the retry time on completion. When a job never reports, the
+ * analyzer records a failure backoff on expiry instead. Only the latest attempt gates new work.
  */
+@Slf4j
 public class CadencePolicy {
 
   /** Default active-op stale timeout when a caller does not configure one. */
@@ -82,15 +52,15 @@ public class CadencePolicy {
 
   /**
    * How long a {@code SCHEDULED} operation with a job id may sit without reaching a terminal
-   * history entry before it is considered dead (missed/hung job) and stops blocking reschedule.
-   * Measured from the op's {@code scheduledAt}; an op without one cannot be proven stale.
+   * outcome before it is considered dead (missed/hung job) and stops blocking reschedule. Measured
+   * from the op's {@code scheduledAt}; an op without one cannot be proven stale.
    */
   private final Duration activeOpStaleTimeout;
 
   /**
-   * Consecutive-FAILED-history count at which the per-table retry backoff engages exponential
-   * backoff. Below this, a failed run retries at the flat {@link #failureRetryInterval} (transient
-   * failures recover fast); at or above it, the retry interval doubles per additional failure.
+   * Consecutive failure count at which the per-table retry backoff engages exponential backoff.
+   * Below this, a failed run retries at the flat {@link #failureRetryInterval} (transient failures
+   * recover fast); at or above it, the retry interval doubles per additional failure.
    */
   private final int failureStreakThreshold;
 
@@ -129,40 +99,31 @@ public class CadencePolicy {
     this(successRetryInterval, failureRetryInterval, DEFAULT_ACTIVE_OP_STALE_TIMEOUT);
   }
 
-  /** Whether a table's consecutive-failure streak has tripped the per-table retry backoff. */
-  public boolean isRetryBackoffEngaged(int consecutiveFailures) {
-    return consecutiveFailures >= failureStreakThreshold;
-  }
-
-  /**
-   * Returns {@code true} if a new or refreshed operation record should be upserted.
-   *
-   * @param currentOp the existing active operation record, or empty if none exists
-   * @param latestHistory the most recent history entry for this (table, type), or empty
-   * @param consecutiveFailures number of consecutive FAILED history entries ending at {@code
-   *     latestHistory}; {@code 0} when the latest run did not fail. Drives exponential backoff once
-   *     it reaches {@link #failureStreakThreshold}.
-   */
-  public boolean shouldSchedule(
-      Optional<TableOperationDto> currentOp,
-      Optional<TableOperationsHistoryDto> latestHistory,
-      int consecutiveFailures) {
-    if (currentOp.isPresent()) {
-      Instant nextEligibleAt = currentOp.get().getNextEligibleAt();
-      if (nextEligibleAt != null) {
-        // A terminal outcome (reported success/failure, or expiry) recorded the next retry time; it
-        // is the authoritative gate. Block until it elapses, then schedule — so a reported failure
-        // retries after its backoff rather than waiting out the stale-timeout, and a dead job backs
-        // off instead of rescheduling immediately.
-        return !Instant.now().isBefore(nextEligibleAt);
-      }
-      if (isBlockingActiveOp(currentOp.get()).orElse(true)) {
-        return false;
-      }
+  /** The runner records expiry before consulting this gate. An unsettled claim always blocks. */
+  public boolean shouldSchedule(Optional<TableOperationDto> currentOp) {
+    if (currentOp.isEmpty()) {
+      return true;
     }
-    return latestHistory
-        .map(entry -> readyAfterHistoryEntry(entry, consecutiveFailures))
-        .orElse(true);
+    TableOperationDto op = currentOp.get();
+    Instant retryAt = op.getNextEligibleAt();
+    boolean succeeded = op.getOutcome() == HistoryStatusDto.SUCCESS;
+    if (retryAt == null) {
+      if (op.getOutcome() == null) {
+        return op.getStatus() == OperationStatusDto.CANCELED;
+      }
+      // A callback received while this analyzer was disabled could not compute its cadence.
+      retryAt = nextEligibleAt(op.getCompletedAt(), succeeded, op.getAttempts());
+    }
+    if (!succeeded && op.getAttempts() >= failureStreakThreshold) {
+      log.warn(
+          "{} retry backoff engaged for {}.{} (uuid={}): {} consecutive failures",
+          op.getOperationType(),
+          op.getDatabaseName(),
+          op.getTableName(),
+          op.getTableUuid(),
+          op.getAttempts());
+    }
+    return !Instant.now().isBefore(retryAt);
   }
 
   /**
@@ -174,60 +135,16 @@ public class CadencePolicy {
     return from.plus(succeeded ? successRetryInterval : failureInterval(attempts));
   }
 
-  /**
-   * Whether an existing operation row should keep the analyzer from issuing a new recommendation,
-   * or {@link Optional#empty()} when the row's status is not one this policy classifies. CANCELED
-   * never blocks; PENDING always blocks (waiting for the scheduler to claim it); a SCHEDULED row
-   * blocks only until it passes its deadline ({@link #isSubmissionTimedOut}), after which it is
-   * treated as a dead job eligible for rescheduling. The caller decides how to treat an
-   * unclassified status; {@link #shouldSchedule} conservatively treats it as blocking so we never
-   * schedule over an op we cannot reason about.
-   */
-  private Optional<Boolean> isBlockingActiveOp(TableOperationDto op) {
-    switch (op.getStatus()) {
-      case CANCELED:
-        return Optional.of(false);
-      case PENDING:
-        return Optional.of(true);
-      case SCHEDULED:
-        return Optional.of(!isSubmissionTimedOut(op));
-      default:
-        return Optional.empty();
-    }
-  }
-
-  /**
-   * Whether a submitted op has passed its deadline with no success — i.e. it looks dead. The
-   * deadline is {@link #LAUNCH_DEADLINE} for a {@code SCHEDULED} op with no job id, and {@link
-   * #activeOpStaleTimeout} otherwise. Measured from the submission time ({@code scheduledAt}); an
-   * op without one cannot be proven stale, so it is treated as live. This is both the rescheduling
-   * trigger and the "logical timeout" the per-table retry backoff counts as a non-success — keeping
-   * the two in lockstep.
-   *
-   * <p>TODO (heartbeats): a fixed deadline flags healthy long-running jobs as dead; see the
-   * class-level note on heartbeat-based ownership renewal.
-   */
+  /** Only a scheduled submission with neither a worker result nor an expiry can time out. */
   public boolean isSubmissionTimedOut(TableOperationDto op) {
-    // The deadline is measured from when the job was submitted (scheduledAt). Without a submission
-    // time we cannot prove the job is stale, so conservatively treat it as live and never
-    // reschedule a job we can't prove is dead.
-    Instant submittedAt = op.getScheduledAt();
-    if (submittedAt == null) {
+    if (op.getStatus() != OperationStatusDto.SCHEDULED
+        || op.getScheduledAt() == null
+        || op.getOutcome() != null
+        || op.getNextEligibleAt() != null) {
       return false;
     }
-    Duration deadline =
-        op.getStatus() == OperationStatusDto.SCHEDULED && op.getJobId() == null
-            ? LAUNCH_DEADLINE
-            : activeOpStaleTimeout;
-    return Duration.between(submittedAt, Instant.now()).compareTo(deadline) > 0;
-  }
-
-  private boolean readyAfterHistoryEntry(TableOperationsHistoryDto entry, int consecutiveFailures) {
-    Duration interval =
-        entry.getStatus() == HistoryStatusDto.SUCCESS
-            ? successRetryInterval
-            : failureInterval(consecutiveFailures);
-    return Duration.between(entry.getCompletedAt(), Instant.now()).compareTo(interval) > 0;
+    Duration deadline = op.getJobId() == null ? LAUNCH_DEADLINE : activeOpStaleTimeout;
+    return Duration.between(op.getScheduledAt(), Instant.now()).compareTo(deadline) > 0;
   }
 
   /**

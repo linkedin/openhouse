@@ -3,11 +3,9 @@ package com.linkedin.openhouse.optimizer.analyzer;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
-import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -33,14 +31,14 @@ import org.springframework.stereotype.Component;
  *       CANCELED row does not block — it is treated as if no operation exists.
  *   <li><b>Cadence elapsed since the last completed run.</b>
  *       <ul>
- *         <li>If the table has <i>no</i> prior history, schedule immediately.
- *         <li>If the most recent history entry is {@code SUCCESS}, wait {@code
- *             ofd.success-retry-hours} (default 16h) after its {@code completedAt} before
- *             scheduling again. Set below 24h so that even when a run lands at an unlucky time of
- *             day, at least one re-evaluation is guaranteed within any rolling 24-hour window.
- *         <li>If the most recent history entry is {@code FAILED}, wait {@code
- *             ofd.failure-retry-hours} (default 1h) before retrying — shorter than the success
- *             interval so transient failures recover quickly.
+ *         <li>If the table has no prior operation, schedule immediately.
+ *         <li>If the most recent operation succeeded, wait {@code ofd.success-retry-hours} (default
+ *             16h) after its {@code completedAt} before scheduling again. Set below 24h so that
+ *             even when a run lands at an unlucky time of day, at least one re-evaluation is
+ *             guaranteed within any rolling 24-hour window.
+ *         <li>If the most recent operation failed, wait {@code ofd.failure-retry-hours} (default
+ *             1h) before retrying — shorter than the success interval so transient failures recover
+ *             quickly.
  *       </ul>
  * </ol>
  *
@@ -55,7 +53,6 @@ import org.springframework.stereotype.Component;
  * the table property opts an individual table in once the analyzer is running.
  */
 @Component
-@Slf4j
 @ConditionalOnProperty(name = "analyzer.ofd.enabled", havingValue = "true", matchIfMissing = false)
 public class CadenceBasedOrphanFilesDeletionAnalyzer implements OperationAnalyzer {
 
@@ -122,23 +119,7 @@ public class CadenceBasedOrphanFilesDeletionAnalyzer implements OperationAnalyze
   }
 
   @Override
-  public boolean shouldSchedule(
-      TableDto table,
-      Optional<TableOperationDto> currentOp,
-      Optional<TableOperationsHistoryDto> latestHistory,
-      int consecutiveFailures) {
-    if (cadencePolicy.isRetryBackoffEngaged(consecutiveFailures)) {
-      // Operator-visible signal for a chronically-failing table (per-table retry backoff tripped).
-      // TODO:
-      // emit a metric here once a MeterRegistry is on the optimizer classpath; the backoff then
-      // backs off exponentially rather than rescheduling every cadence.
-      log.warn(
-          "OFD retry backoff engaged for {}.{} (uuid={}): {} consecutive failures; backing off",
-          table.getDatabaseName(),
-          table.getTableId(),
-          table.getTableUuid(),
-          consecutiveFailures);
-    }
-    return cadencePolicy.shouldSchedule(currentOp, latestHistory, consecutiveFailures);
+  public boolean shouldSchedule(TableDto table, Optional<TableOperationDto> currentOp) {
+    return cadencePolicy.shouldSchedule(currentOp);
   }
 }

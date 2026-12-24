@@ -51,7 +51,7 @@ public class OptimizerServiceClient {
    * Reports a terminal status for {@code operationId}. The path id and the body's {@code
    * operationId} must match — callers should set both via the same value.
    *
-   * @return the created history record, or {@link Optional#empty()} if the call failed after
+   * @return the recorded operation result, or {@link Optional#empty()} if the call failed after
    *     retries (logged; the caller decides what to do).
    */
   public Optional<TableOperationsHistory> updateOperation(

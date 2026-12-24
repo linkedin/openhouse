@@ -6,7 +6,6 @@ import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
-import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -57,170 +56,55 @@ class CadenceBasedOrphanFilesDeletionAnalyzerTest {
     assertThat(analyzer.runsOnReplica()).isTrue();
   }
 
-  // --- shouldSchedule: no existing op ---
-
   @Test
-  void shouldSchedule_noOp_noHistory_returnsTrue() {
+  void shouldSchedule_whenMissingOrCanceledButNotWhenActive() {
+    TableDto table = tableWithProperty(true);
+    assertThat(analyzer.shouldSchedule(table, Optional.empty())).isTrue();
     assertThat(
-            analyzer.shouldSchedule(tableWithProperty(true), Optional.empty(), Optional.empty(), 0))
+            analyzer.shouldSchedule(table, Optional.of(opWithStatus(OperationStatusDto.CANCELED))))
         .isTrue();
+    assertThat(
+            analyzer.shouldSchedule(table, Optional.of(opWithStatus(OperationStatusDto.PENDING))))
+        .isFalse();
+    assertThat(
+            analyzer.shouldSchedule(table, Optional.of(opWithStatus(OperationStatusDto.SCHEDULED))))
+        .isFalse();
   }
 
   @Test
-  void shouldSchedule_noOp_successHistoryAfterCooldown_returnsTrue() {
-    Instant longAgo = Instant.now().minus(TEST_SUCCESS_INTERVAL).minusSeconds(60);
+  void shouldSchedule_appliesCooldownToCompletedOperationsWithoutRetryTime() {
+    assertThat(eligible(HistoryStatusDto.SUCCESS, TEST_SUCCESS_INTERVAL.minusMinutes(1))).isFalse();
+    assertThat(eligible(HistoryStatusDto.SUCCESS, TEST_SUCCESS_INTERVAL.plusMinutes(1))).isTrue();
+    assertThat(eligible(HistoryStatusDto.FAILED, TEST_FAILURE_INTERVAL.minusMinutes(1))).isFalse();
+    assertThat(eligible(HistoryStatusDto.FAILED, TEST_FAILURE_INTERVAL.plusMinutes(1))).isTrue();
+  }
+
+  @Test
+  void submittedJobUsesOfdStaleTimeout() {
+    Instant deadline = Instant.now().minus(TEST_STALE_TIMEOUT);
     assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.empty(),
-                Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, longAgo)),
-                0))
+            analyzer.isActiveOpTimedOut(
+                opScheduledAt(OperationStatusDto.SCHEDULED, deadline.minusSeconds(60))))
         .isTrue();
-  }
-
-  @Test
-  void shouldSchedule_noOp_successHistoryBeforeCooldown_returnsFalse() {
-    Instant recent = Instant.now().minus(TEST_SUCCESS_INTERVAL).plusSeconds(60);
     assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.empty(),
-                Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, recent)),
-                0))
+            analyzer.isActiveOpTimedOut(
+                opScheduledAt(OperationStatusDto.SCHEDULED, deadline.plusSeconds(60))))
         .isFalse();
   }
 
-  @Test
-  void shouldSchedule_noOp_failedHistoryAfterRetry_returnsTrue() {
-    Instant longAgo = Instant.now().minus(TEST_FAILURE_INTERVAL).minusSeconds(60);
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.empty(),
-                Optional.of(historyWithStatus(HistoryStatusDto.FAILED, longAgo)),
-                1))
-        .isTrue();
+  private boolean eligible(HistoryStatusDto outcome, Duration age) {
+    Instant completedAt = Instant.now().minus(age);
+    TableOperationDto op =
+        TableOperationDto.builder()
+            .status(OperationStatusDto.SCHEDULED)
+            .scheduledAt(completedAt.minus(TEST_STALE_TIMEOUT))
+            .outcome(outcome)
+            .completedAt(completedAt)
+            .attempts(1)
+            .build();
+    assertThat(analyzer.isActiveOpTimedOut(op)).isFalse();
+    return analyzer.shouldSchedule(tableWithProperty(true), Optional.of(op));
   }
-
-  @Test
-  void shouldSchedule_noOp_failedHistoryBeforeRetry_returnsFalse() {
-    Instant recent = Instant.now().minus(TEST_FAILURE_INTERVAL).plusSeconds(60);
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.empty(),
-                Optional.of(historyWithStatus(HistoryStatusDto.FAILED, recent)),
-                1))
-        .isFalse();
-  }
-
-  // --- shouldSchedule: active op (non-CANCELED) → analyzer stays out ---
-
-  @Test
-  void shouldSchedule_pending_returnsFalse() {
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.of(opWithStatus(OperationStatusDto.PENDING)),
-                Optional.empty(),
-                0))
-        .isFalse();
-  }
-
-  @Test
-  void shouldSchedule_scheduled_returnsFalse_regardlessOfHistory() {
-    Instant historyAt = Instant.now().minus(TEST_SUCCESS_INTERVAL).minusSeconds(60);
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.of(opWithStatus(OperationStatusDto.SCHEDULED)),
-                Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, historyAt)),
-                0))
-        .isFalse();
-  }
-
-  // --- shouldSchedule: CANCELED → cadence on history ---
-
-  @Test
-  void shouldSchedule_canceled_successHistoryAfterCooldown_returnsTrue() {
-    Instant longAgo = Instant.now().minus(TEST_SUCCESS_INTERVAL).minusSeconds(60);
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.of(opWithStatus(OperationStatusDto.CANCELED)),
-                Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, longAgo)),
-                0))
-        .isTrue();
-  }
-
-  @Test
-  void shouldSchedule_canceled_successHistoryBeforeCooldown_returnsFalse() {
-    Instant recent = Instant.now().minus(TEST_SUCCESS_INTERVAL).plusSeconds(60);
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.of(opWithStatus(OperationStatusDto.CANCELED)),
-                Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, recent)),
-                0))
-        .isFalse();
-  }
-
-  @Test
-  void shouldSchedule_canceled_noHistory_returnsTrue() {
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.of(opWithStatus(OperationStatusDto.CANCELED)),
-                Optional.empty(),
-                0))
-        .isTrue();
-  }
-
-  // --- shouldSchedule: SCHEDULED past the stale timeout → dead job, reschedule ---
-
-  @Test
-  void shouldSchedule_scheduledPastStaleTimeout_noHistory_returnsTrue() {
-    // Job submitted long ago but never reached a terminal state (missed/hung callback): the
-    // SCHEDULED row is treated as dead so the table is rescheduled rather than wedged forever.
-    Instant staleAt = Instant.now().minus(TEST_STALE_TIMEOUT).minusSeconds(60);
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.of(opScheduledAt(OperationStatusDto.SCHEDULED, staleAt)),
-                Optional.empty(),
-                0))
-        .isTrue();
-  }
-
-  @Test
-  void shouldSchedule_scheduledWithinStaleTimeout_returnsFalse() {
-    // A recently-submitted job is still live; the analyzer stays out.
-    Instant recent = Instant.now().minus(TEST_STALE_TIMEOUT).plusSeconds(60);
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.of(opScheduledAt(OperationStatusDto.SCHEDULED, recent)),
-                Optional.empty(),
-                0))
-        .isFalse();
-  }
-
-  @Test
-  void shouldSchedule_staleScheduled_stillHonorsHistoryCadence_returnsFalse() {
-    // Even when the SCHEDULED row is dead, a recent successful run means the data is fresh, so the
-    // cadence guard still suppresses a redundant reschedule.
-    Instant staleAt = Instant.now().minus(TEST_STALE_TIMEOUT).minusSeconds(60);
-    Instant recentSuccess = Instant.now().minus(TEST_SUCCESS_INTERVAL).plusSeconds(60);
-    assertThat(
-            analyzer.shouldSchedule(
-                tableWithProperty(true),
-                Optional.of(opScheduledAt(OperationStatusDto.SCHEDULED, staleAt)),
-                Optional.of(historyWithStatus(HistoryStatusDto.SUCCESS, recentSuccess)),
-                0))
-        .isFalse();
-  }
-
-  // --- helpers ---
 
   private TableDto tableWithProperty(boolean enabled) {
     return TableDto.builder()
@@ -243,18 +127,6 @@ class CadenceBasedOrphanFilesDeletionAnalyzerTest {
         .status(status)
         .scheduledAt(scheduledAt)
         .jobId("job-1")
-        .build();
-  }
-
-  private TableOperationsHistoryDto historyWithStatus(
-      HistoryStatusDto status, Instant completedAt) {
-    return TableOperationsHistoryDto.builder()
-        .id("hist-id")
-        .tableUuid("test-uuid")
-        .operationType(
-            com.linkedin.openhouse.optimizer.model.OperationTypeDto.ORPHAN_FILES_DELETION)
-        .completedAt(completedAt)
-        .status(status)
         .build();
   }
 }

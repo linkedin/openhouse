@@ -8,7 +8,7 @@ The optimizer can share a database with HouseTables. Migrations may only change 
 
 - `table_metrics`
 - `table_operations`
-- `table_operations_history`
+- `table_operations_history` (deprecated; retained for upgrades and rollback)
 - `table_stats`
 - `table_stats_history`
 - `optimizer_schema_history`
@@ -27,15 +27,20 @@ Each attempt has its own `table_operations.id`. The first committed result sets 
 original result, even if it reports a different outcome. `GET /v1/optimizer/operations/{id}`
 exposes the result separately from the scheduler's `status`.
 
-The service also writes the same result to `table_operations_history` in the same transaction.
-Keep the history table and its grants while the analyzer and existing clients still use it.
-A timeout sets a retry time, not a worker outcome, so a late callback can still complete its
-own attempt.
+The service no longer reads or writes `table_operations_history`. Both operations-history
+routes are retired. The analyzer uses the latest attempt's own outcome and retry time. A timeout
+sets a retry time, not a worker outcome, so a late callback can still complete its own attempt.
 
-### Upgrade and rollback
+Current table metrics commit with the result. External sinks run after commit; their delivery is
+best effort. Per-run costs and failure stack traces belong only to the event feed. A table drop
+removes its operations, results and current metrics, but keeps its per-commit stats history.
+
+### First deploy the release that writes both tables
 
 Deploy metrics and operation events first, without the result columns. Complete the event feed
-and traffic checks below against the existing history table before starting this migration.
+and traffic checks below against the existing history table before starting the migration.
+Do not upgrade directly from a history-only release to one that removes the history writer.
+Deploy the release with the column migration, backfill and conditional completion update first.
 
 1. Check grants on both operation tables and `table_metrics`. Back up both operation tables.
    Pause analysis and scheduling, drain running jobs and stop all old service writers. Do not mix
@@ -45,9 +50,8 @@ and traffic checks below against the existing history table before starting this
    outcomes, completion times, failure reasons and retry times before resuming the updated apps.
    Keep the scheduler version that writes `SCHEDULED` on claim. Older schedulers can recreate
    `SCHEDULING` rows that the new apps cannot read.
-3. To roll back, stop writers and use the older release against the expanded schema. Before
-   upgrading again, reconcile any results written only to history back onto their operations.
-   Flyway does not repeat the backfill. Resolve conflicting results with the data owner.
+3. If reverting to a history-only writer, reconcile any results it wrote back onto their
+   operations before upgrading again. Flyway does not repeat the backfill.
 
 ### Verify the event feed before retiring history
 
@@ -59,7 +63,21 @@ precision. Allow for delivery lag. Check for conflicting results and duplicate c
 as missing events.
 
 `LAUNCH_FAILED` and `TIMED_OUT` are diagnostics, not worker results. A late result may share
-their operation id. Check traffic on both operations-history routes before retiring them.
+their operation id. Confirm zero traffic on both operations-history routes.
+
+### Cutover and rollback
+
+1. Verify that new worker results match in both MySQL tables and that the event feed still
+   agrees. Pause scheduling and analysis, drain running jobs, stop the old service writers
+   and back up both operation tables. Reconcile any discrepancies.
+2. Start the new service, then resume the updated scheduler and analyzer. This release has
+   no new operation-result migration. Keep the existing table and grants.
+3. To roll back, stop writers and copy results recorded since cutover from retained operations
+   into history by operation id before restarting the previous readers. Resolve conflicts with
+   the data owner.
+
+Retire the table and grants separately, only after the rollback and retention windows close.
+Test fresh installs and upgrades: the original migrations still create and read the table.
 
 ## Tests
 
@@ -82,7 +100,7 @@ the properties to a `@SpringBootTest`:
 class MyRepositoryTest { ... }
 ```
 
-`OptimizerSchemaMigrationsTest` starts the service as a MySQL user that can access only the four
+`OptimizerSchemaMigrationsTest` starts the service as a MySQL user that can access only the
 optimizer tables and `optimizer_schema_history`. A migration that reads or changes any other table
 fails, and so does the startup. This includes `DROP TABLE IF EXISTS` on a table that doesn't exist.
 The test starts the service on an empty database, and on one that holds the real HouseTables schema
@@ -103,7 +121,8 @@ skips the checked migrations. Production credentials are unchanged. Review the S
 
 The same test also starts the service on another database with Flyway off and Hibernate's
 `ddl-auto=create` on. Hibernate creates the tables the entities define there. Each table's
-`SHOW CREATE TABLE` must match the migrated table line for line, so this check covers indexes,
+`SHOW CREATE TABLE` must match the migrated table line for line. The upgrade test separately
+checks that the deprecated history table retains its definition and data. These checks cover indexes,
 nullability, column lengths, and extra tables. Column order doesn't count. An entity change without
 its migration fails the test. So does a migration without its entity change. Neither check covers
 triggers or stored routines; review those in each migration.

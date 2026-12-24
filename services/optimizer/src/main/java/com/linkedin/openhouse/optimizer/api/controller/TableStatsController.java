@@ -63,7 +63,7 @@ public class TableStatsController {
 
   /**
    * Delete the current optimizer state (stats row and queued/active operations) for {@code
-   * tableUuid}; history is kept and ages out by TTL. Called by the Tables Service when a table is
+   * tableUuid}; only per-commit stats history is kept. Called by the Tables Service when a table is
    * dropped. Idempotent — returns 204 even when no rows existed — so a retried or duplicate drop
    * notification is safe.
    */

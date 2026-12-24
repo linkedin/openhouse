@@ -3,11 +3,9 @@ package com.linkedin.openhouse.optimizer.analyzer;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
-import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -36,7 +34,7 @@ import org.springframework.stereotype.Component;
  *       5-minute launch deadline instead.
  *   <li><b>Cadence elapsed since the last completed run.</b>
  *       <ul>
- *         <li>If the table has <i>no</i> prior history, schedule immediately.
+ *         <li>If the table has no prior operation, schedule immediately.
  *         <li>If the most recent run {@code SUCCESS}, wait {@code stats.success-retry-hours}
  *             (default 24h) after its {@code completedAt} before collecting again.
  *         <li>If the most recent run {@code FAILED}, retry after {@code stats.failure-retry-hours}
@@ -53,7 +51,6 @@ import org.springframework.stereotype.Component;
  * maintenance.optimizer.stats.enabled}.
  */
 @Component
-@Slf4j
 @ConditionalOnProperty(name = "analyzer.stats.enabled", havingValue = "true", matchIfMissing = true)
 public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
 
@@ -117,23 +114,7 @@ public class CadenceBasedStatsCollectionAnalyzer implements OperationAnalyzer {
   }
 
   @Override
-  public boolean shouldSchedule(
-      TableDto table,
-      Optional<TableOperationDto> currentOp,
-      Optional<TableOperationsHistoryDto> latestHistory,
-      int consecutiveFailures) {
-    if (cadencePolicy.isRetryBackoffEngaged(consecutiveFailures)) {
-      // Operator-visible signal for a chronically-failing table (per-table retry backoff tripped).
-      // TODO:
-      // emit a metric here once a MeterRegistry is on the optimizer classpath; the backoff then
-      // backs off exponentially rather than rescheduling every cadence.
-      log.warn(
-          "Stats-collection retry backoff engaged for {}.{} (uuid={}): {} consecutive failures; backing off",
-          table.getDatabaseName(),
-          table.getTableId(),
-          table.getTableUuid(),
-          consecutiveFailures);
-    }
-    return cadencePolicy.shouldSchedule(currentOp, latestHistory, consecutiveFailures);
+  public boolean shouldSchedule(TableDto table, Optional<TableOperationDto> currentOp) {
+    return cadencePolicy.shouldSchedule(currentOp);
   }
 }

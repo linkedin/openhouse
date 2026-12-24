@@ -4,7 +4,6 @@ import com.linkedin.openhouse.optimizer.analyzer.AnalyzeRequest;
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzerRunner;
 import com.linkedin.openhouse.optimizer.db.HistoryStatus;
 import com.linkedin.openhouse.optimizer.db.TableMetricsRow;
-import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
@@ -22,7 +21,6 @@ import com.linkedin.openhouse.optimizer.model.TableOperationsHistoryDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsDto;
 import com.linkedin.openhouse.optimizer.model.TableStatsHistoryDto;
 import com.linkedin.openhouse.optimizer.repository.TableMetricsRepository;
-import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
@@ -37,18 +35,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import javax.persistence.EntityExistsException;
-import javax.persistence.EntityManager;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import reactor.core.publisher.Mono;
@@ -66,8 +60,6 @@ import reactor.core.scheduler.Schedulers;
 public class OptimizerDataServiceImpl implements OptimizerDataService {
 
   private final TableOperationsRepository operationsRepository;
-  private final TableOperationsHistoryRepository historyRepository;
-  private final EntityManager entityManager;
   private final TransactionTemplate transactions;
   private final TableStatsRepository statsRepository;
   private final TableStatsHistoryRepository statsHistoryRepository;
@@ -81,8 +73,6 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   @Autowired
   public OptimizerDataServiceImpl(
       TableOperationsRepository operationsRepository,
-      TableOperationsHistoryRepository historyRepository,
-      EntityManager entityManager,
       TransactionTemplate transactions,
       TableStatsRepository statsRepository,
       TableStatsHistoryRepository statsHistoryRepository,
@@ -93,8 +83,6 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
       List<TableMetricSpec> metricSpecs,
       ObjectProvider<MeterRegistry> meterRegistryProvider) {
     this.operationsRepository = operationsRepository;
-    this.historyRepository = historyRepository;
-    this.entityManager = entityManager;
     this.transactions = transactions;
     this.statsRepository = statsRepository;
     this.statsHistoryRepository = statsHistoryRepository;
@@ -140,24 +128,13 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
       String failureReason,
       String failureStackTrace,
       @NonNull List<MetricDto> metrics) {
-    return recordCompletion(
-        operationId, status, failureReason, Instant.now(), failureStackTrace, metrics);
-  }
-
-  private Optional<TableOperationsHistoryDto> recordCompletion(
-      String operationId,
-      HistoryStatusDto status,
-      String failureReason,
-      Instant reportedAt,
-      String failureStackTrace,
-      List<MetricDto> metrics) {
     Optional<TableOperationsRow> current = operationsRepository.findById(operationId);
     if (current.isEmpty() || current.get().getOutcome() != null) {
       return current.map(TableOperationsHistoryDto::fromRow);
     }
 
     TableOperationsRow row = current.get();
-    Instant completedAt = reportedAt.truncatedTo(ChronoUnit.MICROS);
+    Instant completedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     OperationTypeDto type = OperationTypeDto.fromDb(row.getOperationType());
     boolean succeeded = status == HistoryStatusDto.SUCCESS;
     Instant retryAt =
@@ -177,11 +154,8 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
               }
               TableOperationsRow completed =
                   operationsRepository.findById(operationId).orElseThrow();
-              TableOperationsHistoryDto response = TableOperationsHistoryDto.fromRow(completed);
-              entityManager.persist(response.toRow());
-              historyRepository.flush();
               publishCompletion(completed, type, succeeded ? null : failureStackTrace, metrics);
-              return Optional.of(response);
+              return Optional.of(TableOperationsHistoryDto.fromRow(completed));
             });
     // A competing completion or deletion won. Read after leaving the conditional update's snapshot.
     return result.or(
@@ -402,11 +376,8 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   @Override
   @Transactional
   public void deleteTableData(String tableUuid) {
-    // Purge only the table's current state: its stats row (so the analyzer stops seeing it), its
-    // queued/active operations (so nothing is scheduled for a vanished table), and its current
-    // metrics (so dropped tables do not become stale in the MDM exporter). All deletes are
-    // idempotent and run in one transaction. History (stats and operations) is kept for historical
-    // and offline (CDC) use and ages out by TTL. No analysis is triggered: the table is gone.
+    // Purge the operation before its metrics. A racing callback must win its update before it
+    // can upsert metrics; if the delete wins, there is no operation left to complete.
     int stats = statsRepository.deleteByTableUuid(tableUuid);
     int operations = operationsRepository.deleteByTableUuid(tableUuid);
     int metrics = metricsRepository.deleteByTableUuid(tableUuid);
@@ -435,78 +406,6 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
       String tableUuid, Optional<Instant> since, int limit) {
     return statsHistoryRepository.find(tableUuid, since, PageRequest.of(0, limit)).stream()
         .map(TableStatsHistoryDto::fromRow)
-        .collect(Collectors.toList());
-  }
-
-  // --- TableOperationsHistoryDto ---
-
-  @Override
-  public TableOperationsHistoryDto appendHistory(TableOperationsHistoryDto history) {
-    Instant completedAt =
-        history.getCompletedAt() != null ? history.getCompletedAt() : Instant.now();
-    Optional<TableOperationsHistoryDto> result =
-        recordCompletion(
-            history.getId(),
-            history.getStatus(),
-            history.getFailureReason(),
-            completedAt,
-            null,
-            Collections.emptyList());
-    if (result.isPresent()) {
-      return result.get();
-    }
-
-    // The legacy endpoint also accepts history for operations no longer retained.
-    TableOperationsHistoryDto archived =
-        history.toBuilder().completedAt(completedAt.truncatedTo(ChronoUnit.MICROS)).build();
-    try {
-      return transactions.execute(tx -> insertOrReplay(tx, archived).orElse(archived));
-    } catch (HistoryInsertFailure failure) {
-      return recordedResult(archived.getId(), failure);
-    }
-  }
-
-  private Optional<TableOperationsHistoryDto> insertOrReplay(
-      TransactionStatus tx, TableOperationsHistoryDto result) {
-    // Never invalidate a caller's transaction by trying to insert its own result again.
-    if (!tx.isNewTransaction()) {
-      Optional<TableOperationsHistoryRow> existing = historyRepository.findById(result.getId());
-      if (existing.isPresent()) {
-        return existing.map(TableOperationsHistoryDto::fromRow);
-      }
-    }
-    try {
-      // The ID is assigned, so save() would merge. Flush before updating retry time or metrics.
-      entityManager.persist(result.toRow());
-      historyRepository.flush();
-    } catch (DataIntegrityViolationException | EntityExistsException failure) {
-      if (!tx.isNewTransaction()) {
-        throw failure;
-      }
-      throw new HistoryInsertFailure(failure);
-    }
-    return Optional.empty();
-  }
-
-  private TableOperationsHistoryDto recordedResult(
-      String operationId, HistoryInsertFailure failure) {
-    // Only a result found after rollback proves the failed insert was a replay.
-    return historyRepository
-        .findById(operationId)
-        .map(TableOperationsHistoryDto::fromRow)
-        .orElseThrow(() -> failure);
-  }
-
-  private static final class HistoryInsertFailure extends DataIntegrityViolationException {
-    HistoryInsertFailure(RuntimeException cause) {
-      super("Could not insert operation history", cause);
-    }
-  }
-
-  @Override
-  public List<TableOperationsHistoryDto> getHistory(String tableUuid, int limit) {
-    return historyRepository.find(tableUuid, PageRequest.of(0, limit)).stream()
-        .map(TableOperationsHistoryDto::fromRow)
         .collect(Collectors.toList());
   }
 
