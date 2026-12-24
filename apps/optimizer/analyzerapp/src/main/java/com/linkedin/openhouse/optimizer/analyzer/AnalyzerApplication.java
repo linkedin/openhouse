@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
+import com.linkedin.openhouse.optimizer.metrics.OperationEventSink;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
@@ -26,7 +27,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
  * surfaces as a non-zero exit code after the context shuts down cleanly.
  */
 @Slf4j
-@SpringBootApplication
+@SpringBootApplication(
+    scanBasePackageClasses = {AnalyzerApplication.class, OperationEventSink.class})
 @EntityScan(basePackages = "com.linkedin.openhouse.optimizer.db")
 @EnableJpaRepositories(basePackages = "com.linkedin.openhouse.optimizer.repository")
 public class AnalyzerApplication implements CommandLineRunner, ExitCodeGenerator {

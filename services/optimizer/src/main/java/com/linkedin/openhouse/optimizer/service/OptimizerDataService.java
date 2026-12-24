@@ -52,10 +52,24 @@ public interface OptimizerDataService {
    * Record the first result and its metrics atomically. A replay returns the recorded result
    * without changing retry timing, updating metrics or publishing another event.
    */
+  default Optional<TableOperationsHistoryDto> updateOperation(
+      String operationId,
+      HistoryStatusDto status,
+      String failureReason,
+      @NonNull List<MetricDto> metrics) {
+    return updateOperation(operationId, status, failureReason, null, metrics);
+  }
+
+  /**
+   * Update an operation by writing a history entry, publishing worker-reported observations, and
+   * emitting a unified {@link com.linkedin.openhouse.optimizer.model.OperationEventDto} lifecycle
+   * event (with optional truncated {@code failureStackTrace}).
+   */
   Optional<TableOperationsHistoryDto> updateOperation(
       String operationId,
       HistoryStatusDto status,
       String failureReason,
+      String failureStackTrace,
       @NonNull List<MetricDto> metrics);
 
   /**

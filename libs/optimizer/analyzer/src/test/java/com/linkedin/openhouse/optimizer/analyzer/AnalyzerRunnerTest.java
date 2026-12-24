@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class AnalyzerRunnerTest {
@@ -41,12 +43,20 @@ class AnalyzerRunnerTest {
   @Mock private TableOperationsRepository operationsRepo;
   @Mock private TableOperationsHistoryRepository historyRepo;
   @Mock private OperationAnalyzer analyzer;
+  @Mock private ApplicationEventPublisher eventPublisher;
 
   private AnalyzerRunner runner;
 
   @BeforeEach
   void setUp() {
-    runner = new AnalyzerRunner(List.of(analyzer), statsRepo, operationsRepo, historyRepo);
+    runner =
+        new AnalyzerRunner(
+            List.of(analyzer),
+            statsRepo,
+            operationsRepo,
+            historyRepo,
+            eventPublisher,
+            "test-cluster");
     // Lenient: the triggersOnCommit pre-filter can short-circuit analyzeTable before the type is
     // read (see analyzeTable_skipsLoadAndSave_whenNoAnalyzerTriggersOnCommit).
     lenient().when(analyzer.getOperationType()).thenReturn(OFD_TYPE);
@@ -236,17 +246,25 @@ class AnalyzerRunnerTest {
     when(analyzer.isEnabled(expectedTable)).thenReturn(true);
     when(analyzer.isActiveOpTimedOut(any())).thenReturn(true);
     when(analyzer.nextEligibleAt(any(Instant.class), eq(false), anyInt())).thenReturn(backoffUntil);
+    when(operationsRepo.recordExpiry(
+            "op-dead", staleOp.getScheduledAt(), "job-op-dead", backoffUntil))
+        .thenReturn(1, 0);
 
     runner.analyze(AnalyzeRequest.builder().operationTypes(java.util.Set.of(OFD_TYPE)).build());
 
-    // The dead job's failure backoff is written (so it is not rescheduled immediately) and this
-    // pass defers: no streak walk, no shouldSchedule, no new PENDING row.
-    ArgumentCaptor<TableOperationsRow> captor = ArgumentCaptor.forClass(TableOperationsRow.class);
-    verify(operationsRepo).save(captor.capture());
-    TableOperationsRow savedOp = captor.getValue();
-    assertThat(savedOp.getId()).isEqualTo("op-dead");
-    assertThat(savedOp.getNextEligibleAt()).isEqualTo(backoffUntil);
+    // A second pass with the same stale snapshot loses the update and must not emit or retry.
+    runner.analyze(AnalyzeRequest.builder().operationTypes(java.util.Set.of(OFD_TYPE)).build());
+    verify(operationsRepo, never()).save(any());
     verify(analyzer, never()).shouldSchedule(any(), any(), any(), anyInt());
+    ArgumentCaptor<OperationEventDto> eventCaptor =
+        ArgumentCaptor.forClass(OperationEventDto.class);
+    verify(eventPublisher).publishEvent(eventCaptor.capture());
+    OperationEventDto event = eventCaptor.getValue();
+    assertThat(event.getOperationId()).isEqualTo("op-dead");
+    assertThat(event.getTableUuid()).isEqualTo("uuid-1");
+    assertThat(event.getEventType()).isEqualTo(OperationEventDto.EventType.TIMED_OUT);
+    assertThat(event.getJobId()).isEqualTo("job-op-dead");
+    assertThat(event.getFailureReason()).contains("timed out");
   }
 
   @Test
@@ -290,6 +308,7 @@ class AnalyzerRunnerTest {
     // timed-out submission still counts as one non-success in the streak passed to shouldSchedule.
     verify(operationsRepo, never()).save(any());
     verify(analyzer).shouldSchedule(eq(expectedTable), any(), any(), eq(1));
+    verify(eventPublisher, never()).publishEvent(any(OperationEventDto.class));
   }
 
   private static TableOperationsRow submittedOpRow(String id, Instant scheduledAt) {

@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.optimizer.analyzer;
 
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
 import com.linkedin.openhouse.optimizer.model.TableOperationDto;
@@ -14,8 +15,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -35,7 +37,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class AnalyzerRunner {
 
   /**
@@ -52,6 +53,23 @@ public class AnalyzerRunner {
   private final TableStatsRepository statsRepo;
   private final TableOperationsRepository operationsRepo;
   private final TableOperationsHistoryRepository historyRepo;
+  private final ApplicationEventPublisher eventPublisher;
+  private final String clusterId;
+
+  public AnalyzerRunner(
+      List<OperationAnalyzer> analyzers,
+      TableStatsRepository statsRepo,
+      TableOperationsRepository operationsRepo,
+      TableOperationsHistoryRepository historyRepo,
+      ApplicationEventPublisher eventPublisher,
+      @Value("${cluster.name:unknown}") String clusterId) {
+    this.analyzers = analyzers;
+    this.statsRepo = statsRepo;
+    this.operationsRepo = operationsRepo;
+    this.historyRepo = historyRepo;
+    this.eventPublisher = eventPublisher;
+    this.clusterId = clusterId;
+  }
 
   /**
    * Unified, filter-driven entry point. Every dimension of {@link AnalyzeRequest} is an optional
@@ -293,9 +311,9 @@ public class AnalyzerRunner {
     if (!analyzer.isEnabled(table)) {
       return false;
     }
-    if (recordExpiryBackoff(analyzer, currentOp)) {
-      // The active op just timed out with no reported outcome; we wrote its retry backoff on this
-      // pass and defer. The gate picks it up once next_eligible_at elapses.
+    if (currentOp.isPresent()
+        && latestHistory.map(h -> !h.getId().equals(currentOp.get().getId())).orElse(true)
+        && recordExpiryBackoff(analyzer, currentOp.get())) {
       return false;
     }
     int consecutiveFailures = countConsecutiveNonSuccess(table, analyzer, currentOp, latestHistory);
@@ -310,26 +328,39 @@ public class AnalyzerRunner {
    * without ever reporting a terminal outcome never got an {@code next_eligible_at} written by the
    * completion callback, so its retry would fire immediately on timeout. Write the failure backoff
    * here — the same interval a reported failure would get — so the dead job backs off like any
-   * other failure. No-op unless the op is timed out and has no {@code next_eligible_at} yet.
-   * Returns whether a backoff was written.
+   * other failure. No-op unless the op is timed out and has no {@code next_eligible_at} yet. Defer
+   * this pass even if another writer won: the loaded operation is stale.
    */
-  private boolean recordExpiryBackoff(
-      OperationAnalyzer analyzer, Optional<TableOperationDto> currentOp) {
-    if (currentOp.isEmpty()) {
-      return false;
-    }
-    TableOperationDto op = currentOp.get();
+  private boolean recordExpiryBackoff(OperationAnalyzer analyzer, TableOperationDto op) {
     if (op.getNextEligibleAt() != null || !analyzer.isActiveOpTimedOut(op)) {
       return false;
     }
-    Instant nextEligibleAt = analyzer.nextEligibleAt(Instant.now(), false, op.getAttempts());
-    operationsRepo.save(op.toRow().toBuilder().nextEligibleAt(nextEligibleAt).build());
+    Instant timedOutAt = Instant.now();
+    Instant nextEligibleAt = analyzer.nextEligibleAt(timedOutAt, false, op.getAttempts());
+    if (operationsRepo.recordExpiry(op.getId(), op.getScheduledAt(), op.getJobId(), nextEligibleAt)
+        == 0) {
+      return true;
+    }
     log.info(
         "Operation {} for table {}.{} timed out without reporting; backing off retry until {}",
         op.getId(),
         op.getDatabaseName(),
         op.getTableName(),
         nextEligibleAt);
+    eventPublisher.publishEvent(
+        OperationEventDto.builder()
+            .cluster(clusterId)
+            .operationId(op.getId())
+            .tableUuid(op.getTableUuid())
+            .databaseName(op.getDatabaseName())
+            .tableName(op.getTableName())
+            .operationType(op.getOperationType().name())
+            .eventType(OperationEventDto.EventType.TIMED_OUT)
+            .eventTime(timedOutAt)
+            .jobId(op.getJobId())
+            .attempts(op.getAttempts())
+            .failureReason("Operation timed out without callback after stale deadline")
+            .build());
     return true;
   }
 

@@ -2,6 +2,7 @@ package com.linkedin.openhouse.optimizer.scheduler.config;
 
 import com.linkedin.openhouse.optimizer.binpack.FirstFitDecreasingBinPacker;
 import com.linkedin.openhouse.optimizer.binpack.TotalFilesBinItem;
+import com.linkedin.openhouse.optimizer.metrics.OperationEventPublisher;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
@@ -9,6 +10,7 @@ import com.linkedin.openhouse.optimizer.scheduler.SchedulerRunner;
 import com.linkedin.openhouse.optimizer.scheduler.account.AccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.account.DummyAccountResolver;
 import com.linkedin.openhouse.optimizer.scheduler.client.JobsServiceClient;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -63,13 +65,23 @@ public class SchedulerConfig {
       TableStatsRepository statsRepo,
       JobsServiceClient jobsClient,
       AccountResolver accountResolver,
+      ObjectProvider<OperationEventPublisher> eventPublisherProvider,
+      @Value("${cluster.name:${optimizer.scheduler.cluster-id:unknown}}") String clusterName,
       @Value("${optimizer.scheduler.results-endpoint}") String resultsEndpoint,
       @Value("${optimizer.scheduler.ofd.max-files-per-bin}") long ofdMaxFilesPerBin,
       @Value("${optimizer.scheduler.ofd.max-tables-per-bin}") int ofdMaxTablesPerBin,
       @Value("${optimizer.scheduler.stats.max-files-per-bin}") long statsMaxFilesPerBin,
       @Value("${optimizer.scheduler.stats.max-tables-per-bin}") int statsMaxTablesPerBin) {
+    OperationEventPublisher eventPublisher =
+        eventPublisherProvider.getIfAvailable(() -> OperationEventPublisher.NOOP);
     return new SchedulerRunner(
-            operationsRepo, statsRepo, jobsClient, accountResolver, resultsEndpoint)
+            operationsRepo,
+            statsRepo,
+            jobsClient,
+            accountResolver,
+            resultsEndpoint,
+            eventPublisher,
+            clusterName)
         .registerOperation(
             OperationTypeDto.ORPHAN_FILES_DELETION,
             FirstFitDecreasingBinPacker.<TotalFilesBinItem>builder()
