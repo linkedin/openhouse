@@ -272,7 +272,8 @@ public class ViewCommitEngineConcurrencyTest {
 
   /** No pre-write compare any more: the loser writes its candidate, then loses at the swap. */
   @Test
-  void aFailedSwapAfterTheCandidateWriteLeavesThatFileUnreachable() {
+  void aFailedSwapAfterTheCandidateWriteLeavesThatFileUnreachable()
+      throws ViewSourceDialectMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureBase();
     Set<Path> filesBeforeLosingAttempt = new HashSet<>(harness.metadataFiles());
@@ -294,7 +295,11 @@ public class ViewCommitEngineConcurrencyTest {
         .getHouseTableRepository()
         .runOnceBeforeNextCas(
             () -> {
-              interloper.set(harness.getViewCommitEngine().commit(interloperIntent));
+              try {
+                interloper.set(harness.getViewCommitEngine().commit(interloperIntent));
+              } catch (ViewSourceDialectMismatchException e) {
+                Assertions.fail(e);
+              }
               pointerAfterInterloper.set(
                   harness.getHouseTableRepository().peek(DB, VIEW).orElse(null));
             });
@@ -416,7 +421,8 @@ public class ViewCommitEngineConcurrencyTest {
 
   /** A stale captured base whose row was deleted before entry loses at the swap. */
   @Test
-  void aStaleCapturedReplaceLosesWhenItsBaseWasDeletedBeforeEntry() {
+  void aStaleCapturedReplaceLosesWhenItsBaseWasDeletedBeforeEntry()
+      throws ViewSourceDialectMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureBase();
     ViewCommitIntent loser = changedReplaceIntentOf(base);
@@ -441,7 +447,8 @@ public class ViewCommitEngineConcurrencyTest {
 
   /** A stale captured base deleted and recreated as a distinct C before entry loses at the swap. */
   @Test
-  void aStaleCapturedReplaceLosesWhenItsBaseWasDeletedAndRecreatedBeforeEntry() {
+  void aStaleCapturedReplaceLosesWhenItsBaseWasDeletedAndRecreatedBeforeEntry()
+      throws ViewSourceDialectMismatchException {
     harness.getViewCommitEngine().commit(ViewTestFixtures.createIntent(root, null));
     HouseTable base = captureBase();
     ViewCommitIntent loser = changedReplaceIntentOf(base);

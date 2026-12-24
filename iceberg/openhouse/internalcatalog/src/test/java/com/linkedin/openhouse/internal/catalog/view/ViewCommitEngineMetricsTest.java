@@ -118,7 +118,7 @@ class ViewCommitEngineMetricsTest {
   }
 
   @Test
-  void createTimesWriteAndPublicationWithoutReading() {
+  void createTimesWriteAndPublicationWithoutReading() throws ViewSourceDialectMismatchException {
     ViewCommitResult result = engine.commit(ViewTestFixtures.createIntent(root, null));
     assertEquals(storedRow.getTableLocation(), result.getPointer().getMetadataLocation());
     assertTimer("commit_latency", 1, 21);
@@ -134,7 +134,8 @@ class ViewCommitEngineMetricsTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void replacementsTimeSingleCapturedReadAndWriteOnlyWhenChanged(boolean changed) {
+  void replacementsTimeSingleCapturedReadAndWriteOnlyWhenChanged(boolean changed)
+      throws ViewSourceDialectMismatchException {
     createAndReset();
     HouseTable captured = storedRow;
     ViewCommitResult result =
@@ -166,7 +167,7 @@ class ViewCommitEngineMetricsTest {
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void replacementReadFailureRecordsCommitAndReadWithoutWritingOrPublishing(
-      boolean failInFileCreation) {
+      boolean failInFileCreation) throws ViewSourceDialectMismatchException {
     createAndReset();
     IllegalStateException failure = new IllegalStateException("read failed");
     if (failInFileCreation) {
@@ -234,7 +235,8 @@ class ViewCommitEngineMetricsTest {
 
   @ParameterizedTest
   @CsvSource({"false,false", "false,true", "true,false", "true,true"})
-  void publicationFailuresRetainTranslationAndSingleAttempt(boolean unknown, boolean create) {
+  void publicationFailuresRetainTranslationAndSingleAttempt(boolean unknown, boolean create)
+      throws ViewSourceDialectMismatchException {
     createAndReset();
     RuntimeException failure =
         unknown
@@ -287,7 +289,7 @@ class ViewCommitEngineMetricsTest {
     verifyNoInteractions(repository, fileIOManager, codec);
   }
 
-  private void createAndReset() {
+  private void createAndReset() throws ViewSourceDialectMismatchException {
     engine.commit(ViewTestFixtures.createIntent(root, null));
     registry.clear();
     clearInvocations(repository, fileIOManager, fileIO, codec);

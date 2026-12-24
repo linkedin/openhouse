@@ -76,11 +76,13 @@ public class ViewCommitEngineImpl implements ViewCommitEngine {
   private final MetricsReporter metricsReporter;
 
   @Override
-  public ViewCommitResult commit(ViewCommitIntent intent) {
+  public ViewCommitResult commit(ViewCommitIntent intent)
+      throws ViewSourceDialectMismatchException {
     return metricsReporter.executeWithStats(() -> commitInternal(intent), VIEW_COMMIT_LATENCY);
   }
 
-  private ViewCommitResult commitInternal(ViewCommitIntent intent) {
+  private ViewCommitResult commitInternal(ViewCommitIntent intent)
+      throws ViewSourceDialectMismatchException {
     requireCreateFlag(intent);
     // Create rejects supplied system fields; updates must echo them unchanged.
     if (intent.getIsCreate()) {
@@ -215,7 +217,8 @@ public class ViewCommitEngineImpl implements ViewCommitEngine {
     return CatalogConstants.ENTITY_TYPE_VIEW.equals(entityType);
   }
 
-  private static void requireSourceDialectMatches(ViewCommitIntent intent, ViewMetadata current) {
+  private static void requireSourceDialectMatches(ViewCommitIntent intent, ViewMetadata current)
+      throws ViewSourceDialectMismatchException {
     String currentSourceDialect = current.properties().get(ViewSystemProperties.SOURCE_DIALECT);
     if (isBlank(currentSourceDialect)) {
       throw new IllegalStateException(
@@ -228,7 +231,8 @@ public class ViewCommitEngineImpl implements ViewCommitEngine {
     }
   }
 
-  private ViewCommitResult replace(ViewCommitIntent intent) {
+  private ViewCommitResult replace(ViewCommitIntent intent)
+      throws ViewSourceDialectMismatchException {
     HouseTable row = intent.getBaseRow();
     if (row == null || !isView(row.getEntityType())) {
       throw new NoSuchViewException(
