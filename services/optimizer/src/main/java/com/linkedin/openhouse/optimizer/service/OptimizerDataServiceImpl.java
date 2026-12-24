@@ -39,7 +39,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -121,54 +120,53 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
       HistoryStatusDto status,
       String failureReason,
       @NonNull List<MetricDto> metrics) {
-    return recordOnce(
-        operationId,
-        tx ->
-            operationsRepository
-                .findById(operationId)
-                .map(row -> completeOperation(tx, row, status, failureReason, metrics)));
-  }
-
-  private TableOperationsHistoryDto completeOperation(
-      TransactionStatus tx,
-      TableOperationsRow row,
-      HistoryStatusDto status,
-      String failureReason,
-      List<MetricDto> metrics) {
-    boolean succeeded = status == HistoryStatusDto.SUCCESS;
-    Instant completedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
-    OperationTypeDto operationType = OperationTypeDto.fromDb(row.getOperationType());
-    TableOperationsHistoryDto history =
-        TableOperationsHistoryDto.builder()
-            .id(row.getId())
-            .tableUuid(row.getTableUuid())
-            .databaseName(row.getDatabaseName())
-            .tableName(row.getTableName())
-            .operationType(operationType)
-            .completedAt(completedAt)
-            .status(status)
-            .failureReason(succeeded ? null : boundFailureReason(failureReason))
-            .build();
-    Optional<TableOperationsHistoryDto> replay = insertOrReplay(tx, history);
-    if (replay.isPresent()) {
-      return replay.get();
+    try {
+      return transactions.execute(
+          tx -> {
+            Optional<TableOperationsRow> operation = operationsRepository.findById(operationId);
+            if (operation.isEmpty()) {
+              return Optional.empty();
+            }
+            TableOperationsRow row = operation.get();
+            boolean succeeded = status == HistoryStatusDto.SUCCESS;
+            Instant completedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+            OperationTypeDto operationType = OperationTypeDto.fromDb(row.getOperationType());
+            TableOperationsHistoryDto history =
+                TableOperationsHistoryDto.builder()
+                    .id(row.getId())
+                    .tableUuid(row.getTableUuid())
+                    .databaseName(row.getDatabaseName())
+                    .tableName(row.getTableName())
+                    .operationType(operationType)
+                    .completedAt(completedAt)
+                    .status(status)
+                    .failureReason(succeeded ? null : boundFailureReason(failureReason))
+                    .build();
+            Optional<TableOperationsHistoryDto> replay = insertOrReplay(tx, history);
+            if (replay.isPresent()) {
+              return replay;
+            }
+            analyzerRunner
+                .nextEligibleAt(operationType, completedAt, succeeded, row.getAttempts())
+                .ifPresent(
+                    nextEligibleAt ->
+                        operationsRepository.save(
+                            row.toBuilder().nextEligibleAt(nextEligibleAt).build()));
+            List<TableMetricDto> enriched =
+                metrics.stream()
+                    .map(obs -> enrichMetric(row, operationType, completedAt, obs))
+                    .collect(Collectors.toList());
+            if (!enriched.isEmpty()) {
+              metricsRepository.upsertAll(
+                  enriched.stream().map(TableMetricDto::toRow).collect(Collectors.toList()));
+              eventPublisher.publishEvent(
+                  new AfterCommitMetricsListener.TableMetricsCommittedEvent(enriched));
+            }
+            return Optional.of(history);
+          });
+    } catch (HistoryInsertFailure failure) {
+      return Optional.of(recordedResult(operationId, failure));
     }
-    analyzerRunner
-        .nextEligibleAt(operationType, completedAt, succeeded, row.getAttempts())
-        .ifPresent(
-            nextEligibleAt ->
-                operationsRepository.save(row.toBuilder().nextEligibleAt(nextEligibleAt).build()));
-    List<TableMetricDto> enriched =
-        metrics.stream()
-            .map(obs -> enrichMetric(row, operationType, completedAt, obs))
-            .collect(Collectors.toList());
-    if (!enriched.isEmpty()) {
-      metricsRepository.upsertAll(
-          enriched.stream().map(TableMetricDto::toRow).collect(Collectors.toList()));
-      eventPublisher.publishEvent(
-          new AfterCommitMetricsListener.TableMetricsCommittedEvent(enriched));
-    }
-    return history;
   }
 
   TableMetricDto enrichMetric(
@@ -327,8 +325,11 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
         history.getCompletedAt() != null ? history.getCompletedAt() : Instant.now();
     TableOperationsHistoryDto result =
         history.toBuilder().completedAt(completedAt.truncatedTo(ChronoUnit.MICROS)).build();
-    return recordOnce(result.getId(), tx -> Optional.of(insertOrReplay(tx, result).orElse(result)))
-        .orElseThrow();
+    try {
+      return transactions.execute(tx -> insertOrReplay(tx, result).orElse(result));
+    } catch (HistoryInsertFailure failure) {
+      return recordedResult(result.getId(), failure);
+    }
   }
 
   private Optional<TableOperationsHistoryDto> insertOrReplay(
@@ -353,16 +354,13 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
     return Optional.empty();
   }
 
-  private Optional<TableOperationsHistoryDto> recordOnce(
-      String operationId, TransactionCallback<Optional<TableOperationsHistoryDto>> write) {
-    try {
-      return transactions.execute(write);
-    } catch (HistoryInsertFailure failure) {
-      // The failed transaction has rolled back. Only a stored result proves this was a replay.
-      TableOperationsHistoryRow recorded =
-          historyRepository.findById(operationId).orElseThrow(() -> failure);
-      return Optional.of(TableOperationsHistoryDto.fromRow(recorded));
-    }
+  private TableOperationsHistoryDto recordedResult(
+      String operationId, HistoryInsertFailure failure) {
+    // Only a result found after rollback proves the failed insert was a replay.
+    return historyRepository
+        .findById(operationId)
+        .map(TableOperationsHistoryDto::fromRow)
+        .orElseThrow(() -> failure);
   }
 
   private static final class HistoryInsertFailure extends DataIntegrityViolationException {
