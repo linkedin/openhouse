@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.optimizer.scheduler;
 
+import com.linkedin.openhouse.optimizer.metrics.OperationEventSink;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
@@ -18,7 +19,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
  * JPA pool, etc.) so the k8s CronJob pod terminates cleanly with a status reflecting reality.
  */
 @Slf4j
-@SpringBootApplication
+@SpringBootApplication(
+    scanBasePackageClasses = {SchedulerApplication.class, OperationEventSink.class})
 @EntityScan(basePackages = "com.linkedin.openhouse.optimizer.db")
 @EnableJpaRepositories(basePackages = "com.linkedin.openhouse.optimizer.repository")
 public class SchedulerApplication implements CommandLineRunner, ExitCodeGenerator {

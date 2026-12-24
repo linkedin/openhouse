@@ -10,6 +10,7 @@ import com.linkedin.openhouse.optimizer.metrics.TableMetricSpec;
 import com.linkedin.openhouse.optimizer.metrics.TableMetrics;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.MetricDto;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.model.TableDto;
@@ -26,7 +27,11 @@ import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -99,6 +104,8 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
     this.meterRegistryProvider = meterRegistryProvider;
   }
 
+  static final int MAX_FAILURE_STACK_TRACE_LENGTH = 4096;
+
   // --- TableOperations ---
 
   @Override
@@ -129,6 +136,7 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
       String operationId,
       HistoryStatusDto status,
       String failureReason,
+      String failureStackTrace,
       @NonNull List<MetricDto> metrics) {
     try {
       return transactions.execute(
@@ -162,23 +170,46 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
                     nextEligibleAt ->
                         operationsRepository.save(
                             row.toBuilder().nextEligibleAt(nextEligibleAt).build()));
-            List<TableMetricDto> enriched =
-                metrics.stream()
-                    .filter(obs -> isValidForRegisteredSeries(row, operationType, obs))
-                    .map(obs -> enrichMetric(row, operationType, completedAt, obs))
-                    .collect(Collectors.toList());
-            List<TableMetricDto> stateRows =
-                enriched.stream()
-                    .filter(o -> !TableMetrics.isRunMetric(o.getMetric()))
-                    .collect(Collectors.toList());
-            if (!stateRows.isEmpty()) {
+            List<TableMetricDto> stateTableMetrics = new ArrayList<>();
+            Map<String, Double> runMetrics = new LinkedHashMap<>();
+            for (MetricDto obs : metrics) {
+              if (TableMetrics.isRunMetric(obs.getMetric())) {
+                if (obs.getValue() != null) {
+                  runMetrics.put(TableMetrics.stripRunPrefix(obs.getMetric()), obs.getValue());
+                }
+              } else if (isValidForRegisteredSeries(row, operationType, obs)) {
+                stateTableMetrics.add(enrichMetric(row, operationType, completedAt, obs));
+              }
+            }
+            if (!stateTableMetrics.isEmpty()) {
               metricsRepository.upsertAll(
-                  stateRows.stream().map(TableMetricDto::toRow).collect(Collectors.toList()));
-            }
-            if (!enriched.isEmpty()) {
+                  stateTableMetrics.stream()
+                      .map(TableMetricDto::toRow)
+                      .collect(Collectors.toList()));
               eventPublisher.publishEvent(
-                  new AfterCommitMetricsListener.TableMetricsCommittedEvent(enriched));
+                  new AfterCommitMetricsListener.TableMetricsCommittedEvent(stateTableMetrics));
             }
+            OperationEventDto event =
+                OperationEventDto.builder()
+                    .cluster(clusterName)
+                    .operationId(row.getId())
+                    .tableUuid(row.getTableUuid())
+                    .databaseName(row.getDatabaseName())
+                    .tableName(row.getTableName())
+                    .operationType(operationType.name())
+                    .eventType(
+                        succeeded
+                            ? OperationEventDto.EventType.SUCCEEDED
+                            : OperationEventDto.EventType.FAILED)
+                    .eventTime(completedAt)
+                    .jobId(row.getJobId())
+                    .attempts(row.getAttempts())
+                    .failureReason(history.getFailureReason())
+                    .failureStackTrace(succeeded ? null : boundStackTrace(failureStackTrace))
+                    .runMetrics(
+                        runMetrics.isEmpty() ? null : Collections.unmodifiableMap(runMetrics))
+                    .build();
+            eventPublisher.publishEvent(event);
             return Optional.of(history);
           });
     } catch (HistoryInsertFailure failure) {
@@ -423,5 +454,12 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
     return historyRepository.find(tableUuid, PageRequest.of(0, limit)).stream()
         .map(TableOperationsHistoryDto::fromRow)
         .collect(Collectors.toList());
+  }
+
+  private static String boundStackTrace(String stackTrace) {
+    if (stackTrace == null || stackTrace.length() <= MAX_FAILURE_STACK_TRACE_LENGTH) {
+      return stackTrace;
+    }
+    return stackTrace.substring(0, MAX_FAILURE_STACK_TRACE_LENGTH);
   }
 }

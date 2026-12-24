@@ -2,6 +2,8 @@ package com.linkedin.openhouse.jobs.spark;
 
 import com.linkedin.openhouse.jobs.spark.optimizer.TableMetricRecord;
 import com.linkedin.openhouse.optimizer.client.model.TableMetric;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -22,26 +24,38 @@ import java.util.stream.Collectors;
 public final class TableOperationResult {
 
   static final int MAX_FAILURE_REASON_LENGTH = 1024;
+  static final int MAX_FAILURE_STACK_TRACE_LENGTH = 4096;
 
   private final String failureReason;
+  private final String failureStackTrace;
   private final List<TableMetric> metrics;
 
   private TableOperationResult(
-      String failureReason, List<TableMetric> apiTableMetrics, boolean alreadyConverted) {
+      String failureReason,
+      String failureStackTrace,
+      List<TableMetric> apiTableMetrics,
+      boolean alreadyConverted) {
     this.failureReason = failureReason;
+    this.failureStackTrace = failureStackTrace;
     this.metrics =
         apiTableMetrics == null || apiTableMetrics.isEmpty()
             ? Collections.emptyList()
             : Collections.unmodifiableList(apiTableMetrics);
   }
 
-  private TableOperationResult(String failureReason, List<? extends TableMetricRecord> metrics) {
+  private TableOperationResult(
+      String failureReason, String failureStackTrace, List<? extends TableMetricRecord> metrics) {
     this(
         failureReason,
+        failureStackTrace,
         metrics == null || metrics.isEmpty()
             ? Collections.emptyList()
             : metrics.stream().map(TableMetricRecord::toApiModel).collect(Collectors.toList()),
         true);
+  }
+
+  private TableOperationResult(String failureReason, List<? extends TableMetricRecord> metrics) {
+    this(failureReason, null, metrics);
   }
 
   public static TableOperationResult success() {
@@ -66,7 +80,17 @@ public final class TableOperationResult {
     if (reason.length() > MAX_FAILURE_REASON_LENGTH) {
       reason = reason.substring(0, MAX_FAILURE_REASON_LENGTH);
     }
-    return new TableOperationResult(reason, Collections.emptyList());
+    return new TableOperationResult(reason, formatStackTrace(t), Collections.emptyList());
+  }
+
+  private static String formatStackTrace(Throwable t) {
+    StringWriter sw = new StringWriter();
+    t.printStackTrace(new PrintWriter(sw));
+    String trace = sw.toString();
+    if (trace.length() > MAX_FAILURE_STACK_TRACE_LENGTH) {
+      return trace.substring(0, MAX_FAILURE_STACK_TRACE_LENGTH);
+    }
+    return trace;
   }
 
   public boolean isSuccess() {
@@ -76,6 +100,13 @@ public final class TableOperationResult {
   /** The failure reason ({@code ExceptionClass: message}), or empty for a success. */
   public Optional<String> failureReason() {
     return Optional.ofNullable(failureReason);
+  }
+
+  /**
+   * Truncated stack trace for a failure (up to {@link #MAX_FAILURE_STACK_TRACE_LENGTH}), or empty.
+   */
+  public Optional<String> failureStackTrace() {
+    return Optional.ofNullable(failureStackTrace);
   }
 
   /** Optional generic {@code (metric, value, unit)} observations collected by the worker. */
@@ -97,6 +128,6 @@ public final class TableOperationResult {
     for (TableMetricRecord record : additional) {
       merged.add(record.toApiModel());
     }
-    return new TableOperationResult(this.failureReason, merged, true);
+    return new TableOperationResult(this.failureReason, this.failureStackTrace, merged, true);
   }
 }

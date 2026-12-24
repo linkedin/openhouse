@@ -16,6 +16,22 @@ import org.springframework.transaction.annotation.Transactional;
 /** Spring Data JPA repository for {@code table_operations} rows in the optimizer DB. */
 public interface TableOperationsRepository extends JpaRepository<TableOperationsRow, String> {
 
+  /** Expire only the observed claim, before a completion, a new job id or another expiry wins. */
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "UPDATE TableOperationsRow r SET r.nextEligibleAt = :retryAt "
+          + "WHERE r.id = :id AND r.scheduledAt = :claimedAt AND r.nextEligibleAt IS NULL "
+          + "AND r.status IN (com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULING, "
+          + "com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED) "
+          + "AND (r.jobId = :jobId OR (r.jobId IS NULL AND :jobId IS NULL)) "
+          + "AND NOT EXISTS (SELECT h.id FROM TableOperationsHistoryRow h WHERE h.id = :id)")
+  int recordExpiry(
+      @Param("id") String id,
+      @Param("claimedAt") Instant claimedAt,
+      @Param("jobId") String jobId,
+      @Param("retryAt") Instant retryAt);
+
   /**
    * Return the table's recent <i>submissions</i> for an operation type — rows that reached {@code
    * SCHEDULED} (i.e. carry a {@code scheduledAt}) — newest first by submission time. Because a

@@ -13,7 +13,7 @@ public final class TableMetrics {
   /** Bytes due for removal under the table's policy (retention, expired snapshots, or orphans). */
   public static final String DUE_BYTES = "due_bytes";
 
-  /** Per-run telemetry is published to external sinks, never stored as current table state. */
+  /** The worker's {@code run.*} measurements go on the operation event, not in table state. */
   public static final String RUN_METRIC_PREFIX = "run.";
 
   /**
@@ -31,6 +31,11 @@ public final class TableMetrics {
   /** Returns true if {@code metric} is an append-only per-run telemetry metric. */
   public static boolean isRunMetric(String metric) {
     return metric != null && metric.startsWith(RUN_METRIC_PREFIX);
+  }
+
+  /** Strips {@link #RUN_METRIC_PREFIX} from a run metric name. */
+  public static String stripRunPrefix(String metric) {
+    return isRunMetric(metric) ? metric.substring(RUN_METRIC_PREFIX.length()) : metric;
   }
 
   private TableMetrics() {}
