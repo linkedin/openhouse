@@ -13,6 +13,9 @@ public final class TableMetrics {
   /** Bytes due for removal under the table's policy (retention, expired snapshots, or orphans). */
   public static final String DUE_BYTES = "due_bytes";
 
+  /** Per-run telemetry is published to external sinks, never stored as current table state. */
+  public static final String RUN_METRIC_PREFIX = "run.";
+
   /**
    * Common unit strings. The wire and storage contract accepts any non-blank unit string, except
    * that a series registered via {@link TableMetricSpec} accepts only its own unit.
@@ -23,6 +26,12 @@ public final class TableMetrics {
   public static final String UNIT_BYTES = "bytes";
   public static final String UNIT_COUNT = "count";
   public static final String UNIT_RATIO = "ratio";
+  public static final String UNIT_MB_SEC = "mb_sec";
+
+  /** Returns true if {@code metric} is an append-only per-run telemetry metric. */
+  public static boolean isRunMetric(String metric) {
+    return metric != null && metric.startsWith(RUN_METRIC_PREFIX);
+  }
 
   private TableMetrics() {}
 }

@@ -2,6 +2,7 @@ package com.linkedin.openhouse.jobs.spark;
 
 import com.linkedin.openhouse.jobs.spark.optimizer.TableMetricRecord;
 import com.linkedin.openhouse.optimizer.client.model.TableMetric;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -25,13 +26,22 @@ public final class TableOperationResult {
   private final String failureReason;
   private final List<TableMetric> metrics;
 
-  private TableOperationResult(String failureReason, List<? extends TableMetricRecord> metrics) {
+  private TableOperationResult(
+      String failureReason, List<TableMetric> apiTableMetrics, boolean alreadyConverted) {
     this.failureReason = failureReason;
     this.metrics =
+        apiTableMetrics == null || apiTableMetrics.isEmpty()
+            ? Collections.emptyList()
+            : Collections.unmodifiableList(apiTableMetrics);
+  }
+
+  private TableOperationResult(String failureReason, List<? extends TableMetricRecord> metrics) {
+    this(
+        failureReason,
         metrics == null || metrics.isEmpty()
             ? Collections.emptyList()
-            : Collections.unmodifiableList(
-                metrics.stream().map(TableMetricRecord::toApiModel).collect(Collectors.toList()));
+            : metrics.stream().map(TableMetricRecord::toApiModel).collect(Collectors.toList()),
+        true);
   }
 
   public static TableOperationResult success() {
@@ -71,5 +81,22 @@ public final class TableOperationResult {
   /** Optional generic {@code (metric, value, unit)} observations collected by the worker. */
   public List<TableMetric> metrics() {
     return metrics;
+  }
+
+  /**
+   * Returns a copy of this result with {@code additional} observations appended (for example,
+   * per-table {@code run.*} compute/I/O telemetry attached to both success and failure callbacks).
+   */
+  public TableOperationResult withAdditionalTableMetrics(
+      List<? extends TableMetricRecord> additional) {
+    if (additional == null || additional.isEmpty()) {
+      return this;
+    }
+    List<TableMetric> merged = new ArrayList<>(this.metrics.size() + additional.size());
+    merged.addAll(this.metrics);
+    for (TableMetricRecord record : additional) {
+      merged.add(record.toApiModel());
+    }
+    return new TableOperationResult(this.failureReason, merged, true);
   }
 }
