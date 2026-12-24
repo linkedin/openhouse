@@ -86,7 +86,8 @@ public class ViewsController {
   @Secured(value = Privileges.Privilege.AUTHENTICATED_VIEWS_OPS)
   public ResponseEntity<GetViewResponseBody> getView(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
-      @Parameter(description = "View ID", required = true) @PathVariable String viewId) {
+      @Parameter(description = "View ID", required = true) @PathVariable String viewId)
+      throws ViewRequestValidationFailureException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetViewResponseBody> apiResponse =
         viewsApiHandler.getView(databaseId, viewId, extractAuthenticatedUserPrincipal());
@@ -142,7 +143,8 @@ public class ViewsController {
                       + " omit for the default sort. Any other value is rejected with 400.")
           @RequestParam(name = "sortBy", required = false)
           String sortBy,
-      HttpServletRequest request) {
+      HttpServletRequest request)
+      throws ViewRequestValidationFailureException {
 
     rejectUnsupportedPageParameter(request);
 
@@ -155,7 +157,8 @@ public class ViewsController {
   }
 
   /** Reject page explicitly so Spring cannot silently ignore it and return the first page. */
-  private static void rejectUnsupportedPageParameter(HttpServletRequest request) {
+  private static void rejectUnsupportedPageParameter(HttpServletRequest request)
+      throws ViewRequestValidationFailureException {
     // A bare ?page can have a null value, so check key presence.
     if (request.getParameterMap().containsKey(UNSUPPORTED_PAGE_PARAMETER)) {
       throw new ViewRequestValidationFailureException(
@@ -169,7 +172,8 @@ public class ViewsController {
    * @param viewId the URL view identifier, or null for POST
    */
   private static void rejectIdentifierMismatch(
-      String databaseId, String viewId, CreateUpdateViewRequestBody requestBody) {
+      String databaseId, String viewId, CreateUpdateViewRequestBody requestBody)
+      throws ViewRequestValidationFailureException {
     if (requestBody == null) {
       return;
     }
@@ -229,7 +233,8 @@ public class ViewsController {
               required = true,
               schema = @Schema(implementation = CreateUpdateViewRequestBody.class))
           @RequestBody
-          CreateUpdateViewRequestBody createUpdateViewRequestBody) {
+          CreateUpdateViewRequestBody createUpdateViewRequestBody)
+      throws ViewRequestValidationFailureException {
 
     rejectIdentifierMismatch(databaseId, null, createUpdateViewRequestBody);
 
@@ -282,7 +287,8 @@ public class ViewsController {
               required = true,
               schema = @Schema(implementation = CreateUpdateViewRequestBody.class))
           @RequestBody
-          CreateUpdateViewRequestBody createUpdateViewRequestBody) {
+          CreateUpdateViewRequestBody createUpdateViewRequestBody)
+      throws ViewRequestValidationFailureException {
 
     rejectIdentifierMismatch(databaseId, viewId, createUpdateViewRequestBody);
 
@@ -323,7 +329,8 @@ public class ViewsController {
   @Secured(value = Privileges.Privilege.AUTHENTICATED_VIEWS_OPS)
   public ResponseEntity<Void> deleteView(
       @Parameter(description = "Database ID", required = true) @PathVariable String databaseId,
-      @Parameter(description = "View ID", required = true) @PathVariable String viewId) {
+      @Parameter(description = "View ID", required = true) @PathVariable String viewId)
+      throws ViewRequestValidationFailureException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         viewsApiHandler.deleteView(databaseId, viewId, extractAuthenticatedUserPrincipal());

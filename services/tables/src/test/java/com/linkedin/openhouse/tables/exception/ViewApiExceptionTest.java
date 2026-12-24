@@ -1,5 +1,6 @@
 package com.linkedin.openhouse.tables.exception;
 
+import com.linkedin.openhouse.common.api.spec.ErrorResponseBody;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -8,6 +9,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 
 /**
  * Construction-time invariants of the views exception hierarchy.
@@ -108,6 +110,26 @@ public class ViewApiExceptionTest {
     Assertions.assertEquals("first reason; second reason", exception.getMessage());
     Assertions.assertEquals(ViewErrorCode.UNSUPPORTED_VIEW_DIALECT, exception.getErrorCode());
     Assertions.assertEquals(HttpStatus.BAD_REQUEST, exception.getHttpStatus());
+  }
+
+  @Test
+  public void viewExceptionHandlerMapsValidationFailureToBadRequestWithoutCauseOrStacktrace() {
+    ViewExceptionHandler handler = new ViewExceptionHandler();
+    ViewRequestValidationFailureException exception =
+        new ViewRequestValidationFailureException(
+            ViewValidationErrorCode.INVALID_VIEW_DEFINITION, "viewId : cannot be empty");
+
+    ResponseEntity<ErrorResponseBody> response =
+        handler.handleViewRequestValidationFailure(exception);
+
+    Assertions.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+    ErrorResponseBody body = response.getBody();
+    Assertions.assertNotNull(body);
+    Assertions.assertEquals(HttpStatus.BAD_REQUEST, body.getStatus());
+    Assertions.assertEquals(HttpStatus.BAD_REQUEST.getReasonPhrase(), body.getError());
+    Assertions.assertEquals("viewId : cannot be empty", body.getMessage());
+    Assertions.assertNull(body.getCause());
+    Assertions.assertNull(body.getStacktrace());
   }
 
   private static Set<String> setOf(String... values) {

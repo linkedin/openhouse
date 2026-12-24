@@ -33,6 +33,7 @@ import com.linkedin.openhouse.tables.audit.model.ViewOperationType;
 import com.linkedin.openhouse.tables.controller.ViewsController;
 import com.linkedin.openhouse.tables.exception.ViewApiException;
 import com.linkedin.openhouse.tables.exception.ViewErrorCode;
+import com.linkedin.openhouse.tables.exception.ViewExceptionHandler;
 import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
 import com.linkedin.openhouse.tables.exception.ViewValidationErrorCode;
 import com.linkedin.openhouse.tables.mock.MockViewsApiHandler;
@@ -44,8 +45,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Metrics;
 import java.time.Instant;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -129,7 +128,7 @@ public class ViewsApiHandlerAuditTest {
   public void setup() throws Exception {
     mvc =
         MockMvcBuilders.standaloneSetup(viewsController)
-            .setControllerAdvice(openHouseExceptionHandler)
+            .setControllerAdvice(new ViewExceptionHandler(), openHouseExceptionHandler)
             .addInterceptors(new DummyTokenInterceptor())
             .addFilter(new CachingRequestBodyFilter())
             .build();
@@ -144,6 +143,11 @@ public class ViewsApiHandlerAuditTest {
 
   // --- Success: the original response is returned, and its pointer is the one audited ---
 
+  @FunctionalInterface
+  interface HandlerCall {
+    ApiResponse<?> invoke(ViewsApiHandler handler) throws ViewRequestValidationFailureException;
+  }
+
   static Stream<Arguments> successfulWrites() {
     CreateUpdateViewRequestBody request = ViewModelConstants.fullyPopulatedRequest();
     return Stream.of(
@@ -151,25 +155,22 @@ public class ViewsApiHandlerAuditTest {
             "POST",
             HttpStatus.CREATED,
             ViewOperationType.CREATE,
-            (Function<ViewsApiHandler, ApiResponse<?>>)
-                handler -> handler.createView(request, METHOD_PRINCIPAL)),
+            (HandlerCall) handler -> handler.createView(request, METHOD_PRINCIPAL)),
         Arguments.of(
             "PUT creating",
             HttpStatus.CREATED,
             ViewOperationType.CREATE,
-            (Function<ViewsApiHandler, ApiResponse<?>>)
-                handler -> handler.updateView(request, METHOD_PRINCIPAL)),
+            (HandlerCall) handler -> handler.updateView(request, METHOD_PRINCIPAL)),
         Arguments.of(
             "PUT replacing",
             HttpStatus.OK,
             ViewOperationType.REPLACE,
-            (Function<ViewsApiHandler, ApiResponse<?>>)
-                handler -> handler.updateView(request, METHOD_PRINCIPAL)),
+            (HandlerCall) handler -> handler.updateView(request, METHOD_PRINCIPAL)),
         Arguments.of(
             "DELETE",
             HttpStatus.NO_CONTENT,
             ViewOperationType.DROP,
-            (Function<ViewsApiHandler, ApiResponse<?>>)
+            (HandlerCall)
                 handler ->
                     handler.deleteView(
                         ViewModelConstants.DATABASE_ID,
@@ -188,10 +189,8 @@ public class ViewsApiHandlerAuditTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("successfulWrites")
   public void successReturnsTheOriginalResponseAndAuditsItsPointer(
-      String route,
-      HttpStatus status,
-      ViewOperationType expectedType,
-      Function<ViewsApiHandler, ApiResponse<?>> call) {
+      String route, HttpStatus status, ViewOperationType expectedType, HandlerCall call)
+      throws ViewRequestValidationFailureException {
     boolean drop = expectedType == ViewOperationType.DROP;
     ApiResponse<?> original =
         ApiResponse.builder()
@@ -212,7 +211,7 @@ public class ViewsApiHandlerAuditTest {
         "Precondition: the response pointer differs from the request's base pointer.");
 
     Instant before = Instant.now();
-    ApiResponse<?> returned = call.apply(advisedHandler);
+    ApiResponse<?> returned = call.invoke(advisedHandler);
     Instant after = Instant.now();
 
     assertSame(original, returned);
@@ -259,6 +258,9 @@ public class ViewsApiHandlerAuditTest {
       Throwable failure, String expectedCode, String expectedMessage) {
     script.outcome =
         () -> {
+          if (failure instanceof ViewRequestValidationFailureException) {
+            throw (ViewRequestValidationFailureException) failure;
+          }
           throw unchecked(failure);
         };
 
@@ -325,7 +327,7 @@ public class ViewsApiHandlerAuditTest {
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   public void sinkFailureIsContainedWithOneAttemptAFixedDiagnosticAndTheFailedAuditMetric(
-      boolean handlerFails) {
+      boolean handlerFails) throws ViewRequestValidationFailureException {
     assertTrue(
         Metrics.globalRegistry.getRegistries().contains(meterRegistry),
         "Precondition: this context's meter registry backs the global registry.");
@@ -511,9 +513,14 @@ public class ViewsApiHandlerAuditTest {
     return (RuntimeException) failure;
   }
 
+  @FunctionalInterface
+  interface ScriptOutcome {
+    ApiResponse<?> get() throws ViewRequestValidationFailureException;
+  }
+
   /** The outcome every write of the scripted handler produces next. */
   static class Script {
-    private volatile Supplier<ApiResponse<?>> outcome;
+    private volatile ScriptOutcome outcome;
     private volatile Instant handlerEntry;
   }
 
@@ -539,23 +546,26 @@ public class ViewsApiHandlerAuditTest {
 
     @Override
     public ApiResponse<GetViewResponseBody> createView(
-        CreateUpdateViewRequestBody requestBody, String actingPrincipal) {
+        CreateUpdateViewRequestBody requestBody, String actingPrincipal)
+        throws ViewRequestValidationFailureException {
       return next();
     }
 
     @Override
     public ApiResponse<GetViewResponseBody> updateView(
-        CreateUpdateViewRequestBody requestBody, String actingPrincipal) {
+        CreateUpdateViewRequestBody requestBody, String actingPrincipal)
+        throws ViewRequestValidationFailureException {
       return next();
     }
 
     @Override
-    public ApiResponse<Void> deleteView(String databaseId, String viewId, String actingPrincipal) {
+    public ApiResponse<Void> deleteView(String databaseId, String viewId, String actingPrincipal)
+        throws ViewRequestValidationFailureException {
       return next();
     }
 
     @SuppressWarnings("unchecked")
-    private <T> ApiResponse<T> next() {
+    private <T> ApiResponse<T> next() throws ViewRequestValidationFailureException {
       script.handlerEntry = Instant.now();
       return (ApiResponse<T>) script.outcome.get();
     }

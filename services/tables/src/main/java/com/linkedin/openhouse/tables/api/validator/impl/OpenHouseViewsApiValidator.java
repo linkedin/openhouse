@@ -89,7 +89,8 @@ public class OpenHouseViewsApiValidator implements ViewsApiValidator {
   }
 
   @Override
-  public void validateGetView(String databaseId, String viewId) {
+  public void validateGetView(String databaseId, String viewId)
+      throws ViewRequestValidationFailureException {
     ViewValidationFailures failures = new ViewValidationFailures();
     validateDatabaseId(databaseId, failures);
     validateViewId(viewId, failures);
@@ -106,7 +107,8 @@ public class OpenHouseViewsApiValidator implements ViewsApiValidator {
       "sortBy : does not support multiple sort fields or directions";
 
   @Override
-  public void validateGetAllViews(String databaseId, String pageToken, int size, String sortBy) {
+  public void validateGetAllViews(String databaseId, String pageToken, int size, String sortBy)
+      throws ViewRequestValidationFailureException {
     ViewValidationFailures failures = new ViewValidationFailures();
     validateDatabaseId(databaseId, failures);
     // A blank token must not silently restart the listing.
@@ -124,7 +126,8 @@ public class OpenHouseViewsApiValidator implements ViewsApiValidator {
   }
 
   @Override
-  public void validateCreateView(CreateUpdateViewRequestBody requestBody) {
+  public void validateCreateView(CreateUpdateViewRequestBody requestBody)
+      throws ViewRequestValidationFailureException {
     ViewValidationFailures failures = new ViewValidationFailures();
     validateBody(requestBody, failures, ValidationMode.CREATE);
     // POST distinguishes only "supplied" from "omitted": a supplied-but-blank token is a value the
@@ -135,7 +138,8 @@ public class OpenHouseViewsApiValidator implements ViewsApiValidator {
   }
 
   @Override
-  public void validateUpdateView(CreateUpdateViewRequestBody requestBody) {
+  public void validateUpdateView(CreateUpdateViewRequestBody requestBody)
+      throws ViewRequestValidationFailureException {
     ViewValidationFailures failures = new ViewValidationFailures();
     // The initial token uses create rules; otherwise PUT may be a replace or a property update.
     validateBody(
@@ -150,7 +154,8 @@ public class OpenHouseViewsApiValidator implements ViewsApiValidator {
   }
 
   @Override
-  public void validateDeleteView(String databaseId, String viewId) {
+  public void validateDeleteView(String databaseId, String viewId)
+      throws ViewRequestValidationFailureException {
     // Identifier rules are identical to a read, so reuse them.
     validateGetView(databaseId, viewId);
   }
@@ -573,7 +578,7 @@ public class OpenHouseViewsApiValidator implements ViewsApiValidator {
       messages.add(message);
     }
 
-    private void throwIfPresent() {
+    private void throwIfPresent() throws ViewRequestValidationFailureException {
       if (messages.isEmpty()) {
         return;
       }

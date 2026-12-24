@@ -15,6 +15,7 @@ import com.linkedin.openhouse.tables.controller.ViewsController;
 import com.linkedin.openhouse.tables.dto.mapper.ViewsMapper;
 import com.linkedin.openhouse.tables.exception.ViewApiException;
 import com.linkedin.openhouse.tables.exception.ViewErrorCode;
+import com.linkedin.openhouse.tables.exception.ViewExceptionHandler;
 import com.linkedin.openhouse.tables.mock.properties.AuthorizationPropertiesInitializer;
 import com.linkedin.openhouse.tables.model.ViewDto;
 import com.linkedin.openhouse.tables.model.ViewListResult;
@@ -41,6 +42,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -103,7 +105,7 @@ public class ViewsPaginationControllerTest {
     ReflectionTestUtils.setField(controller, "viewsApiHandler", handler);
 
     return MockMvcBuilders.standaloneSetup(controller)
-        .setControllerAdvice(openHouseExceptionHandler)
+        .setControllerAdvice(new ViewExceptionHandler(), openHouseExceptionHandler)
         .addInterceptors(new DummyTokenInterceptor())
         .build();
   }
@@ -482,11 +484,19 @@ public class ViewsPaginationControllerTest {
                 ViewModelConstants.DATABASE_ID, null, 100, null, ACTING_PRINCIPAL))
         .thenReturn(result);
 
-    mvc.perform(listRequest())
-        .andExpect(status().isInternalServerError())
-        .andExpect(jsonPath("$.message", Matchers.is(expectedMessage)))
-        .andExpect(jsonPath("$.results").doesNotExist())
-        .andExpect(jsonPath("$.nextPageToken").doesNotExist());
+    MvcResult mvcResult =
+        mvc.perform(listRequest())
+            .andExpect(status().isInternalServerError())
+            .andExpect(
+                jsonPath(
+                    "$.message",
+                    Matchers.is("An unexpected error occurred processing the view request")))
+            .andExpect(jsonPath("$.results").doesNotExist())
+            .andExpect(jsonPath("$.nextPageToken").doesNotExist())
+            .andReturn();
+    IllegalStateException resolved =
+        Assertions.assertInstanceOf(IllegalStateException.class, mvcResult.getResolvedException());
+    Assertions.assertEquals(expectedMessage, resolved.getMessage());
   }
 
   /** A failing service keeps its own status; the API adds no empty-page fallback. */

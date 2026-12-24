@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.api.validator;
 
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateViewRequestBody;
+import com.linkedin.openhouse.tables.exception.ViewRequestValidationFailureException;
 
 /**
  * Structural validation for the /v1 views API. No SQL is parsed, translated or validated against an
@@ -18,7 +19,8 @@ public interface ViewsApiValidator {
    * @param databaseId path database identifier
    * @param viewId path view identifier
    */
-  void validateGetView(String databaseId, String viewId);
+  void validateGetView(String databaseId, String viewId)
+      throws ViewRequestValidationFailureException;
 
   /**
    * Validate a request to list views in a database.
@@ -30,7 +32,8 @@ public interface ViewsApiValidator {
    * @param size maximum number of results requested
    * @param sortBy optional single sort field
    */
-  void validateGetAllViews(String databaseId, String pageToken, int size, String sortBy);
+  void validateGetAllViews(String databaseId, String pageToken, int size, String sortBy)
+      throws ViewRequestValidationFailureException;
 
   /**
    * Validate a POST request to create a view.
@@ -39,14 +42,16 @@ public interface ViewsApiValidator {
    *
    * @param requestBody the create request
    */
-  void validateCreateView(CreateUpdateViewRequestBody requestBody);
+  void validateCreateView(CreateUpdateViewRequestBody requestBody)
+      throws ViewRequestValidationFailureException;
 
   /**
    * Validate a PUT request to replace or create a view.
    *
    * @param requestBody the update request
    */
-  void validateUpdateView(CreateUpdateViewRequestBody requestBody);
+  void validateUpdateView(CreateUpdateViewRequestBody requestBody)
+      throws ViewRequestValidationFailureException;
 
   /**
    * Validate a request to delete a view.
@@ -54,5 +59,6 @@ public interface ViewsApiValidator {
    * @param databaseId path database identifier
    * @param viewId path view identifier
    */
-  void validateDeleteView(String databaseId, String viewId);
+  void validateDeleteView(String databaseId, String viewId)
+      throws ViewRequestValidationFailureException;
 }
