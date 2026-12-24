@@ -7,7 +7,7 @@ import lombok.Value;
 
 /**
  * Code-registered specification for one {@code (source, metric)} series exported by {@link
- * TableMetricsExporter}.
+ * TableMetricsExporter} and seeded on first table registration.
  *
  * <p>{@code source} identifies the producer that emitted the metric (e.g. Phase 0 workers such as
  * {@code ORPHAN_FILES_DELETION} or {@code TABLE_STATS_COLLECTION}, and later policy evaluators

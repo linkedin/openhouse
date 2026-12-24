@@ -244,4 +244,72 @@ class TableMetricsRepositoryTest {
       repository.deleteByTableUuid(tableUuid);
     }
   }
+
+  @Test
+  void insertIgnoreAll_insertsMissingAndDoesNotOverwriteExisting() {
+    String tableUuid = UUID.randomUUID().toString();
+    Instant earlier = Instant.parse("2026-12-08T00:00:00Z");
+    Instant later = Instant.parse("2026-12-09T00:00:00Z");
+
+    repository.upsertAll(
+        List.of(
+            TableMetricsRow.builder()
+                .tableUuid(tableUuid)
+                .source(OperationType.TABLE_STATS_COLLECTION.name())
+                .metric("due_at")
+                .databaseName("db1")
+                .tableName("tbl1")
+                .value(1000.0)
+                .unit("epoch_ms")
+                .observedAt(earlier)
+                .jobId("real-job")
+                .build()));
+
+    repository.insertIgnoreAll(
+        List.of(
+            // Existing key with newer timestamp must NOT be overwritten by INSERT IGNORE.
+            TableMetricsRow.builder()
+                .tableUuid(tableUuid)
+                .source(OperationType.TABLE_STATS_COLLECTION.name())
+                .metric("due_at")
+                .databaseName("db1")
+                .tableName("tbl1")
+                .value(null)
+                .unit("epoch_ms")
+                .observedAt(later)
+                .jobId(null)
+                .build(),
+            // Missing key MUST be inserted.
+            TableMetricsRow.builder()
+                .tableUuid(tableUuid)
+                .source(OperationType.ORPHAN_FILES_DELETION.name())
+                .metric("due_at")
+                .databaseName("db1")
+                .tableName("tbl1")
+                .value(null)
+                .unit("epoch_ms")
+                .observedAt(later)
+                .jobId(null)
+                .build()));
+
+    List<TableMetricsRow> rows = repository.findByTableUuid(tableUuid);
+    assertThat(rows).hasSize(2);
+    TableMetricsRow existing =
+        rows.stream()
+            .filter(r -> OperationType.TABLE_STATS_COLLECTION.name().equals(r.getSource()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(existing.getValue()).isEqualTo(1000.0);
+    assertThat(existing.getObservedAt()).isEqualTo(earlier);
+    assertThat(existing.getJobId()).isEqualTo("real-job");
+
+    TableMetricsRow seeded =
+        rows.stream()
+            .filter(r -> OperationType.ORPHAN_FILES_DELETION.name().equals(r.getSource()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(seeded.getValue()).isNull();
+    assertThat(seeded.getObservedAt()).isEqualTo(later);
+    assertThat(seeded.getJobId()).isNull();
+  }
 }

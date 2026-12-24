@@ -2,6 +2,7 @@ package com.linkedin.openhouse.optimizer.service;
 
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzeRequest;
 import com.linkedin.openhouse.optimizer.analyzer.AnalyzerRunner;
+import com.linkedin.openhouse.optimizer.db.TableMetricsRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
@@ -288,12 +289,12 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   @Override
   @Transactional
   public TableStatsDto upsertTableStats(TableStatsDto stats) {
-    Instant now = Instant.now();
+    Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
     String tableUuid = stats.getTableUuid();
 
+    Optional<TableStatsRow> existingRow = statsRepository.findById(tableUuid);
     TableStatsRow row =
-        statsRepository
-            .findById(tableUuid)
+        existingRow
             .map(
                 existing ->
                     existing
@@ -304,7 +305,7 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
                         .tableProperties(stats.getTableProperties())
                         .updatedAt(now)
                         .build())
-            .orElse(stats.toBuilder().updatedAt(now).build().toRow());
+            .orElseGet(() -> stats.toBuilder().updatedAt(now).build().toRow());
     // 1. Update the current per-table stats in MySQL (one row per table, upserted in place).
     TableStatsRow saved = statsRepository.save(row);
 
@@ -323,7 +324,26 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
             .recordedAt(now)
             .build());
 
-    // 3. Non-blocking trigger of commit-driven analysis as upsertTableStats does not need response
+    // 3. Start each freshness window at registration, even if no worker ever reports.
+    if (existingRow.isEmpty() && !metricSpecs.isEmpty()) {
+      List<TableMetricsRow> seedRows =
+          metricSpecs.stream()
+              .map(
+                  spec ->
+                      TableMetricsRow.builder()
+                          .tableUuid(tableUuid)
+                          .source(spec.getSource())
+                          .metric(spec.getMetric())
+                          .databaseName(stats.getDatabaseName())
+                          .tableName(stats.getTableName())
+                          .unit(spec.getUnit())
+                          .observedAt(now)
+                          .build())
+              .collect(Collectors.toList());
+      metricsRepository.insertIgnoreAll(seedRows);
+    }
+
+    // 4. Non-blocking trigger of commit-driven analysis as upsertTableStats does not need response
     //    from analyze, reusing the in-memory stats (no re-read).
     triggerCommitDrivenAnalysis(TableDto.fromRow(saved));
 

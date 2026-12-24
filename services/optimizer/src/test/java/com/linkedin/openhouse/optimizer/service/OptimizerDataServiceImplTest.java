@@ -919,4 +919,70 @@ class OptimizerDataServiceImplTest {
       service.deleteTableData(tableUuid);
     }
   }
+
+  @Test
+  void upsertTableStats_seedsMetricsOnFirstRegistrationAndPreservesWorkerObservations() {
+    String tableUuid = UUID.randomUUID().toString();
+    TableStatsDto first =
+        service.upsertTableStats(
+            TableStatsDto.builder()
+                .tableUuid(tableUuid)
+                .databaseName("db1")
+                .tableName("tbl_seed")
+                .build());
+
+    List<TableMetricsRow> seeded = metricsRepository.findByTableUuid(tableUuid);
+    assertThat(seeded).hasSize(3);
+    assertThat(seeded)
+        .allSatisfy(
+            r -> {
+              assertThat(r.getValue()).isNull();
+              assertThat(r.getJobId()).isNull();
+              assertThat(r.getObservedAt()).isEqualTo(first.getUpdatedAt());
+              assertThat(r.getDatabaseName()).isEqualTo("db1");
+              assertThat(r.getTableName()).isEqualTo("tbl_seed");
+            });
+
+    // Simulate a real worker observation overwriting one seeded row.
+    Instant workerObservedAt = first.getUpdatedAt().plusSeconds(60);
+    metricsRepository.upsertAll(
+        List.of(
+            TableMetricsRow.builder()
+                .tableUuid(tableUuid)
+                .source(
+                    com.linkedin.openhouse.optimizer.db.OperationType.TABLE_STATS_COLLECTION.name())
+                .metric("due_at")
+                .databaseName("db1")
+                .tableName("tbl_seed")
+                .value(12345.0)
+                .unit("epoch_ms")
+                .observedAt(workerObservedAt)
+                .jobId("worker-job-1")
+                .build()));
+
+    // Subsequent commit must NOT overwrite the real worker observation.
+    service.upsertTableStats(
+        TableStatsDto.builder()
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl_seed")
+            .build());
+
+    TableMetricsRow statsRow =
+        metricsRepository.findByTableUuid(tableUuid).stream()
+            .filter(
+                r ->
+                    com.linkedin.openhouse.optimizer.db.OperationType.TABLE_STATS_COLLECTION
+                        .name()
+                        .equals(r.getSource()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(statsRow.getValue()).isEqualTo(12345.0);
+    assertThat(statsRow.getJobId()).isEqualTo("worker-job-1");
+    assertThat(statsRow.getObservedAt()).isEqualTo(workerObservedAt);
+
+    // Drop cleans up seeded + observed rows.
+    service.deleteTableData(tableUuid);
+    assertThat(metricsRepository.findByTableUuid(tableUuid)).isEmpty();
+  }
 }
