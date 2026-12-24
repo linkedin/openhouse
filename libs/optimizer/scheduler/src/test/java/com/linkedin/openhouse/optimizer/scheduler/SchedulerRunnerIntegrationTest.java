@@ -14,6 +14,9 @@ import com.linkedin.openhouse.optimizer.db.OperationStatus;
 import com.linkedin.openhouse.optimizer.db.SnapshotMetrics;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
+import com.linkedin.openhouse.optimizer.metrics.OperationEventSink;
+import com.linkedin.openhouse.optimizer.metrics.TableMetricsConfiguration;
+import com.linkedin.openhouse.optimizer.model.OperationEventDto;
 import com.linkedin.openhouse.optimizer.model.OperationTypeDto;
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.autoconfigure.domain.EntityScan;
@@ -52,13 +56,14 @@ class SchedulerRunnerIntegrationTest {
   @EnableAutoConfiguration
   @EntityScan(basePackageClasses = TableOperationsRow.class)
   @EnableJpaRepositories(basePackageClasses = TableOperationsRepository.class)
-  @Import(SchedulerConfig.class)
+  @Import({SchedulerConfig.class, TableMetricsConfiguration.class})
   static class TestApplication {}
 
   @Autowired private SchedulerRunner runner;
   @Autowired private TableOperationsRepository operationsRepo;
   @Autowired private TableStatsRepository statsRepo;
   @MockBean private JobsServiceClient jobsClient;
+  @MockBean private OperationEventSink eventSink;
 
   @BeforeEach
   void noCallerTransaction() {
@@ -121,7 +126,7 @@ class SchedulerRunnerIntegrationTest {
 
   @ParameterizedTest
   @EnumSource(OperationTypeDto.class)
-  void schedule_failedLaunch_releasesClaimForRetry(OperationTypeDto type) {
+  void schedule_failedLaunch_keepsClaimAndDoesNotRelaunch(OperationTypeDto type) {
     TableOperationsRow row = seed(type, "db1", "a", "alice", 10L);
     doAnswer(
             invocation -> {
@@ -133,10 +138,6 @@ class SchedulerRunnerIntegrationTest {
 
     runner.schedule(type);
 
-    TableOperationsRow stored = operationsRepo.findById(row.getId()).orElseThrow();
-    assertThat(stored.getStatus()).isEqualTo(OperationStatus.PENDING);
-    assertThat(stored.getScheduledAt()).isNotNull();
-    assertThat(stored.getJobId()).isNull();
     verify(jobsClient)
         .launch(
             anyString(),
@@ -145,13 +146,22 @@ class SchedulerRunnerIntegrationTest {
             eq(List.of("db1.a")),
             eq(List.of(row.getId())),
             eq(RESULTS_ENDPOINT));
+    assertClaimed(List.of(row.getId()));
     clearInvocations(jobsClient);
-    stubSuccessfulLaunch();
 
     runner.schedule(type);
 
-    assertSubmitted(type, "alice", row);
-    verifyNoMoreInteractions(jobsClient);
+    verifyNoInteractions(jobsClient);
+    ArgumentCaptor<List<OperationEventDto>> events = ArgumentCaptor.forClass(List.class);
+    verify(eventSink).publish(events.capture());
+    assertThat(events.getValue())
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.getOperationId()).isEqualTo(row.getId());
+              assertThat(event.getEventType()).isEqualTo(OperationEventDto.EventType.LAUNCH_FAILED);
+              assertThat(event.getJobId()).isNull();
+            });
   }
 
   private void stubSuccessfulLaunch() {

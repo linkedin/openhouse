@@ -207,9 +207,6 @@ class SchedulerRunnerTest {
             eq(OperationStatus.SCHEDULED),
             eq(Optional.empty()),
             eq(Optional.of("job-123")));
-    verify(operationsRepo, never())
-        .updateBatch(
-            anyList(), eq(OperationStatus.SCHEDULED), eq(OperationStatus.PENDING), any(), any());
 
     ArgumentCaptor<String> jobName = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<List<String>> tableNames = ArgumentCaptor.forClass(List.class);
@@ -226,45 +223,33 @@ class SchedulerRunnerTest {
   }
 
   @Test
-  void schedule_jobLaunchFails_marksPendingForRetry() {
-    String uuid = UUID.randomUUID().toString();
-    TableOperationsRow row = pendingRow(uuid, "db1", "tbl1");
-
-    stubFindPending(List.of(row));
-    when(statsRepo.findAllById(any())).thenReturn(List.of(statsRow(uuid, 100L)));
-    when(operationsRepo.updateBatch(
-            anyList(), eq(OperationStatus.PENDING), eq(OperationStatus.SCHEDULED), any(), any()))
-        .thenReturn(1);
-    stubFindClaimed(List.of(claimedRow(row)));
+  void schedule_failedLaunchReportsOnlyTheClaimedAttempt() {
+    TableOperationsRow claimed = pendingRow("a", "db1", "tblA").toBuilder().attempts(3).build();
+    TableOperationsRow lost = pendingRow("b", "db1", "tblB");
+    stubFindPending(List.of(claimed, lost));
+    when(statsRepo.findAllById(any()))
+        .thenReturn(List.of(statsRow("a", 100L), statsRow("b", 100L)));
+    stubFindClaimed(List.of(claimedRow(claimed)));
     when(jobsClient.launch(
             anyString(), anyString(), anyString(), anyList(), anyList(), anyString()))
         .thenReturn(Optional.empty());
-    when(operationsRepo.updateBatch(
-            anyList(), eq(OperationStatus.SCHEDULED), eq(OperationStatus.PENDING), any(), any()))
-        .thenReturn(1);
 
     runner.schedule(ORPHAN_FILES_DELETION);
 
-    verify(operationsRepo)
-        .updateBatch(
-            eq(List.of(row.getId())),
-            eq(OperationStatus.SCHEDULED),
-            eq(OperationStatus.PENDING),
-            eq(Optional.empty()),
-            eq(Optional.empty()));
-    verify(operationsRepo, never())
-        .updateBatch(
-            anyList(), eq(OperationStatus.SCHEDULED), eq(OperationStatus.SCHEDULED), any(), any());
-    ArgumentCaptor<List<OperationEventDto>> eventsCaptor = ArgumentCaptor.forClass(List.class);
-    verify(eventPublisher).publish(eventsCaptor.capture());
-    assertThat(eventsCaptor.getValue()).hasSize(1);
-    OperationEventDto event = eventsCaptor.getValue().get(0);
-    assertThat(event.getOperationId()).isEqualTo(row.getId());
-    assertThat(event.getTableUuid()).isEqualTo(uuid);
-    assertThat(event.getDatabaseName()).isEqualTo("db1");
-    assertThat(event.getTableName()).isEqualTo("tbl1");
-    assertThat(event.getOperationType()).isEqualTo(ORPHAN_FILES_DELETION.name());
-    assertThat(event.getEventType()).isEqualTo(OperationEventDto.EventType.LAUNCH_FAILED);
+    ArgumentCaptor<List<OperationEventDto>> events = ArgumentCaptor.forClass(List.class);
+    verify(eventPublisher).publish(events.capture());
+    assertThat(events.getValue())
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.getOperationId()).isEqualTo(claimed.getId());
+              assertThat(event.getAttempts()).isEqualTo(3);
+              assertThat(event.getTableUuid()).isEqualTo(claimed.getTableUuid());
+              assertThat(event.getDatabaseName()).isEqualTo("db1");
+              assertThat(event.getTableName()).isEqualTo("tblA");
+              assertThat(event.getOperationType()).isEqualTo(ORPHAN_FILES_DELETION.name());
+              assertThat(event.getEventType()).isEqualTo(OperationEventDto.EventType.LAUNCH_FAILED);
+            });
   }
 
   @Test
@@ -286,9 +271,6 @@ class SchedulerRunnerTest {
     verify(operationsRepo, never())
         .updateBatch(
             anyList(), eq(OperationStatus.SCHEDULED), eq(OperationStatus.SCHEDULED), any(), any());
-    verify(operationsRepo, never())
-        .updateBatch(
-            anyList(), eq(OperationStatus.SCHEDULED), eq(OperationStatus.PENDING), any(), any());
   }
 
   @Test

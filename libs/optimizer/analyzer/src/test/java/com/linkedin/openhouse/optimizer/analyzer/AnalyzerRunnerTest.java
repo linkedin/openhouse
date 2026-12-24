@@ -268,6 +268,29 @@ class AnalyzerRunnerTest {
   }
 
   @Test
+  void launchExpiryBacksOffWithoutReportingASecondFailure() {
+    TableStatsRow stats =
+        TableStatsRow.builder().tableUuid("uuid-1").databaseName(DB).tableName("tbl1").build();
+    Instant scheduled = Instant.now().minusSeconds(360);
+    Instant retry = Instant.now().plusSeconds(3600);
+    TableOperationsRow op =
+        submittedOpRow("unconfirmed", scheduled).toBuilder().jobId(null).attempts(2).build();
+    when(statsRepo.find(eq(Optional.of(DB)), eq(Optional.empty()), eq(Optional.empty()), any()))
+        .thenReturn(List.of(stats));
+    stubOpsFind(List.of(op));
+    when(analyzer.isEnabled(TableDto.fromRow(stats))).thenReturn(true);
+    when(analyzer.isActiveOpTimedOut(any())).thenReturn(true);
+    when(analyzer.nextEligibleAt(any(), eq(false), eq(2))).thenReturn(retry);
+    when(operationsRepo.recordExpiry(op.getId(), scheduled, null, retry)).thenReturn(1);
+
+    runner.analyze(AnalyzeRequest.builder().databaseName(DB).build());
+
+    verify(operationsRepo).recordExpiry(op.getId(), scheduled, null, retry);
+    verify(operationsRepo, never()).save(any());
+    verify(eventPublisher, never()).publishEvent(any(OperationEventDto.class));
+  }
+
+  @Test
   void analyze_timedOutCurrentOpAlreadyHasNextEligibleAt_doesNotRewrite() {
     TableStatsRow statsEntity =
         TableStatsRow.builder().tableUuid("uuid-1").databaseName(DB).tableName("tbl1").build();
@@ -453,6 +476,53 @@ class AnalyzerRunnerTest {
     verify(operationsRepo).save(captor.capture());
     // Latest run succeeded → next attempt resets to 1.
     assertThat(captor.getValue().getAttempts()).isEqualTo(1);
+  }
+
+  @Test
+  void analyze_attempts_carriesForwardWhenOnlyAnOlderOperationSucceeded() {
+    TableStatsRow statsEntity =
+        TableStatsRow.builder().tableUuid("uuid-1").databaseName(DB).tableName("tbl1").build();
+    TableDto expectedTable = TableDto.fromRow(statsEntity);
+    // The prior op timed out, so it wrote no history; its expiry backoff has elapsed.
+    TableOperationsRow priorOp =
+        TableOperationsRow.builder()
+            .id("prior-op")
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .tableUuid("uuid-1")
+            .databaseName(DB)
+            .tableName("tbl1")
+            .operationType(OFD_DB)
+            .createdAt(Instant.now().minusSeconds(10_000))
+            .scheduledAt(Instant.now().minusSeconds(9_000))
+            .nextEligibleAt(Instant.now().minusSeconds(60))
+            .attempts(2)
+            .build();
+
+    when(statsRepo.find(eq(Optional.of(DB)), eq(Optional.empty()), eq(Optional.empty()), any()))
+        .thenReturn(List.of(statsEntity));
+    stubOpsFind(List.of(priorOp));
+    // The latest history entry is an older operation's success.
+    when(historyRepo.findLatest(eq(OFD_DB), any()))
+        .thenReturn(
+            List.of(
+                TableOperationsHistoryRow.builder()
+                    .id("older-op")
+                    .tableUuid("uuid-1")
+                    .databaseName(DB)
+                    .tableName("tbl1")
+                    .operationType(OFD_DB)
+                    .completedAt(Instant.now().minusSeconds(20_000))
+                    .status(com.linkedin.openhouse.optimizer.db.HistoryStatus.SUCCESS)
+                    .build()));
+    when(analyzer.isEnabled(expectedTable)).thenReturn(true);
+    when(analyzer.shouldSchedule(eq(expectedTable), any(), any(), anyInt())).thenReturn(true);
+
+    runner.analyze(AnalyzeRequest.builder().operationTypes(java.util.Set.of(OFD_TYPE)).build());
+
+    ArgumentCaptor<TableOperationsRow> captor = ArgumentCaptor.forClass(TableOperationsRow.class);
+    verify(operationsRepo).save(captor.capture());
+    // Only the prior op's own success resets the count; it timed out, so the next attempt is 3.
+    assertThat(captor.getValue().getAttempts()).isEqualTo(3);
   }
 
   @Test

@@ -23,9 +23,9 @@ public class OperationEventDto {
     SUCCEEDED,
     /** Worker reported terminal failure (with reason and optional truncated stack trace). */
     FAILED,
-    /** Operation crossed its stale-timeout deadline without ever calling back (e.g. driver OOM). */
+    /** A job with a recorded id crossed its deadline without calling back. */
     TIMED_OUT,
-    /** Scheduler failed to launch the batched job through the Jobs Service. */
+    /** Unconfirmed launch, not a worker result. A late callback still has the same operation id. */
     LAUNCH_FAILED
   }
 

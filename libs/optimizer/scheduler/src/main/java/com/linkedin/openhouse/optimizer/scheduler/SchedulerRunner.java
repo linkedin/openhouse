@@ -244,7 +244,9 @@ public class SchedulerRunner {
 
   /**
    * Claim the bin's operations, narrow to the rows actually owned, launch one batched Spark job for
-   * the claimed subset, and record its job id — or revert to PENDING if launch failed.
+   * the claimed subset, and record its job id. If the job request fails, the operations stay
+   * SCHEDULED with no job id, and the analyzer treats them as a failed attempt after its launch
+   * deadline.
    */
   @Transactional
   void scheduleBin(Bin bin, SchedulingGroup group, Map<String, TableOperationDto> opsById) {
@@ -302,22 +304,13 @@ public class SchedulerRunner {
                   updated);
             },
             () -> {
-              int reverted =
-                  operationsRepo.updateBatch(
-                      claimedIds,
-                      OperationStatus.SCHEDULED,
-                      OperationStatus.PENDING,
-                      Optional.empty(),
-                      Optional.empty());
               log.warn(
-                  "Job submission failed; reverted {} claimed rows back to PENDING for retry on the"
-                      + " next pass",
-                  reverted);
+                  "Job request failed; operations stay SCHEDULED until the launch deadline: {}",
+                  claimedIds);
               Instant failedAt = Instant.now();
               List<OperationEventDto> launchFailures =
                   claimedIds.stream()
                       .map(opsById::get)
-                      .filter(op -> op != null)
                       .map(
                           op ->
                               OperationEventDto.builder()
