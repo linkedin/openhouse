@@ -2,6 +2,7 @@ package com.linkedin.openhouse.tables.controller;
 
 import static com.linkedin.openhouse.common.security.AuthenticationUtils.*;
 
+import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.tables.api.handler.TablesApiHandler;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
@@ -192,7 +193,8 @@ public class TablesController {
               required = true,
               schema = @Schema(implementation = CreateUpdateTableRequestBody.class))
           @RequestBody
-          CreateUpdateTableRequestBody createUpdateTableRequestBody) {
+          CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws UnprocessableEntityException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.createTable(
@@ -233,7 +235,8 @@ public class TablesController {
               required = true,
               schema = @Schema(implementation = CreateUpdateTableRequestBody.class))
           @RequestBody
-          CreateUpdateTableRequestBody createUpdateTableRequestBody) {
+          CreateUpdateTableRequestBody createUpdateTableRequestBody)
+      throws UnprocessableEntityException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<GetTableResponseBody> apiResponse =
         tablesApiHandler.updateTable(
@@ -289,7 +292,8 @@ public class TablesController {
       @Parameter(description = "Database ID", required = true) @PathVariable String fromDatabaseId,
       @Parameter(description = "Table ID", required = true) @PathVariable String fromTableId,
       @RequestParam(value = "toDatabaseId") String toDatabaseId,
-      @RequestParam(value = "toTableId") String toTableId) {
+      @RequestParam(value = "toTableId") String toTableId)
+      throws UnprocessableEntityException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.renameTable(
@@ -359,7 +363,8 @@ public class TablesController {
               required = true,
               schema = @Schema(implementation = UpdateAclPoliciesRequestBody.class))
           @RequestBody
-          UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody) {
+          UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody)
+      throws UnprocessableEntityException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.updateAclPolicies(
@@ -425,7 +430,8 @@ public class TablesController {
               required = true,
               schema = @Schema(implementation = CreateUpdateLockRequestBody.class))
           @RequestBody
-          CreateUpdateLockRequestBody createUpdateLockRequestBody) {
+          CreateUpdateLockRequestBody createUpdateLockRequestBody)
+      throws UnprocessableEntityException {
 
     com.linkedin.openhouse.common.api.spec.ApiResponse<Void> apiResponse =
         tablesApiHandler.createLock(

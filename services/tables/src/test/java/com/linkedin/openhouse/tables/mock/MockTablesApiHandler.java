@@ -105,7 +105,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
   public ApiResponse<GetTableResponseBody> createTable(
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreator) {
+      String tableCreator)
+      throws UnprocessableEntityException {
     // Mock responses for different databaseIds to emulate different responses.
     switch (databaseId) {
       case "d200":
@@ -132,7 +133,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreatorUpdator) {
+      String tableCreatorUpdator)
+      throws UnprocessableEntityException {
     switch (databaseId) {
       case "d200":
         return ApiResponse.<GetTableResponseBody>builder()
@@ -175,7 +177,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String fromTableId,
       String toDatabaseId,
       String toTableId,
-      String actingPrincipal) {
+      String actingPrincipal)
+      throws UnprocessableEntityException {
     switch (fromDatabaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -199,7 +202,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String databaseId,
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
-      String actingPrincipal) {
+      String actingPrincipal)
+      throws UnprocessableEntityException {
     switch (databaseId) {
       case "d204":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.NO_CONTENT).build();
@@ -261,7 +265,8 @@ public class MockTablesApiHandler implements TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateLockRequestBody updateLockRequestBody,
-      String tableCreatorUpdator) {
+      String tableCreatorUpdator)
+      throws UnprocessableEntityException {
     switch (databaseId) {
       case "d201":
         return ApiResponse.<Void>builder().httpStatus(HttpStatus.CREATED).build();
@@ -353,7 +358,7 @@ public class MockTablesApiHandler implements TablesApiHandler {
   }
 
   @lombok.SneakyThrows
-  private void throwTableException(String tableId) {
+  private void throwTableException(String tableId) throws UnprocessableEntityException {
     switch (tableId) {
       case "entityconcurrentmodificationexception":
         throw new EntityConcurrentModificationException(

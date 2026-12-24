@@ -17,6 +17,9 @@ import com.linkedin.openhouse.housetables.api.spec.response.GetAllEntityResponse
  */
 public interface UserTableHtsApiHandler extends HouseTablesApiHandler<UserTableKey, UserTable> {
 
+  @Override
+  ApiResponse<Void> deleteEntity(UserTableKey key);
+
   /** The soft-delete flag is table-only; views cannot be soft-deleted by design. */
   ApiResponse<Void> deleteEntity(UserTableKey key, boolean isSoftDelete);
 

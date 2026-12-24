@@ -1,6 +1,7 @@
 package com.linkedin.openhouse.tables.api.handler;
 
 import com.linkedin.openhouse.common.api.spec.ApiResponse;
+import com.linkedin.openhouse.common.exception.UnprocessableEntityException;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateLockRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.CreateUpdateTableRequestBody;
 import com.linkedin.openhouse.tables.api.spec.v0.request.UpdateAclPoliciesRequestBody;
@@ -78,7 +79,8 @@ public interface TablesApiHandler {
   ApiResponse<GetTableResponseBody> createTable(
       String databaseId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreator);
+      String tableCreator)
+      throws UnprocessableEntityException;
 
   /**
    * Function to Create/Update Table Resource in a given databaseId
@@ -92,7 +94,8 @@ public interface TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateTableRequestBody createUpdateTableRequestBody,
-      String tableCreatorUpdator);
+      String tableCreatorUpdator)
+      throws UnprocessableEntityException;
 
   /**
    * Function to Delete a Table Resource identified by tableId in a given databaseId
@@ -120,7 +123,8 @@ public interface TablesApiHandler {
       String fromTableId,
       String toDatabaseId,
       String toTableId,
-      String actingPrincipal);
+      String actingPrincipal)
+      throws UnprocessableEntityException;
   /**
    * Function to update aclPolicy on a Table Resource identified by tableId in a given databaseId.
    *
@@ -134,7 +138,8 @@ public interface TablesApiHandler {
       String databaseId,
       String tableId,
       UpdateAclPoliciesRequestBody updateAclPoliciesRequestBody,
-      String actingPrincipal);
+      String actingPrincipal)
+      throws UnprocessableEntityException;
 
   /**
    * Function to list aclPolicies on a Table Resource identified by tableId in a given databaseId.
@@ -172,7 +177,8 @@ public interface TablesApiHandler {
       String databaseId,
       String tableId,
       CreateUpdateLockRequestBody createUpdateLockRequestBody,
-      String tableCreatorUpdator);
+      String tableCreatorUpdator)
+      throws UnprocessableEntityException;
 
   /**
    * Function to Delete a Table lock Resource identified by tableId in a given databaseId
