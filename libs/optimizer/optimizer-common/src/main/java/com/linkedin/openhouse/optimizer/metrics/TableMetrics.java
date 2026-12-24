@@ -13,7 +13,10 @@ public final class TableMetrics {
   /** Bytes due for removal under the table's policy (retention, expired snapshots, or orphans). */
   public static final String DUE_BYTES = "due_bytes";
 
-  /** Common unit strings (the wire and storage contract accepts any non-blank unit string). */
+  /**
+   * Common unit strings. The wire and storage contract accepts any non-blank unit string, except
+   * that a series registered via {@link TableMetricSpec} accepts only its own unit.
+   */
   public static final String UNIT_EPOCH_MS = "epoch_ms";
 
   public static final String UNIT_MS = "ms";

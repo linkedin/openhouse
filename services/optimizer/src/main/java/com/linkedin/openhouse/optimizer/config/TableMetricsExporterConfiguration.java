@@ -21,8 +21,8 @@ import org.springframework.scheduling.annotation.Scheduled;
  *
  * <p>When multiple {@code services/optimizer} replicas share one database, every replica reports
  * the same fleet-wide gauge counts. Dashboards and SLO queries must aggregate across replicas using
- * {@code MAX} (never {@code SUM}), or set {@code optimizer.metrics.exporter.enabled=true} on a
- * single dedicated exporter replica.
+ * {@code MAX} (never {@code SUM}), or set {@code optimizer.metrics.exporter.enabled=false} on every
+ * replica except one dedicated exporter.
  */
 @Configuration
 @EnableScheduling

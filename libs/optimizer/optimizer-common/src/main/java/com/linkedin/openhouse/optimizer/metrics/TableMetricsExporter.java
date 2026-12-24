@@ -25,9 +25,9 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * Periodic Micrometer exporter for table-maintenance SLO gauges.
  *
- * <p>Consumes code-registered {@link TableMetricSpec} beans, runs one index-only aggregate query
- * per spec over {@code idx_table_metrics_export}, and publishes low-cardinality gauges dimensioned
- * only by {@code (cluster, source, metric)} — never {@code table_uuid}.
+ * <p>Runs one aggregate query per {@link TableMetricSpec}, designed for the covering index {@code
+ * idx_table_metrics_export}. Gauges are grouped by {@code (cluster, source, metric)}, never by
+ * {@code table_uuid}.
  *
  * <p>For {@link Mode#AGE_BUCKETS} specs, {@code optimizer.metrics.compliant.tables} and {@code
  * optimizer.metrics.observed.tables} carry a {@code le} tag ({@code 1h, 3h, 6h, 12h, 24h, 48h, 72h,
@@ -37,7 +37,12 @@ import lombok.extern.slf4j.Slf4j;
  * total.tables} ({@code stale(W) = total - observed{le=W}}).
  *
  * <p>Each series initializes its gauges to {@link Double#NaN} until its first successful query so
- * an unmeasured or failing series is never indistinguishable from a valid zero count/sum.
+ * an unmeasured or failing series is never indistinguishable from a valid zero count/sum. After a
+ * later failure a series keeps its last successful value while other series keep updating; {@code
+ * optimizer.metrics.exporter.runs{outcome=failure}} counts ticks where any series failed.
+ *
+ * <p>Replicas sharing a database report the same fleet. Use {@code max} across reporting replicas
+ * per {@code (cluster, source, metric[, le])}, not {@code sum}.
  */
 @Slf4j
 public class TableMetricsExporter {

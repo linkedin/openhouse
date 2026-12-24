@@ -6,6 +6,7 @@ import com.linkedin.openhouse.optimizer.db.TableOperationsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableOperationsRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsHistoryRow;
 import com.linkedin.openhouse.optimizer.db.TableStatsRow;
+import com.linkedin.openhouse.optimizer.metrics.TableMetricSpec;
 import com.linkedin.openhouse.optimizer.model.HistoryStatusDto;
 import com.linkedin.openhouse.optimizer.model.MetricDto;
 import com.linkedin.openhouse.optimizer.model.OperationStatusDto;
@@ -21,6 +22,7 @@ import com.linkedin.openhouse.optimizer.repository.TableOperationsHistoryReposit
 import com.linkedin.openhouse.optimizer.repository.TableOperationsRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsHistoryRepository;
 import com.linkedin.openhouse.optimizer.repository.TableStatsRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -31,6 +33,7 @@ import javax.persistence.EntityExistsException;
 import javax.persistence.EntityManager;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
@@ -64,6 +67,8 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
   private final AnalyzerRunner analyzerRunner;
   private final ApplicationEventPublisher eventPublisher;
   private final String clusterName;
+  private final List<TableMetricSpec> metricSpecs;
+  private final ObjectProvider<MeterRegistry> meterRegistryProvider;
 
   @Autowired
   public OptimizerDataServiceImpl(
@@ -76,7 +81,9 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
       TableMetricsRepository metricsRepository,
       AnalyzerRunner analyzerRunner,
       ApplicationEventPublisher eventPublisher,
-      @Value("${cluster.name:unknown}") String clusterName) {
+      @Value("${cluster.name:unknown}") String clusterName,
+      List<TableMetricSpec> metricSpecs,
+      ObjectProvider<MeterRegistry> meterRegistryProvider) {
     this.operationsRepository = operationsRepository;
     this.historyRepository = historyRepository;
     this.entityManager = entityManager;
@@ -87,6 +94,8 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
     this.analyzerRunner = analyzerRunner;
     this.eventPublisher = eventPublisher;
     this.clusterName = clusterName;
+    this.metricSpecs = metricSpecs;
+    this.meterRegistryProvider = meterRegistryProvider;
   }
 
   // --- TableOperations ---
@@ -154,6 +163,7 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
                             row.toBuilder().nextEligibleAt(nextEligibleAt).build()));
             List<TableMetricDto> enriched =
                 metrics.stream()
+                    .filter(obs -> isValidForRegisteredSeries(row, operationType, obs))
                     .map(obs -> enrichMetric(row, operationType, completedAt, obs))
                     .collect(Collectors.toList());
             if (!enriched.isEmpty()) {
@@ -167,6 +177,38 @@ public class OptimizerDataServiceImpl implements OptimizerDataService {
     } catch (HistoryInsertFailure failure) {
       return Optional.of(recordedResult(operationId, failure));
     }
+  }
+
+  /**
+   * Drop an observation that breaks its registered series' contract (e.g. {@code due_at} not in
+   * {@code epoch_ms}) instead of failing the completion. Unregistered metrics pass through.
+   */
+  private boolean isValidForRegisteredSeries(
+      TableOperationsRow row, OperationTypeDto operationType, MetricDto obs) {
+    for (TableMetricSpec spec : metricSpecs) {
+      if (!spec.getSource().equals(operationType.name())
+          || !spec.getMetric().equals(obs.getMetric())) {
+        continue;
+      }
+      Optional<String> violation = spec.violation(obs);
+      if (violation.isEmpty()) {
+        return true;
+      }
+      String reason = violation.get();
+      meterRegistryProvider.ifAvailable(
+          registry ->
+              registry
+                  .counter(TableMetricSpec.METRIC_VALIDATION_DROPPED, "reason", reason)
+                  .increment());
+      log.warn(
+          "Dropping metric {} (reason={}, unit={}) on operation {}",
+          obs.getMetric(),
+          reason,
+          obs.getUnit(),
+          row.getId());
+      return false;
+    }
+    return true;
   }
 
   TableMetricDto enrichMetric(

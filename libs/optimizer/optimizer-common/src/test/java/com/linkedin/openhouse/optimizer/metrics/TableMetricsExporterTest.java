@@ -240,28 +240,22 @@ class TableMetricsExporterTest {
     when(sumTick2.getValueSum()).thenReturn(250.0);
 
     when(repo.summarizeAgeBuckets(any(), anyString(), any(), anyList()))
-        .thenAnswer(
-            inv -> {
-              List<Duration> windows = inv.getArgument(3);
-              java.util.Map<Duration, TableMetricsRepository.BucketCount> byWindow =
-                  new java.util.LinkedHashMap<>();
-              for (Duration w : windows) {
-                byWindow.put(w, new TableMetricsRepository.BucketCount(5L, 5L));
-              }
-              return new TableMetricsRepository.AgeBucketSummary(5L, 0L, byWindow);
-            })
-        .thenThrow(new RuntimeException("transient db error"));
-    when(repo.summarizeSum(any(), anyString())).thenReturn(sumTick1).thenReturn(sumTick2);
+        .thenAnswer(inv -> ageSummary(inv.getArgument(3), 5L))
+        .thenThrow(new RuntimeException("transient db error"))
+        .thenAnswer(inv -> ageSummary(inv.getArgument(3), 7L));
+    when(repo.summarizeSum(any(), anyString())).thenReturn(sumTick1, sumTick2);
 
     List<TableMetricSpec> specs =
         List.of(
             TableMetricSpec.ageBuckets(OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_AT),
-            TableMetricSpec.sum(OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_BYTES));
+            TableMetricSpec.sum(
+                OperationType.ORPHAN_FILES_DELETION,
+                TableMetrics.DUE_BYTES,
+                TableMetrics.UNIT_BYTES));
 
-    Instant tick1 = NOW;
-    Instant tick2 = NOW.plus(Duration.ofMinutes(5));
     Clock clock = mock(Clock.class);
-    when(clock.instant()).thenReturn(tick1, tick2);
+    when(clock.instant())
+        .thenReturn(NOW, NOW.plus(Duration.ofMinutes(5)), NOW.plus(Duration.ofMinutes(10)));
 
     SimpleMeterRegistry registry = new SimpleMeterRegistry();
     TableMetricsExporter exporter =
@@ -271,17 +265,81 @@ class TableMetricsExporterTest {
     assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_SUCCESS)).isEqualTo(1.0);
     assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_FAILURE)).isEqualTo(0.0);
 
+    // Tick 2: the age series fails and keeps its tick-1 values; the sum series still advances.
     exporter.exportOnce();
-    assertThat(
-            gauge(
-                registry,
-                TableMetricsExporter.METRIC_VALUE_SUM,
-                "holdem",
-                OperationType.ORPHAN_FILES_DELETION,
-                TableMetrics.DUE_BYTES))
-        .isEqualTo(250.0);
+    assertThat(dueBytes(registry)).isEqualTo(250.0);
+    assertThat(ageTotal(registry)).isEqualTo(5.0);
+    assertThat(dueWithin(registry, "holdem", OperationType.ORPHAN_FILES_DELETION, "24h"))
+        .isEqualTo(5.0);
     assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_SUCCESS)).isEqualTo(1.0);
     assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_FAILURE)).isEqualTo(1.0);
+
+    // Tick 3: recovery refreshes the age series and counts a success.
+    exporter.exportOnce();
+    assertThat(ageTotal(registry)).isEqualTo(7.0);
+    assertThat(dueWithin(registry, "holdem", OperationType.ORPHAN_FILES_DELETION, "24h"))
+        .isEqualTo(7.0);
+    assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_SUCCESS)).isEqualTo(2.0);
+    assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_FAILURE)).isEqualTo(1.0);
+  }
+
+  @Test
+  void exportOnce_failedSeriesStaysNaNWhileOtherSeriesExport() {
+    TableMetricsRepository repo = mock(TableMetricsRepository.class);
+    TableMetricsRepository.SumSummary sum = mock(TableMetricsRepository.SumSummary.class);
+    when(sum.getTotalCount()).thenReturn(2L);
+    when(sum.getValueSum()).thenReturn(100.0);
+    when(repo.summarizeAgeBuckets(any(), anyString(), any(), anyList()))
+        .thenThrow(new RuntimeException("db unavailable"));
+    when(repo.summarizeSum(any(), anyString())).thenReturn(sum);
+
+    SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    new TableMetricsExporter(
+            repo,
+            List.of(
+                TableMetricSpec.ageBuckets(
+                    OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_AT),
+                TableMetricSpec.sum(
+                    OperationType.ORPHAN_FILES_DELETION,
+                    TableMetrics.DUE_BYTES,
+                    TableMetrics.UNIT_BYTES)),
+            registry,
+            "holdem",
+            Clock.fixed(NOW, ZoneOffset.UTC))
+        .exportOnce();
+
+    assertThat(dueBytes(registry)).isEqualTo(100.0);
+    assertThat(ageTotal(registry)).isNaN();
+    assertThat(dueWithin(registry, "holdem", OperationType.ORPHAN_FILES_DELETION, "24h")).isNaN();
+    assertThat(runs(registry, "holdem", TableMetricsExporter.OUTCOME_FAILURE)).isEqualTo(1.0);
+  }
+
+  private static TableMetricsRepository.AgeBucketSummary ageSummary(
+      List<Duration> windows, long count) {
+    java.util.Map<Duration, TableMetricsRepository.BucketCount> byWindow =
+        new java.util.LinkedHashMap<>();
+    for (Duration w : windows) {
+      byWindow.put(w, new TableMetricsRepository.BucketCount(count, count));
+    }
+    return new TableMetricsRepository.AgeBucketSummary(count, 0L, byWindow);
+  }
+
+  private static double dueBytes(SimpleMeterRegistry registry) {
+    return gauge(
+        registry,
+        TableMetricsExporter.METRIC_VALUE_SUM,
+        "holdem",
+        OperationType.ORPHAN_FILES_DELETION,
+        TableMetrics.DUE_BYTES);
+  }
+
+  private static double ageTotal(SimpleMeterRegistry registry) {
+    return gauge(
+        registry,
+        TableMetricsExporter.METRIC_TOTAL_TABLES,
+        "holdem",
+        OperationType.ORPHAN_FILES_DELETION,
+        TableMetrics.DUE_AT);
   }
 
   private static double runs(SimpleMeterRegistry registry, String cluster, String outcome) {

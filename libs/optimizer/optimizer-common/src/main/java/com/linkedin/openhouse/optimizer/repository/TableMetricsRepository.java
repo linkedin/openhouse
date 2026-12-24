@@ -29,8 +29,8 @@ public interface TableMetricsRepository
   int deleteByTableUuid(@Param("tableUuid") String tableUuid);
 
   /**
-   * Index-only aggregate over {@code idx_table_metrics_export (source, metric, observed_at, value)}
-   * for sum metrics (e.g. {@code due_bytes}).
+   * Aggregate for sum metrics (e.g. {@code due_bytes}), designed to be served by {@code
+   * idx_table_metrics_export (source, metric, observed_at, value)}.
    */
   @Query(
       "SELECT "

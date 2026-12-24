@@ -18,8 +18,8 @@ public interface TableMetricsRepositoryCustom {
   void upsertAll(List<TableMetricsRow> rows);
 
   /**
-   * Index-only aggregate over {@code idx_table_metrics_export (source, metric, observed_at, value)}
-   * for {@code due_at} epoch-ms metrics across the given cumulative {@code windows}.
+   * Aggregate for {@code due_at} epoch-ms metrics across the given cumulative {@code windows},
+   * designed to be served by {@code idx_table_metrics_export (source, metric, observed_at, value)}.
    */
   AgeBucketSummary summarizeAgeBuckets(
       String source, String metric, Instant now, List<Duration> windows);

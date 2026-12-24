@@ -740,6 +740,43 @@ class OptimizerDataServiceImplTest {
   }
 
   @Test
+  void updateOperation_dropsRegisteredSeriesWithWrongUnitButKeepsOtherMetrics() {
+    String opId = UUID.randomUUID().toString();
+    String tableUuid = UUID.randomUUID().toString();
+    operationsRepository.save(
+        TableOperationsRow.builder()
+            .id(opId)
+            .tableUuid(tableUuid)
+            .databaseName("db1")
+            .tableName("tbl1")
+            .operationType(com.linkedin.openhouse.optimizer.db.OperationType.ORPHAN_FILES_DELETION)
+            .status(com.linkedin.openhouse.optimizer.db.OperationStatus.SCHEDULED)
+            .createdAt(Instant.now())
+            .scheduledAt(Instant.now())
+            .jobId("spark-job-units")
+            .build());
+
+    Optional<TableOperationsHistoryDto> result =
+        service.updateOperation(
+            opId,
+            HistoryStatusDto.SUCCESS,
+            null,
+            List.of(
+                // Registered series with a seconds timestamp and a non-byte unit: rejected.
+                MetricDto.builder().metric("due_at").value(1.7e9).unit("epoch_s").build(),
+                MetricDto.builder().metric("due_bytes").value(1.0).unit("kb").build(),
+                // Unregistered metric names keep producer-defined units.
+                MetricDto.builder().metric("custom_latency").value(3.0).unit("seconds").build()));
+
+    assertThat(result).isPresent();
+    assertThat(result.get().getStatus()).isEqualTo(HistoryStatusDto.SUCCESS);
+    List<TableMetricsRow> stored = metricsRepository.findByTableUuid(tableUuid);
+    assertThat(stored).hasSize(1);
+    assertThat(stored.get(0).getMetric()).isEqualTo("custom_latency");
+    assertThat(stored.get(0).getUnit()).isEqualTo("seconds");
+  }
+
+  @Test
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   void updateOperation_publishesToExternalSinksOnlyAfterCommit() {
     clearInvocations(tableMetricsPublisher);

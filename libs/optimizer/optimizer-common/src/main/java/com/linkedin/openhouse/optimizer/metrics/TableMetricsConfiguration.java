@@ -51,6 +51,7 @@ public class TableMetricsConfiguration {
 
   @Bean
   public TableMetricSpec ofdDueBytesSpec() {
-    return TableMetricSpec.sum(OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_BYTES);
+    return TableMetricSpec.sum(
+        OperationType.ORPHAN_FILES_DELETION, TableMetrics.DUE_BYTES, TableMetrics.UNIT_BYTES);
   }
 }
